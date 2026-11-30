@@ -983,7 +983,7 @@ test('remote shop hydration is allowed only after all existing offline queue wor
   assert.ok(hydrationGuard >= 0 && remoteDownload > hydrationGuard,
     'durable offline queue must be inspected before a remote snapshot is downloaded');
   assert.ok(shopSwitcher.includes('await setCloudActivityScope({ shopId: verifiedShop.shopId, userId: verifiedShop.userId })'));
-  assert.ok(shopSwitcher.includes('const flushResult = await flushSyncQueue()'));
+  assert.ok(shopSwitcher.includes('? await flushSyncQueue()'), 'an already-running sync must be awaited before hydration continues');
   assert.ok(shopSwitcher.includes('canHydrateShopSnapshotAfterQueueSync(pendingBefore.length, pendingAfter.length, flushResult)'));
   assert.ok(shopSwitcher.includes('Local data was kept and the remote snapshot was not applied.'));
 });
