@@ -172,7 +172,7 @@ interface StoreCtx {
   connectivity: Connectivity;
   ready: boolean; // false while IndexedDB is loading
   backupMeta: BackupMeta;
-  runManualBackup: () => Promise<{ ok: boolean; error?: string }>;
+  runManualBackup: (passphrase: string) => Promise<{ ok: boolean; error?: string }>;
   refreshBackupMeta: () => Promise<void>;
   setAutoBackupHours: (hours: number) => Promise<void>;
   flushOfflineQueue: () => Promise<number>;
@@ -4044,14 +4044,14 @@ const deletePurchase = useCallback((id: string) => {
     scheduleGoogleBackup(() => stateRef.current, 'settings');
   }, [user, can, pushAudit]);
 
-  const runManualBackup = useCallback(async (): Promise<{ ok: boolean; error?: string }> => {
+  const runManualBackup = useCallback(async (passphrase: string): Promise<{ ok: boolean; error?: string }> => {
     if (!user || !can('act:export')) {
       pushAudit('DENIED', 'Settings', 'Blocked manual backup without export permission');
       return { ok: false, error: 'Backup export permission is required.' };
     }
     if (!(await confirmSensitiveAdmin('full local backup export'))) return { ok: false, error: 'Backup export cancelled.' };
     try {
-      const result = await downloadBackup(stateRef.current, 'manual', { download: true, cloud: false });
+      const result = await downloadBackup(stateRef.current, 'manual', { download: true, cloud: false, passphrase });
       const meta = await idbGetMeta();
       setBackupMeta(meta);
       if (!result.local) {
