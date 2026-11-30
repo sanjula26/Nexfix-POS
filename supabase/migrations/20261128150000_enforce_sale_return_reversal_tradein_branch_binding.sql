@@ -596,6 +596,7 @@ begin
   select jsonb_build_object(
     'id', r.id,
     'saleId', r.sale_id,
+    'branchId', s.branch_id,
     'billNo', r.bill_no,
     'reason', r.reason,
     'requestedBy', coalesce(p.full_name, au.email, r.requested_by::text),
