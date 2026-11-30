@@ -214,3 +214,36 @@ test('full local credential restore clears the previous device session', () => {
     else Reflect.deleteProperty(globalThis, 'window');
   }
 });
+
+test('local credential restore fails closed when the previous session cannot be removed', () => {
+  const localDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const sessionDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'sessionStorage');
+  const windowDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  const events: string[] = [];
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: { removeItem: () => { throw new Error('storage blocked'); } },
+  });
+  Object.defineProperty(globalThis, 'sessionStorage', {
+    configurable: true,
+    value: { removeItem: () => {} },
+  });
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    value: { dispatchEvent: (event: Event) => { events.push(event.type); return true; } },
+  });
+  try {
+    assert.throws(
+      () => clearLocalSessionAfterCredentialRestore(),
+      /Could not revoke the previous POS session/,
+    );
+    assert.deepEqual(events, []);
+  } finally {
+    if (localDescriptor) Object.defineProperty(globalThis, 'localStorage', localDescriptor);
+    else Reflect.deleteProperty(globalThis, 'localStorage');
+    if (sessionDescriptor) Object.defineProperty(globalThis, 'sessionStorage', sessionDescriptor);
+    else Reflect.deleteProperty(globalThis, 'sessionStorage');
+    if (windowDescriptor) Object.defineProperty(globalThis, 'window', windowDescriptor);
+    else Reflect.deleteProperty(globalThis, 'window');
+  }
+});
