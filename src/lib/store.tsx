@@ -607,7 +607,7 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
     const attempt = await runLocalAuthAttempt(async () => {
       verification = await verifyPasswordWithLegacyUpgrade(pin, storedHash);
       return verification.valid;
-    }, user.role === 'admin' ? 'admin' : 'cashier-unlock');
+    }, user.role === 'admin' ? 'admin' : 'cashier-unlock:' + actor.id);
     if (!attempt.success) {
       pushAudit('DENIED', 'Security', attempt.allowed
         ? `Failed admin verification${reason ? ` for ${reason}` : ''} (${actor.name})`
@@ -691,7 +691,7 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
       } catch { /* an invalid or unreadable PIN must not unlock the session */ }
       verificationResult.value = null;
       return false;
-    }, current.role === 'admin' ? 'admin' : 'cashier-unlock');
+    }, current.role === 'admin' ? 'admin' : 'cashier-unlock:' + initiatingUser.id);
     if (!attempt.success) {
       pushAudit('DENIED', 'Auth', attempt.allowed
         ? 'Failed idle-lock unlock attempt'
@@ -1133,7 +1133,7 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
           }
           verificationResult.value = { kind: 'admin-password', admin: matchedAdmin };
           return true;
-        }, 'cashier-unlock');
+        }, 'cashier-unlock:' + initiatingUser.id);
         if (!attempt.success) {
           setState(st => ({ ...st, audit: [{
             id: uid(), time: new Date().toISOString(), user: user.email,
