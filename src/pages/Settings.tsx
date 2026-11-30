@@ -31,6 +31,11 @@ export default function Settings() {
     connectivity, backupMeta, runManualBackup, refreshBackupMeta, setAutoBackupHours, flushOfflineQueue, pendingQueueCount,
   } = usePOS();
   const [backupMsg, setBackupMsg] = useState('');
+  const [backupPassphraseOpen, setBackupPassphraseOpen] = useState(false);
+  const [backupPassphrase, setBackupPassphrase] = useState('');
+  const [backupPassphraseConfirm, setBackupPassphraseConfirm] = useState('');
+  const [pendingImportFiles, setPendingImportFiles] = useState<File[]>([]);
+  const [restorePassphrase, setRestorePassphrase] = useState('');
   const [phoneLinkMsg, setPhoneLinkMsg] = useState('');
   const [autoHours, setAutoHours] = useState(backupMeta.autoBackupHours ?? 6);
   const gEnabled = isGoogleSyncEnabled();
@@ -674,7 +679,7 @@ export default function Settings() {
     setPinCur(''); setPinNew(''); setPinConfirm('');
   };
 
-  const onImport = async (files: File[]) => {
+  const onImport = async (files: File[], portablePassphrase: string) => {
     if (!user || user.role !== 'admin') {
       setImportMsg('Backup restore requires admin access');
       return;
@@ -783,9 +788,8 @@ export default function Settings() {
           const decrypted = await decryptBackupEnvelope(parsed);
           restoreInput = { __nexfixCloudSafe: true, state: decrypted };
         } else if (isPortableBackupEnvelope(parsed)) {
-          const passphrase = window.prompt('Enter the Backup Passphrase used when this portable backup was created.');
-          if (passphrase === null) throw new Error('Restore cancelled. No data was changed.');
-          restoreInput = await decryptPortableBackup(parsed, passphrase);
+          if (!portablePassphrase) throw new Error('Enter the Backup Passphrase in the restore panel. No data was changed.');
+          restoreInput = await decryptPortableBackup(parsed, portablePassphrase);
         } else if (candidate && candidate._meta && candidate.state) {
           if (!window.confirm('This is an older unencrypted local backup. It may contain local account password hashes and the Admin PIN hash. Continue only if you trust this file and its source.')) {
             throw new Error('Restore cancelled. No data was changed.');
@@ -1262,18 +1266,10 @@ export default function Settings() {
               {can('act:export') && (
                 <button
                   className="btn btn-soft"
-                  onClick={async () => {
-                    const passphrase = window.prompt('Create a separate Backup Passphrase (at least 12 characters). Keep it safe; it is not saved by Nexfix.');
-                    if (passphrase === null) return;
-                    const confirmation = window.prompt('Enter the same Backup Passphrase again to confirm.');
-                    if (confirmation === null) return;
-                    if (passphrase !== confirmation) {
-                      setBackupMsg('Backup Passphrases do not match. No backup was created.');
-                      return;
-                    }
-                    setBackupMsg('Preparing encrypted portable backup…');
-                    const result = await runManualBackup(passphrase);
-                    setBackupMsg(result.ok ? 'Encrypted manual backup downloaded successfully.' : (result.error || 'Backup download failed.'));
+                  onClick={() => {
+                    setBackupPassphrase('');
+                    setBackupPassphraseConfirm('');
+                    setBackupPassphraseOpen(true);
                   }}
                 >
                   <Download size={15} /> Export backup
@@ -1292,7 +1288,10 @@ export default function Settings() {
                 className="hidden"
                 onChange={e => {
                   const files = Array.from(e.target.files || []);
-                  if (files.length) onImport(files);
+                  if (files.length) {
+                    setPendingImportFiles(files);
+                    setRestorePassphrase('');
+                  }
                   e.target.value = '';
                 }}
               />
@@ -1308,6 +1307,41 @@ export default function Settings() {
                 </button>
               )}
             </div>
+            {backupPassphraseOpen && (
+              <div className="mt-4 rounded-xl border border-line bg-raised/40 p-4 space-y-3">
+                <div className="text-sm font-bold text-ink">Create encrypted backup</div>
+                <p className="text-xs text-faint">Use at least 12 characters. Keep this passphrase somewhere safe; Nexfix does not save or recover it. It is needed to restore the backup on another PC.</p>
+                <input type="password" autoComplete="new-password" value={backupPassphrase} onChange={e => setBackupPassphrase(e.target.value)} placeholder="New Backup Passphrase" className="input w-full" />
+                <input type="password" autoComplete="new-password" value={backupPassphraseConfirm} onChange={e => setBackupPassphraseConfirm(e.target.value)} placeholder="Confirm Backup Passphrase" className="input w-full" />
+                <div className="flex gap-2">
+                  <button className="btn btn-primary" disabled={backupPassphrase.length < 12 || backupPassphrase !== backupPassphraseConfirm} onClick={async () => {
+                    setBackupPassphraseOpen(false);
+                    setBackupMsg('Preparing encrypted portable backup…');
+                    const result = await runManualBackup(backupPassphrase);
+                    setBackupMsg(result.ok ? 'Encrypted manual backup downloaded successfully.' : (result.error || 'Backup download failed.'));
+                    setBackupPassphrase('');
+                    setBackupPassphraseConfirm('');
+                  }}>Create encrypted backup</button>
+                  <button className="btn btn-soft" onClick={() => { setBackupPassphraseOpen(false); setBackupPassphrase(''); setBackupPassphraseConfirm(''); }}>Cancel</button>
+                </div>
+              </div>
+            )}
+            {pendingImportFiles.length > 0 && (
+              <div className="mt-4 rounded-xl border border-line bg-raised/40 p-4 space-y-3">
+                <div className="text-sm font-bold text-ink">Restore backup</div>
+                <p className="text-xs text-faint">For a new encrypted portable backup, enter its Backup Passphrase. Leave blank for an older local JSON backup or Google Drive backup.</p>
+                <input type="password" autoComplete="current-password" value={restorePassphrase} onChange={e => setRestorePassphrase(e.target.value)} placeholder="Backup Passphrase (if required)" className="input w-full" />
+                <div className="flex gap-2">
+                  <button className="btn btn-primary" onClick={async () => {
+                    const files = pendingImportFiles;
+                    setPendingImportFiles([]);
+                    await onImport(files, restorePassphrase);
+                    setRestorePassphrase('');
+                  }}>Continue restore</button>
+                  <button className="btn btn-soft" onClick={() => { setPendingImportFiles([]); setRestorePassphrase(''); }}>Cancel</button>
+                </div>
+              </div>
+            )}
             {(importMsg || backupMsg) && <p className={`text-[13px] font-medium mt-3 ${(importMsg || backupMsg).includes('success') || (importMsg || backupMsg).includes('downloaded') || (importMsg || backupMsg).includes('Flushed') || (importMsg || backupMsg).includes('Auto') || (importMsg || backupMsg).includes('Google') || (importMsg || backupMsg).includes('Reloading') ? 'text-emerald-500' : 'text-rose-500'}`}>{importMsg || backupMsg}</p>}
           </div>
 
