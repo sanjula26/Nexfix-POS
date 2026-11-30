@@ -2,6 +2,7 @@ import type { POSState } from './types';
 import { idbClearRestoreCheckpoint, idbLoadRestoreCheckpoint, idbSaveRestoreCheckpoint, idbSaveState } from './db';
 import { validateBackupForRestore, type BackupEnvelope } from './backup';
 import { isCloudSafeBackup } from './driveSync';
+import { clearLocalSessionAfterCredentialRestore } from './restoreSession';
 
 const SESSION_KEY = 'nexfix_session_v1';
 
@@ -23,23 +24,6 @@ function requireAdminRestoreAccess(state: POSState): void {
   if (currentUserRole(state) !== 'admin') {
     throw new Error('Only an active admin can restore POS data.');
   }
-}
-
-/**
- * A full local restore replaces the device's user list and Admin PIN.
- * Revoke the destination device's previous local session after the new state
- * is durably committed so an overlapping user ID cannot keep the old session.
- * Cloud-safe restores deliberately preserve the destination session.
- */
-export function clearLocalSessionAfterCredentialRestore(): void {
-  try {
-    localStorage.removeItem(SESSION_KEY);
-    localStorage.removeItem('nexfix_session_started_v1');
-  } catch { /* storage may be unavailable in tests or restricted contexts */ }
-  try {
-    sessionStorage.removeItem(SESSION_KEY);
-    sessionStorage.removeItem('nexfix_prev_user');
-  } catch { /* storage may be unavailable in tests or restricted contexts */ }
 }
 
 export async function prepareRestore(current: POSState): Promise<void> {
