@@ -17,7 +17,7 @@ interface GuardStorage {
 }
 
 const STORAGE_KEY = 'nexfix_local_auth_guard_v1';
-export type LocalAuthAttemptScope = 'admin' | 'cashier-unlock';
+export type LocalAuthAttemptScope = 'admin' | 'cashier-unlock' | `cashier-unlock:${string}`;
 const storageKeyForScope = (scope: LocalAuthAttemptScope): string => scope === 'admin'
   ? STORAGE_KEY
   : `${STORAGE_KEY}_${scope}`;
