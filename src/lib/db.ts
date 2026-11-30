@@ -78,6 +78,44 @@ export async function idbLoadState():Promise<POSState|null>{
     return null;
   }
 }
+/** Atomically replace the local snapshot only when no offline work is waiting in the queue. */
+export async function idbSaveStateIfQueueEmpty(state: POSState): Promise<boolean> {
+  try {
+    const db = await getDB();
+    return await new Promise<boolean>((resolve) => {
+      let wroteState = false;
+      let settled = false;
+      const finish = (value: boolean) => {
+        if (settled) return;
+        settled = true;
+        resolve(value);
+      };
+      const tx = db.transaction([STORE_STATE, STORE_QUEUE], 'readwrite');
+      tx.oncomplete = () => finish(wroteState);
+      tx.onerror = () => finish(false);
+      tx.onabort = () => finish(false);
+      const queueRequest = tx.objectStore(STORE_QUEUE).getAll();
+      queueRequest.onerror = () => {
+        try { tx.abort(); } catch { finish(false); }
+      };
+      queueRequest.onsuccess = () => {
+        if ((queueRequest.result || []).length > 0) {
+          try { tx.abort(); } catch { finish(false); }
+          return;
+        }
+        tx.objectStore(STORE_STATE).put({
+          key: 'main',
+          value: state,
+          updatedAt: new Date().toISOString(),
+        });
+        wroteState = true;
+      };
+    });
+  } catch {
+    return false;
+  }
+}
+
 export async function idbSaveState(state:POSState):Promise<boolean>{try{const db=await getDB();const tx=db.transaction(STORE_STATE,'readwrite');tx.objectStore(STORE_STATE).put({key:'main',value:state,updatedAt:new Date().toISOString()});await idbTransactionComplete(tx,'State save failed');return true;}catch{return false;}}
 export async function idbSaveRestoreCheckpoint(state:POSState):Promise<boolean>{try{const db=await getDB();const tx=db.transaction(STORE_STATE,'readwrite');tx.objectStore(STORE_STATE).put({key:'restore_checkpoint',value:state,updatedAt:new Date().toISOString()});await idbTransactionComplete(tx,'Restore checkpoint failed');return true;}catch{return false;}}
 export async function idbLoadRestoreCheckpoint():Promise<POSState|null>{try{const db=await getDB();const row=await idbReq<{key:string;value:POSState}|undefined>(db.transaction(STORE_STATE,'readonly').objectStore(STORE_STATE).get('restore_checkpoint'));return row?.value??null;}catch{return null;}}
