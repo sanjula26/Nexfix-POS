@@ -9,11 +9,11 @@ export function clearLocalSessionAfterCredentialRestore(): void {
   try {
     localStorage.removeItem(SESSION_KEY);
     localStorage.removeItem('nexfix_session_started_v1');
-  } catch { /* storage may be unavailable in tests or restricted contexts */ }
-  try {
     sessionStorage.removeItem(SESSION_KEY);
     sessionStorage.removeItem('nexfix_prev_user');
-  } catch { /* storage may be unavailable in tests or restricted contexts */ }
+  } catch (error) {
+    throw new Error('Could not revoke the previous POS session. Restore was cancelled and the safety checkpoint will be used.', { cause: error });
+  }
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new Event('nexfix:local-session-revoked'));
   }
