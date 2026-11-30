@@ -159,3 +159,31 @@ test('packaged Electron authentication fails closed instead of falling back when
     else Reflect.deleteProperty(globalThis, 'window');
   }
 });
+
+
+test('two cashier accounts have independent browser-side lockout counters', () => {
+  const values = new Map<string, string>();
+  let now = 20_000;
+  let id = 0;
+  const storage = {
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem: (key: string, value: string) => { values.set(key, value); },
+  };
+  const nextId = () => 'per-cashier-' + (++id);
+  const firstCashier = createLocalAuthGuard(storage, () => now, nextId, 'nexfix_local_auth_guard_v1_cashier-unlock:cashier-1');
+  const secondCashier = createLocalAuthGuard(storage, () => now, nextId, 'nexfix_local_auth_guard_v1_cashier-unlock:cashier-2');
+
+  for (let i = 0; i < 5; i++) {
+    const attempt = firstCashier.begin();
+    assert.equal(attempt.ok, true);
+    if (attempt.ok) assert.equal(firstCashier.complete(attempt.attemptId, false), true);
+  }
+  const blockedFirst = firstCashier.begin();
+  const allowedSecond = secondCashier.begin();
+  assert.equal(blockedFirst.ok, false);
+  assert.equal(allowedSecond.ok, true);
+  assert.equal(values.has('nexfix_local_auth_guard_v1_cashier-unlock:cashier-1'), true);
+  assert.equal(values.has('nexfix_local_auth_guard_v1_cashier-unlock:cashier-2'), true);
+  now += 15_000;
+  assert.equal(firstCashier.begin().ok, true);
+});
