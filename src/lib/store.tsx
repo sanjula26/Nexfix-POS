@@ -1063,6 +1063,7 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
     if (!initiatingUser) return { ok: false, error: 'Your account changed. Sign in again before switching roles.' };
     let target: AppUser | undefined;
     let targetPasswordSnapshot = '';
+    let verificationError = '';
     const secret = credential || '';
     return runWithAsyncLock(roleSwitchLockRef, () => ({ ok: false, error: 'Please wait and try again' }), async () => {
     const SWITCH_RATE_KEY = 'nexfix_role_switch_guard_v1';
@@ -1112,49 +1113,59 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
     } else if (role === 'admin' && user.role === 'cashier') {
       const activeAdmins = stateRef.current.users.filter(u => u.role === 'admin' && u.active);
       if (!activeAdmins.length) return { ok: false, error: 'No active administrator account exists' };
-      // A shared PIN unlocks the default active admin. If the credential is
-      // an admin's personal password, switch into the account that verified it.
-      target = activeAdmins[0];
-      targetPasswordSnapshot = target.password;
-      const storedPinHash = stateRef.current.settings.adminPinHash || '';
-      adminPinHashSnapshot = storedPinHash;
-      let pinVerification: Awaited<ReturnType<typeof verifyPasswordWithLegacyUpgrade>>;
-      try { pinVerification = await verifyPasswordWithLegacyUpgrade(secret, storedPinHash); }
-      catch { return { ok: false, error: 'Administrator credential verification failed. Please try again.' }; }
-      const pinOk = pinVerification.valid;
-      if (pinOk && (stateRef.current.settings.adminPinHash || '') !== storedPinHash) {
-        return { ok: false, error: 'Administrator PIN changed during verification. Please try again.' };
-      }
-      adminPinVerified = pinOk;
-      adminPinUpgradeHash = pinVerification.upgradedHash;
-      let passwordOk = false;
-      if (!pinOk) {
-        const adminCredentialSnapshot = captureAdminCredentialSnapshot(stateRef.current);
-        const matchingAdmin = await findActiveAdminByCredential(stateRef.current, async candidate => {
-          try {
-            return isHashed(candidate.password)
-              ? await verifyPasswordAsync(secret, candidate.password)
-              : verifyPassword(secret, candidate.password || '');
-          } catch {
+      const adminAttempt = await runLocalAuthAttempt('admin', async () => {
+        // A shared PIN unlocks the default active admin. If the credential is
+        // an admin's personal password, switch into the account that verified it.
+        target = activeAdmins[0];
+        targetPasswordSnapshot = target.password;
+        const storedPinHash = stateRef.current.settings.adminPinHash || '';
+        adminPinHashSnapshot = storedPinHash;
+        let pinVerification: Awaited<ReturnType<typeof verifyPasswordWithLegacyUpgrade>>;
+        try { pinVerification = await verifyPasswordWithLegacyUpgrade(secret, storedPinHash); }
+        catch {
+          verificationError = 'Administrator credential verification failed. Please try again.';
+          return false;
+        }
+        const pinOk = pinVerification.valid;
+        if (pinOk && (stateRef.current.settings.adminPinHash || '') !== storedPinHash) {
+          verificationError = 'Administrator PIN changed during verification. Please try again.';
+          return false;
+        }
+        adminPinVerified = pinOk;
+        adminPinUpgradeHash = pinVerification.upgradedHash;
+        let passwordOk = false;
+        if (!pinOk) {
+          const adminCredentialSnapshot = captureAdminCredentialSnapshot(stateRef.current);
+          const matchingAdmin = await findActiveAdminByCredential(stateRef.current, async candidate => {
+            try {
+              return isHashed(candidate.password)
+                ? await verifyPasswordAsync(secret, candidate.password)
+                : verifyPassword(secret, candidate.password || '');
+            } catch { return false; }
+          });
+          // Reject if an admin was added, removed, deactivated or had credentials
+          // changed while we checked the full set for an unambiguous match.
+          if (!adminCredentialSnapshotMatches(stateRef.current, adminCredentialSnapshot)) {
+            verificationError = 'Administrator accounts changed during verification. Please try again.';
             return false;
           }
-        });
-        // Reject if an admin was added, removed, deactivated or had credentials
-        // changed while we checked the full set for an unambiguous match.
-        if (!adminCredentialSnapshotMatches(stateRef.current, adminCredentialSnapshot)) {
-          return { ok: false, error: 'Administrator accounts changed during verification. Please try again.' };
-        }
-        if (matchingAdmin) {
-          const latestAdmin = findActiveAdminById(stateRef.current, matchingAdmin.id);
-          if (!latestAdmin || latestAdmin.password !== matchingAdmin.password) {
-            return { ok: false, error: 'Administrator credentials changed during verification. Please try again.' };
+          if (matchingAdmin) {
+            const latestAdmin = findActiveAdminById(stateRef.current, matchingAdmin.id);
+            if (!latestAdmin || latestAdmin.password !== matchingAdmin.password) {
+              verificationError = 'Administrator credentials changed during verification. Please try again.';
+              return false;
+            }
+            target = matchingAdmin;
+            targetPasswordSnapshot = matchingAdmin.password;
+            passwordOk = true;
           }
-          target = matchingAdmin;
-          targetPasswordSnapshot = matchingAdmin.password;
-          passwordOk = true;
         }
+        return pinOk || passwordOk;
+      });
+      if (!adminAttempt.allowed) {
+        return { ok: false, error: `Too many failed administrator attempts. Try again in ${Math.ceil(adminAttempt.retryAfterMs / 1000)} seconds.` };
       }
-      if (!pinOk && !passwordOk) {
+      if (!adminAttempt.success) {
         setState(st => ({ ...st, audit: [{
           id: uid(), time: new Date().toISOString(), user: user.email,
           action: 'DENIED', entity: 'Auth',
@@ -1164,7 +1175,7 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
         const failures = guard.failures + 1;
         const lockSeconds = failures >= 5 ? Math.min(300, 15 * Math.pow(2, Math.min(failures - 5, 4))) : 0;
         try { localStorage.setItem(SWITCH_RATE_KEY, JSON.stringify({ failures, lockedUntil: lockSeconds ? now + lockSeconds * 1000 : 0 })); } catch { /* ignore */ }
-        return { ok: false, error: 'Incorrect admin unlock PIN or admin login password' };
+        return { ok: false, error: verificationError || 'Incorrect admin unlock PIN or admin login password' };
       }
     }
 
