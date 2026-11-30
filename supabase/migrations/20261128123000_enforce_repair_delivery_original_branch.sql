@@ -144,7 +144,7 @@ begin
     end if;
   end loop;
 
-  delete from public.repair_parts where repair_id=p_repair_id;
+  delete from public.repair_parts rp where rp.repair_id=p_repair_id;
   insert into public.repair_parts(id,repair_id,product_id,name,qty,cost)
   select coalesce(nullif(x->>'id','')::uuid,gen_random_uuid()),p_repair_id,nullif(x->>'productId','')::uuid,
          coalesce(x->>'name',''),coalesce((x->>'qty')::numeric,0),coalesce((x->>'cost')::numeric,0)
