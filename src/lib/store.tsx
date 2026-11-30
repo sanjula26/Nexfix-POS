@@ -746,7 +746,6 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
     const secret = String(credential || '');
     if (!secret) return false;
 
-    let admin: AppUser | null = actorSnapshot;
     let pinUpgradeHash: string | undefined;
     let storedPinHash = '';
     const attempt = await runLocalAuthAttempt('admin', async () => {
@@ -1212,13 +1211,16 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
     const currentSecret = String(current || '').trim();
     const storedPinHash = stateRef.current.settings.adminPinHash || '';
     const adminSnapshot = stateRef.current.users.find(u => u.id === user.id && u.role === 'admin' && u.active);
-    let currentOk = false;
-    if (storedPinHash) {
-      try { currentOk = await verifyPasswordAsync(currentSecret, storedPinHash); } catch { currentOk = false; }
-    } else {
-      try { currentOk = !!adminSnapshot && (isHashed(adminSnapshot.password) ? await verifyPasswordAsync(currentSecret, adminSnapshot.password) : currentSecret === adminSnapshot.password); } catch { currentOk = false; }
+    const currentAttempt = await runLocalAuthAttempt('admin', async () => {
+      if (storedPinHash) return verifyPasswordAsync(currentSecret, storedPinHash);
+      return !!adminSnapshot && (isHashed(adminSnapshot.password)
+        ? await verifyPasswordAsync(currentSecret, adminSnapshot.password)
+        : currentSecret === adminSnapshot.password);
+    });
+    if (!currentAttempt.allowed) {
+      return { ok: false, error: 'Too many failed administrator attempts. Wait before trying again.' };
     }
-    if (!currentOk) {
+    if (!currentAttempt.success) {
       recordAuthThrottleFailure('admin');
       return { ok: false, error: storedPinHash ? 'Current admin unlock PIN is incorrect' : 'Current administrator login password is incorrect' };
     }
