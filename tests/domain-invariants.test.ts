@@ -1343,7 +1343,7 @@ test('legacy Sale and GRN replay stays local until an original Cloud scope is re
     'queued reversal must match its enqueue-time branch to the current verified device branch before the RPC');
   const reversalQueueWriter = offlineSource.slice(
     offlineSource.indexOf('export async function queueSaleReversalRequest'),
-    offlineSource.indexOf('\\nexport async function ', offlineSource.indexOf('export async function queueSaleReversalRequest') + 1),
+    offlineSource.indexOf('\nexport async function ', offlineSource.indexOf('export async function queueSaleReversalRequest') + 1),
   );
   assert.ok(reversalQueueWriter.includes('branchId:string'), 'new offline reversal queue rows must require branch provenance');
   assert.ok(storeSource.includes('Offline reversal request blocked: this PC has no verified branch assignment.'));
