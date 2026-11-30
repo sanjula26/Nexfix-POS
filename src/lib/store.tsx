@@ -9,7 +9,7 @@ import { dkey, uid, POINT_VALUE, hashPassword, verifyPassword, isHashed, isPassw
 import { hashPasswordAsync, verifyPasswordAsync, verifyPasswordWithLegacyUpgrade } from './passwordAsync';
 import { adminCredentialSnapshotMatches, captureAdminCredentialSnapshot, findActiveAdminByCredential, findActiveAdminById, replaceAdminPinHashIfCurrent, type AdminCredentialSnapshot } from './adminPinState';
 import { runWithAsyncLock } from './authConcurrency';
-import { runLocalAuthAttempt } from './localAuthGuard';
+import { runLocalAuthAttempt, type LocalAuthAttemptScope } from './localAuthGuard';
 import { deleteManagedUserIfCurrent, replaceUserPasswordIfCurrent, saveManagedUserIfCurrent, setManagedUserActiveIfCurrent } from './userCredentialState';
 import { idbLoadState, idbSaveState, idbAvailable, idbGetMeta, idbSetMeta, idbListQueue, type BackupMeta } from './db';
 import { downloadBackup, startAutoBackup, scheduleGoogleBackup } from './backup';
@@ -629,7 +629,7 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
     const current = stateRef.current.users.find(u => u.id === user.id);
     if (!current || !current.active || current.mustChangePassword) return false;
     const initiatingUser = { ...current };
-    const unlockScope = current.role === 'admin'
+    const unlockScope: LocalAuthAttemptScope = current.role === 'admin'
       ? 'admin'
       : `cashier-unlock:${initiatingUser.id}`;
     const adminSnapshot = captureAdminCredentialSnapshot(stateRef.current);
