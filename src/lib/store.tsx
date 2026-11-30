@@ -640,7 +640,7 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
             ? await verifyPasswordAsync(credential, initiatingUser.password)
             : credential === initiatingUser.password;
         } catch { return false; }
-      }, 'admin');
+      }, `cashier-unlock:${initiatingUser.id}`);
       if (ownPasswordAttempt.success) {
         const latestCurrent = stateRef.current.users.find(u => u.id === initiatingUser.id);
         if (sessionRef.current?.userId !== initiatingUser.id
@@ -1135,7 +1135,7 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
           }
           verificationResult.value = { kind: 'admin-password', admin: matchedAdmin };
           return true;
-        }, `cashier-unlock:${initiatingUser.id}`);
+        }, 'admin');
         if (!attempt.success) {
           setState(st => ({ ...st, audit: [{
             id: uid(), time: new Date().toISOString(), user: user.email,
