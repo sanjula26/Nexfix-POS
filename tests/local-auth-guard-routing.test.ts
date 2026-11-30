@@ -15,7 +15,7 @@ function section(startMarker: string, endMarker: string): string {
 
 test('Cashier idle unlock uses one per-Cashier attempt gate for own-password and Admin fallback', () => {
   const unlock = section('  const unlockSession =', '  const sensitiveAuthRef =');
-  assert.match(unlock, /const unlockScope = current\.role === 'admin'[\s\S]*?\`cashier-unlock:\$\{initiatingUser\.id\}\`/);
+  assert.match(unlock, /const unlockScope(?:: LocalAuthAttemptScope)? = current\\.role === 'admin'[\\s\\S]*?\\`cashier-unlock:\\$\\{initiatingUser\\.id\\}\\`/);
   assert.equal((unlock.match(/runLocalAuthAttempt\(/g) || []).length, 1,
     'a single entered credential must consume only one attempt');
   assert.match(unlock, /ownPasswordOk/);
