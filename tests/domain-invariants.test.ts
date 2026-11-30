@@ -1389,7 +1389,7 @@ test('legacy Sale and GRN replay stays local until an original Cloud scope is re
     'missing or inactive assigned branches must surface as blocked queue-scope errors');
   assert.ok(repairMigration.indexOf('v_expected_branch_id <> v_branch_id::text') < repairMigration.indexOf("if coalesce(p_repair->>'status','') <> 'delivered'"),
     'SQL must verify expected branch before changing repair status or deducting parts');
-  assert.ok(syncManagerSource.includes('restore the original shop/branch or ask Admin to reconcile before Cloud sync can continue'));
+  assert.ok(readFileSync(new URL('../src/lib/syncManager.ts', import.meta.url), 'utf8').includes('restore the original shop/branch or ask Admin to reconcile before Cloud sync can continue'));
   assertScopedLegacyTransaction('sale_reversal_request', 'queueSaleReversalRequest', 'requestSaleReversal(');
   const reversalReplayStart = offlineSource.indexOf("if(op.type==='sale_reversal_request')");
   const reversalReplayEnd = offlineSource.indexOf("if(op.type==='sale_reversal_approve')", reversalReplayStart);
