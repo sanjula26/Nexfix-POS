@@ -48,14 +48,14 @@ export const createLocalAuthGuard = (
     if (!raw) return emptyState();
     try {
       const value = JSON.parse(raw) as Partial<GuardState>;
+      const time = now();
       if (value.version !== 1 || !Number.isSafeInteger(value.failures) || (value.failures || 0) < 0
         || !Number.isFinite(value.lockedUntil) || (value.lockedUntil || 0) < 0
         || (value.pending !== null && value.pending !== undefined &&
           (typeof value.pending.id !== 'string' || value.pending.id.length < 1 || value.pending.id.length > 128
-            || !Number.isSafeInteger(value.pending.startedAt) || value.pending.startedAt < 0))) {
+            || !Number.isSafeInteger(value.pending.startedAt) || value.pending.startedAt < 0 || value.pending.startedAt > time))) {
         throw new Error('Invalid local auth guard state');
       }
-      const time = now();
       const pending = value.pending
         ? { id: value.pending.id, startedAt: value.pending.startedAt! > time + 5_000 ? time - PENDING_TTL_MS : value.pending.startedAt! }
         : null;
