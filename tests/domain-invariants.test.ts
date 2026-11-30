@@ -1521,7 +1521,9 @@ test('cached Sale Reversal requests remain scoped to the current Cloud identity 
   assert.ok(storeSource.includes("op.type !== 'sale_reversal_request'"));
   assert.ok(storeSource.includes("op.type !== 'sale_reversal_approve'"));
   assert.ok(storeSource.includes("op.type !== 'sale_reversal_reject'"));
-  assert.ok(storeSource.includes("requestBranchId !== 'local-main' && requestBranchId === branchId"));
+  assert.ok(storeSource.includes("requestBranchId === 'local-main'"));
+  assert.ok(storeSource.includes('requestBranchId !== branchId'));
+  assert.ok(storeSource.includes('continue;'));
   assert.ok(storeSource.includes('const localById = new Map(queuedLocal)'));
   assert.ok(storeSource.includes('branchId: r.branchId || localBranchId'));
   assert.ok(storeSource.includes('pendingQueueCount, state.settings.branchId'));
