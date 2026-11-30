@@ -3,6 +3,8 @@ const { writeBufferFully } = require('./write-buffer.cjs');
 const { parseStoredUpdaterDeviceCredential, buildUpdaterRequestHeaders, saveEncryptedUpdaterCredential, loadEncryptedUpdaterCredential, clearEncryptedUpdaterCredential } = require('./updater-credentials.cjs');
 const path = require('path');
 const { createNavigationGuard } = require('./navigation-security.cjs');
+const { beginLocalAuthAttempt, completeLocalAuthAttempt } = require('./local-auth-guard.cjs');
+const { createLocalAuthGuardStore } = require('./local-auth-guard-store.cjs');
 const fs = require('fs');
 const crypto = require('crypto');
 const { spawn } = require('child_process');
@@ -62,6 +64,15 @@ function isTrustedRenderer(event){
 }
 
 function getSecureRecoveryFile(){ return path.join(app.getPath('userData'),'nexfix-secure','cloud-updater-recovery.json'); }
+
+function isValidLocalAuthScope(scope){
+  return scope==='admin' || (typeof scope==='string' && /^session-unlock:[A-Za-z0-9._:-]{1,160}$/.test(scope));
+}
+function getLocalAuthGuardStore(scope){
+  const fileKey=crypto.createHash('sha256').update(scope).digest('hex');
+  const file=path.join(app.getPath('userData'),'nexfix-secure','local-auth-guard-'+fileKey+'.json');
+  return createLocalAuthGuardStore(file);
+}
 
 function readSecureRecoveryFile(){
   try{
@@ -513,6 +524,32 @@ function createWindow(){
   }
 }
 ipcMain.handle('app:version',()=>app.getVersion());
+ipcMain.handle('local-auth:begin',(event,scope='admin')=>{
+  if(!isTrustedRenderer(event)) return {ok:false,error:'Untrusted renderer'};
+  if(!isValidLocalAuthScope(scope)) return {ok:false,error:'Invalid local authentication scope'};
+  try{
+    const now=Date.now();
+    const store=getLocalAuthGuardStore(scope);
+    const next=beginLocalAuthAttempt(store.read(now),now,crypto.randomUUID());
+    // Persist even a blocked/corrupt-state result so fail-closed recovery survives restart.
+    store.write(next.state);
+    return next.result;
+  }catch(error){return {ok:false,error:error?.message||'Local authentication guard is unavailable'};}
+});
+ipcMain.handle('local-auth:complete',(event,payload)=>{
+  if(!isTrustedRenderer(event)) return {ok:false,error:'Untrusted renderer'};
+  if(!isValidLocalAuthScope(payload?.scope)
+    || typeof payload?.attemptId!=='string' || payload.attemptId.length<1 || payload.attemptId.length>128
+    || typeof payload?.success!=='boolean') return {ok:false,error:'Invalid local authentication result'};
+  try{
+    const store=getLocalAuthGuardStore(payload.scope);
+    const now=Date.now();
+    const next=completeLocalAuthAttempt(store.read(now),payload.attemptId,payload.success,now);
+    if(!next.result.ok) return next.result;
+    store.write(next.state);
+    return {ok:true};
+  }catch(error){return {ok:false,error:error?.message||'Local authentication guard could not be saved'};}
+});
 ipcMain.handle('app:copy-text',(event,text)=>{if(!isTrustedRenderer(event))return false;if(typeof text!=='string'||!text.trim()||text.length>10000)return false;try{clipboard.writeText(text);return true;}catch{return false;}});
 ipcMain.handle('app:open-external',async(event,url)=>{if(!isTrustedRenderer(event))return false;try{const parsed=new URL(url);if(parsed.protocol!=='https:')return false;await shell.openExternal(parsed.toString());return true;}catch{return false;}});
 let exitBackupPending=false;
