@@ -191,18 +191,26 @@ test('full local credential restore clears the previous device session', () => {
   }) as Storage;
   const localDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
   const sessionDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'sessionStorage');
+  const windowDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  const dispatchedEvents: string[] = [];
   Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: fakeStorage(local) });
   Object.defineProperty(globalThis, 'sessionStorage', { configurable: true, value: fakeStorage(session) });
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: {
+    dispatchEvent: (event: Event) => { dispatchedEvents.push(event.type); return true; },
+  } });
   try {
     clearLocalSessionAfterCredentialRestore();
     assert.equal(local.has('nexfix_session_v1'), false);
     assert.equal(local.has('nexfix_session_started_v1'), false);
     assert.equal(session.has('nexfix_session_v1'), false);
     assert.equal(session.has('nexfix_prev_user'), false);
+    assert.deepEqual(dispatchedEvents, ['nexfix:local-session-revoked']);
   } finally {
     if (localDescriptor) Object.defineProperty(globalThis, 'localStorage', localDescriptor);
     else Reflect.deleteProperty(globalThis, 'localStorage');
     if (sessionDescriptor) Object.defineProperty(globalThis, 'sessionStorage', sessionDescriptor);
     else Reflect.deleteProperty(globalThis, 'sessionStorage');
+    if (windowDescriptor) Object.defineProperty(globalThis, 'window', windowDescriptor);
+    else Reflect.deleteProperty(globalThis, 'window');
   }
 });
