@@ -229,7 +229,7 @@ test('Electron stores Admin and each cashier idle-unlock attempt in validated se
   const preloadSource = fs.readFileSync(path.join(__dirname, '..', 'electron', 'preload.cjs'), 'utf8');
   assert.match(mainSource, /scope==='admin' \|\| scope==='cashier-unlock'/);
   assert.match(mainSource, /\^cashier-unlock:\[A-Za-z0-9\._:-\]\{1,160\}\$/);
-  assert.match(mainSource, /scope==='admin'\\s*\\?\\s*'local-auth-guard.json'/);
+  assert.match(mainSource, /scope==='admin'\s*\?\s*'local-auth-guard.json'/);
   assert.ok(mainSource.includes("scope==='cashier-unlock'"));
   assert.ok(mainSource.includes("crypto.createHash('sha256').update(scope).digest('hex')"));
   assert.ok(mainSource.includes("if(!isValidLocalAuthScope(scope)) return {ok:false,error:'Invalid local authentication scope'}"));
