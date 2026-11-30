@@ -630,7 +630,7 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
         for (const r of remote.ok ? remote.requests || [] : []) {
           const localBranchId = s.sales.find(sale => sale.id === r.saleId)?.branchId;
           localById.set(r.id, {
-            id: r.id, saleId: r.saleId, branchId: localBranchId,
+            id: r.id, saleId: r.saleId, branchId: r.branchId || localBranchId,
             billNo: r.billNo, reason: r.reason, requestedBy: r.requestedBy,
             requestedAt: r.requestedAt, status: r.status,
             reviewedBy: r.reviewedBy, reviewedAt: r.reviewedAt, reviewNote: r.reviewNote,
