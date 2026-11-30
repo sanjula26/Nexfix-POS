@@ -133,3 +133,40 @@ test('restore validation refuses invalid backups before restore can start', () =
     /Invalid or unsupported Nexfix POS backup/,
   );
 });
+
+
+test('encrypted portable backup decrypts into a validated POS restore envelope', async () => {
+  const { encryptPortableBackup, decryptPortableBackup } = await import('../src/lib/portableBackupCrypto.ts');
+  const state = validState();
+  state.users = [{
+    id: 'admin-1',
+    name: 'Admin',
+    email: 'admin@example.test',
+    password: 'pbkdf2$portable-user-hash',
+    role: 'admin',
+    active: true,
+    createdAt: '2026-11-12T10:00:00.000Z',
+  }];
+  state.settings = { adminPinHash: 'pbkdf2$portable-pin-hash' };
+  const payload = validEnvelope(state);
+  const encrypted = await encryptPortableBackup(payload, 'correct horse battery staple', payload._meta.exportedAt);
+  const decrypted = await decryptPortableBackup(encrypted, 'correct horse battery staple');
+  const restored = validateBackupForRestore(decrypted);
+
+  assert.deepEqual(restored.state.users, state.users);
+  assert.equal(restored.state.settings.adminPinHash, 'pbkdf2$portable-pin-hash');
+});
+
+test('authenticated encrypted data with an invalid POS payload is rejected before restore validation completes', async () => {
+  const { encryptPortableBackup, decryptPortableBackup } = await import('../src/lib/portableBackupCrypto.ts');
+  const encrypted = await encryptPortableBackup({
+    _meta: { app: 'Nexfix POS', version: 2, exportedAt: '2026-11-12T10:00:00.000Z', kind: 'manual' },
+    state: { products: [], users: [] },
+  }, 'correct horse battery staple');
+  const decrypted = await decryptPortableBackup(encrypted, 'correct horse battery staple');
+
+  assert.throws(
+    () => validateBackupForRestore(decrypted),
+    /Invalid or unsupported Nexfix POS backup/,
+  );
+});
