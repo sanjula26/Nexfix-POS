@@ -2873,6 +2873,12 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
         pushAudit('DENIED', 'Sale', 'Cloud reversal request blocked: ' + (shop.error || 'Cloud shop unavailable'));
         return false;
       }
+      const assignedBranch = await resolveCloudBranchId(shop.shopId, stateRef.current.settings.branchId);
+      if (!assignedBranch.ok || !assignedBranch.branchId) {
+        pushAudit('DENIED', 'Sale', 'Cloud reversal request blocked: ' + (assignedBranch.error || 'This PC has no active branch assignment'));
+        return false;
+      }
+      req.branchId = assignedBranch.branchId;
       const cloud = await withCloudActivity('Bill reversal request', () => requestSaleReversal({ shopId: shop.shopId!, requestId: req.id, saleId, reason: note }), result => result.ok);
       if (!cloud.ok) {
         pushAudit('DENIED', 'Sale', 'Cloud reversal request blocked: ' + (cloud.error || 'Request was not committed'));
