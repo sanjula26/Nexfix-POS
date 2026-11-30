@@ -2853,8 +2853,17 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
     }
     if (stateRef.current.reverseRequests?.some(r => r.saleId === saleId && r.status === 'pending')) return false;
 
+    const shopIdForBranch = getCloudShopId();
+    const candidateBranchId = sale.branchId || (
+      shopIdForBranch
+        ? getPOSBranchId(shopIdForBranch, stateRef.current.settings.branchId)
+        : stateRef.current.settings.branchId
+    );
+    const branchId = candidateBranchId && candidateBranchId !== 'local-main'
+      ? candidateBranchId
+      : undefined;
     const req: ReverseRequest = {
-      id: uid(), saleId, billNo: sale.billNo, reason: note,
+      id: uid(), saleId, branchId, billNo: sale.billNo, reason: note,
       requestedBy: user.name, requestedAt: new Date().toISOString(), status: 'pending',
     };
 
@@ -2871,7 +2880,8 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
       }
     } else if (supabaseConfigured) {
       try {
-        await queueSaleReversalRequest(req.id, { saleId, reason: note });
+        await queueSaleReversalRequest(req.id, { saleId, reason: note, branchId });
+        setPendingQueueCount((await idbListQueue()).length);
       } catch {
         pushAudit('DENIED', 'Sale', 'Offline reversal request blocked: request could not be queued safely');
         return false;
