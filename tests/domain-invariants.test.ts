@@ -1333,6 +1333,20 @@ test('legacy Sale and GRN replay stays local until an original Cloud scope is re
   };
   assertScopedLegacyTransaction('repair_delivery', 'queueRepairDelivery', 'processRepairDeliveryAtomic(');
   assertScopedLegacyTransaction('sale_reversal_request', 'queueSaleReversalRequest', 'requestSaleReversal(');
+  const reversalReplayStart = offlineSource.indexOf("if(op.type==='sale_reversal_request')");
+  const reversalReplayEnd = offlineSource.indexOf("if(op.type==='sale_reversal_approve')", reversalReplayStart);
+  const reversalReplay = offlineSource.slice(reversalReplayStart, reversalReplayEnd);
+  assert.ok(reversalReplay.includes("parsed.input.branchId === 'local-main'"));
+  assert.ok(reversalReplay.includes('resolveCloudBranchId(shop.shopId, parsed.input.branchId)'));
+  assert.ok(reversalReplay.includes('assignedBranch.branchId !== parsed.input.branchId'));
+  assert.ok(reversalReplay.indexOf('assignedBranch.branchId !== parsed.input.branchId') < reversalReplay.indexOf('requestSaleReversal('),
+    'queued reversal must match its enqueue-time branch to the current verified device branch before the RPC');
+  const reversalQueueWriter = offlineSource.slice(
+    offlineSource.indexOf('export async function queueSaleReversalRequest'),
+    offlineSource.indexOf('\\nexport async function ', offlineSource.indexOf('export async function queueSaleReversalRequest') + 1),
+  );
+  assert.ok(reversalQueueWriter.includes('branchId:string'), 'new offline reversal queue rows must require branch provenance');
+  assert.ok(storeSource.includes('Offline reversal request blocked: this PC has no verified branch assignment.'));
   assertScopedLegacyTransaction('sale_reversal_approve', 'queueSaleReversalApproval', 'approveSaleReversal(');
   assertScopedLegacyTransaction('sale_reversal_reject', 'queueSaleReversalRejection', 'rejectSaleReversal(');
   assertScopedLegacyTransaction('return_create', 'queueReturnCreate', 'resolveSaleReturnLines(', 'processSaleReturnAtomic(');
