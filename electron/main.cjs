@@ -64,12 +64,19 @@ function isTrustedRenderer(event){
 
 function getSecureRecoveryFile(){ return path.join(app.getPath('userData'),'nexfix-secure','cloud-updater-recovery.json'); }
 
-const LOCAL_AUTH_SCOPES = new Set(['admin','cashier-unlock']);
-function isValidLocalAuthScope(scope){ return typeof scope==='string' && LOCAL_AUTH_SCOPES.has(scope); }
+function isValidLocalAuthScope(scope){
+  return scope==='admin' || scope==='cashier-unlock'
+    || (typeof scope==='string' && /^cashier-unlock:[A-Za-z0-9._:-]{1,160}$/.test(scope));
+}
 function getLocalAuthGuardFile(scope='admin'){
   if(!isValidLocalAuthScope(scope)) throw new Error('Invalid local authentication scope');
-  // Preserve the original Admin guard file so existing lockout history is not reset.
-  const filename = scope==='admin' ? 'local-auth-guard.json' : 'local-auth-guard-cashier-unlock.json';
+  // Preserve the original Admin and legacy shared cashier guard files. New
+  // cashier sessions receive an isolated guard file derived from the local user ID.
+  const filename = scope==='admin'
+    ? 'local-auth-guard.json'
+    : scope==='cashier-unlock'
+      ? 'local-auth-guard-cashier-unlock.json'
+      : 'local-auth-guard-cashier-'+crypto.createHash('sha256').update(scope).digest('hex')+'.json';
   return path.join(app.getPath('userData'),'nexfix-secure',filename);
 }
 function failClosedLocalAuthGuardState(scope='admin'){
