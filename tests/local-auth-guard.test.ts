@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createLocalAuthGuard } from '../src/lib/localAuthGuard.ts';
+import { createLocalAuthGuard, runLocalAuthAttempt } from '../src/lib/localAuthGuard.ts';
 import { hashPin, hashPassword, verifyPassword, isLegacyPasswordHash, isPasswordHash } from '../src/lib/utils.ts';
 
 function createHarness() {
@@ -121,4 +121,25 @@ test('legacy admin PIN hashes verify for migration and new PIN hashes use salted
   assert.equal(isLegacyPasswordHash(migrated), false);
   assert.equal(verifyPassword('new-admin-pin-123', migrated), true);
   assert.equal(verifyPassword('wrong-admin-pin', migrated), false);
+});
+
+
+test('packaged Electron authentication fails closed instead of falling back when its IPC bridge is incomplete', async () => {
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  let verificationCalled = false;
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    value: { nexfixDesktop: { isDesktop: true } },
+  });
+  try {
+    const result = await runLocalAuthAttempt(() => {
+      verificationCalled = true;
+      return true;
+    });
+    assert.deepEqual(result, { allowed: false, success: false, retryAfterMs: 300_000 });
+    assert.equal(verificationCalled, false, 'credential verification must not start without the persistent Electron guard');
+  } finally {
+    if (original) Object.defineProperty(globalThis, 'window', original);
+    else Reflect.deleteProperty(globalThis, 'window');
+  }
 });
