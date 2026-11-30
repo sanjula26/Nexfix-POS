@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { clearLocalSessionAfterCredentialRestore } from '../src/lib/restore.ts';
+import { clearLocalSessionAfterCredentialRestore } from '../src/lib/restoreSession.ts';
 import {
   parseBackup,
   validateBackup,
