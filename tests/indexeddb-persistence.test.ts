@@ -19,6 +19,7 @@ import {
   idbLoadState,
   idbSaveRestoreCheckpoint,
   idbSaveState,
+  idbSaveStateIfQueueEmpty,
 } from '../src/lib/db.ts';
 
 before(async () => {
@@ -30,6 +31,26 @@ before(async () => {
 after(async () => {
   await idbClearQueue();
   await idbClearRestoreCheckpoint();
+});
+
+test('shop hydration snapshot save refuses to overwrite state while the durable offline queue is non-empty', async () => {
+  const original = { settings: { shopName: 'Original local shop' }, products: [] } as unknown as POSState;
+  const replacement = { settings: { shopName: 'Remote shop snapshot' }, products: [] } as unknown as POSState;
+
+  assert.equal(await idbSaveStateIfQueueEmpty(original), true);
+  assert.deepEqual(await idbLoadState(), original);
+
+  assert.equal(await idbEnqueue({
+    type: 'state_write',
+    id: 'state-write:hydration-test',
+    payload: JSON.stringify({ cloudScope: { shopId: 'shop-a', userId: 'user-a' } }),
+  }), true);
+  assert.equal(await idbSaveStateIfQueueEmpty(replacement), false);
+  assert.deepEqual(await idbLoadState(), original);
+
+  await idbClearQueue();
+  assert.equal(await idbSaveStateIfQueueEmpty(replacement), true);
+  assert.deepEqual(await idbLoadState(), replacement);
 });
 
 test('cloud sync metadata persists independently per shop and cloud user', async () => {
