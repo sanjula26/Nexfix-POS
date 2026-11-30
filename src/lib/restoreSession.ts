@@ -14,4 +14,7 @@ export function clearLocalSessionAfterCredentialRestore(): void {
     sessionStorage.removeItem(SESSION_KEY);
     sessionStorage.removeItem('nexfix_prev_user');
   } catch { /* storage may be unavailable in tests or restricted contexts */ }
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new Event('nexfix:local-session-revoked'));
+  }
 }
