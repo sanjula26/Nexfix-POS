@@ -1509,6 +1509,9 @@ test('cached Sale Reversal requests remain scoped to the current Cloud identity 
   const storeSource = readFileSync(new URL('../src/lib/store.tsx', import.meta.url), 'utf8');
   const offlineSource = readFileSync(new URL('../src/lib/offline.ts', import.meta.url), 'utf8');
   const typesSource = readFileSync(new URL('../src/lib/types.ts', import.meta.url), 'utf8');
+  const cloudSyncSource = readFileSync(new URL('../src/lib/cloudSync.ts', import.meta.url), 'utf8');
+  const migrationSource = readFileSync(new URL('../supabase/migrations/20261128150000_enforce_sale_return_reversal_tradein_branch_binding.sql', import.meta.url), 'utf8');
+  const databaseTestSource = readFileSync(new URL('../supabase/tests/sale-branch-device-guard.test.sql', import.meta.url), 'utf8');
 
   assert.ok(typesSource.includes('interface ReverseRequest { id:string; saleId:string; branchId?:string;'));
   assert.ok(storeSource.includes('resolveCloudBranchId(shop.shopId, stateRef.current.settings.branchId)'));
@@ -1522,6 +1525,9 @@ test('cached Sale Reversal requests remain scoped to the current Cloud identity 
   assert.ok(storeSource.includes('.filter(r => queuedLocal.has(r.id))'));
   assert.ok(storeSource.includes('branchId: r.branchId || localBranchId'));
   assert.ok(storeSource.includes('pendingQueueCount, state.settings.branchId'));
+  assert.ok(cloudSyncSource.includes('branchId?:string; billNo:string; reason:string;'));
+  assert.ok(migrationSource.includes("'branchId', s.branch_id"));
+  assert.ok(databaseTestSource.includes('reversal list carries the original Sale branch for local UI scoping'));
   assert.ok(storeSource.includes('assignedBranch.branchId'));
   assert.ok(storeSource.includes('queueSaleReversalRequest(req.id, { saleId, reason: note, branchId })'));
   assert.ok(storeSource.includes('setPendingQueueCount((await idbListQueue()).length)'));
