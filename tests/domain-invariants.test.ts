@@ -760,25 +760,28 @@ test('managed password change and POS reset enforce sensitive Admin confirmation
 
 
 
-test('cashier idle-unlock fallback uses its own persistent scope instead of the shared Admin lockout', () => {
+test('cashier idle-unlock keeps own-password throttling per cashier and Admin fallback on the shared Admin budget', () => {
   const storeSource = readFileSync(new URL('../src/lib/store.tsx', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
   const start = storeSource.indexOf('const unlockSession = useCallback(async (credential: string)');
   const end = storeSource.indexOf('const sensitiveAuthRef =', start);
   assert.ok(start >= 0 && end > start);
   const unlock = storeSource.slice(start, end);
-  assert.ok(unlock.includes("current.role === 'admin' ? 'admin' : `cashier-unlock:${initiatingUser.id}`"));
+  assert.ok(unlock.includes("}, `cashier-unlock:${initiatingUser.id}`);"), 'own cashier password attempts must use the cashier-specific scope');
+  assert.ok(unlock.includes("}, 'admin');"), 'Admin fallback from a cashier session must consume the shared Admin scope');
+  assert.ok(unlock.includes("const current = stateRef.current.users.find(u => u.id === user.id)"));
+
   const verifyStart = storeSource.indexOf('const verifyAdminPin = useCallback(');
   const unlockStart = storeSource.indexOf('const unlockSession = useCallback(', verifyStart);
   assert.ok(verifyStart >= 0 && unlockStart > verifyStart);
-  assert.ok(storeSource.slice(verifyStart, unlockStart).includes("user.role === 'admin' ? 'admin' : `cashier-unlock:${actor.id}`"));
+  assert.ok(storeSource.slice(verifyStart, unlockStart).includes("}, 'admin');"), 'Admin PIN checks use the shared Admin budget');
 
   const switchStart = storeSource.indexOf('const switchRole = useCallback(');
   const changePinStart = storeSource.indexOf('const changeAdminPin = useCallback(', switchStart);
   assert.ok(switchStart >= 0 && changePinStart > switchStart);
   const switchRole = storeSource.slice(switchStart, changePinStart);
-  assert.ok(switchRole.includes("}, `cashier-unlock:${initiatingUser.id}`);"));
+  assert.ok(switchRole.includes("}, 'admin');"), 'Cashier-to-Admin elevation checks use the shared Admin budget');
   assert.ok(switchRole.includes("const SWITCH_RATE_KEY = 'nexfix_role_switch_guard_v1'"));
-  assert.ok(unlock.includes('if (ownPasswordOk)'));
+  assert.ok(unlock.includes('if (ownPasswordAttempt.success)'));
   assert.ok(unlock.includes('if (!attempt.success)'));
   const guardSource = readFileSync(new URL('../src/lib/localAuthGuard.ts', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
   assert.ok(guardSource.includes("const storageKeyForScope = (scope: LocalAuthAttemptScope): string => scope === 'admin'"));
