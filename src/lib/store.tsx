@@ -397,6 +397,18 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
   const expenseLockRef = useRef(false);
   const roleSwitchLockRef = useRef(false);
 
+  // A full local credential restore revokes the previous renderer session
+  // immediately; do not leave the old identity active during the reload window.
+  useEffect(() => {
+    const revokeRestoredSession = () => {
+      loginAtRef.current = 0;
+      setSession(null);
+      setAdminPrompt(false);
+    };
+    window.addEventListener('nexfix:local-session-revoked', revokeRestoredSession);
+    return () => window.removeEventListener('nexfix:local-session-revoked', revokeRestoredSession);
+  }, []);
+
   // Boot: prefer IndexedDB, migrate from localStorage if needed
   useEffect(() => {
     let cancelled = false;
