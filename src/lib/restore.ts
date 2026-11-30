@@ -25,6 +25,23 @@ function requireAdminRestoreAccess(state: POSState): void {
   }
 }
 
+/**
+ * A full local restore replaces the device's user list and Admin PIN.
+ * Revoke the destination device's previous local session after the new state
+ * is durably committed so an overlapping user ID cannot keep the old session.
+ * Cloud-safe restores deliberately preserve the destination session.
+ */
+export function clearLocalSessionAfterCredentialRestore(): void {
+  try {
+    localStorage.removeItem(SESSION_KEY);
+    localStorage.removeItem('nexfix_session_started_v1');
+  } catch { /* storage may be unavailable in tests or restricted contexts */ }
+  try {
+    sessionStorage.removeItem(SESSION_KEY);
+    sessionStorage.removeItem('nexfix_prev_user');
+  } catch { /* storage may be unavailable in tests or restricted contexts */ }
+}
+
 export async function prepareRestore(current: POSState): Promise<void> {
   const saved = await idbSaveRestoreCheckpoint(current);
   if (!saved) throw new Error('Could not create restore checkpoint. Restore cancelled.');
@@ -105,6 +122,7 @@ export async function applyBackupRestore(current: POSState, input: unknown): Pro
     if (!saved) throw new Error('Could not persist restored POS state.');
     const checkpointCleared = await idbClearRestoreCheckpoint();
     if (!checkpointCleared) throw new Error('Could not clear the restore safety checkpoint.');
+    if (!cloudSafe) clearLocalSessionAfterCredentialRestore();
     return nextState;
   } catch (error) {
     const rolledBack = await rollbackRestore();
