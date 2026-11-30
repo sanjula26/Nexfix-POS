@@ -100,6 +100,7 @@ export const createLocalAuthGuard = (
 };
 
 type DesktopAuthBridge = {
+  isDesktop?: boolean;
   beginLocalAuthAttempt?: (scope: LocalAuthAttemptScope) => Promise<{ ok: boolean; attemptId?: string; retryAfterMs?: number; error?: string }>;
   completeLocalAuthAttempt?: (payload: { scope: LocalAuthAttemptScope; attemptId: string; success: boolean }) => Promise<{ ok: boolean }>;
 };
@@ -128,6 +129,11 @@ export const runLocalAuthAttempt = async (
   let finish: (success: boolean) => Promise<boolean>;
   try {
     const bridge = (window as Window & { nexfixDesktop?: DesktopAuthBridge }).nexfixDesktop;
+    // A packaged Electron app must never silently downgrade to renderer storage
+    // when its trusted main-process guard bridge is missing or incomplete.
+    if (bridge?.isDesktop && (!bridge.beginLocalAuthAttempt || !bridge.completeLocalAuthAttempt)) {
+      return { allowed: false, success: false, retryAfterMs: MAX_LOCK_MS };
+    }
     if (bridge?.beginLocalAuthAttempt && bridge.completeLocalAuthAttempt) {
       const begun = await bridge.beginLocalAuthAttempt(scope);
       if (!begun?.ok || !begun.attemptId) {
