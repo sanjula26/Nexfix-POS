@@ -460,10 +460,10 @@ select is(
 );
 
 select throws_ok(
-  $select * from public.list_sale_reversal_requests_for_device_branch(
+  $$select * from public.list_sale_reversal_requests_for_device_branch(
     'b2000000-0000-4000-8000-000000000001',
     'unregistered-reversal-list-device'
-  )$,
+  )$$,
   'P0001',
   'POS device is not registered to this user for this shop',
   'an unregistered terminal cannot read reversal requests'
