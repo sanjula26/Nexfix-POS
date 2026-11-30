@@ -50,7 +50,7 @@ function recordFailure(state, now) {
 }
 
 function beginLocalAuthAttempt(value, now, attemptId) {
-  let state = normalizeState(value);
+  let state = normalizeState(value, now);
   if (state.lockedUntil > now) {
     return { state, result: { ok: false, retryAfterMs: state.lockedUntil - now } };
   }
@@ -70,7 +70,7 @@ function beginLocalAuthAttempt(value, now, attemptId) {
 }
 
 function completeLocalAuthAttempt(value, attemptId, success, now) {
-  const state = normalizeState(value);
+  const state = normalizeState(value, now);
   if (!state.pending || state.pending.id !== attemptId || typeof success !== 'boolean') {
     return { state, result: { ok: false } };
   }
