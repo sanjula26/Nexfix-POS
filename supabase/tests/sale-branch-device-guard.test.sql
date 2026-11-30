@@ -545,12 +545,12 @@ where shop_id = 'b2000000-0000-4000-8000-000000000001'
   and device_id = 'guard-device-a';
 
 select throws_ok(
-  $select * from public.process_repair_delivery_atomic(
+  $repair_branch_a$select * from public.process_repair_delivery_atomic(
     'b2000000-0000-4000-8000-000000000001',
     'c4000000-0000-4000-8000-000000000001',
     'guard-device-a',
     '{"status":"delivered","branchId":"b3000000-0000-4000-8000-000000000001","parts":[{"id":"c7000000-0000-4000-8000-000000000001","productId":"b6000000-0000-4000-8000-000000000001","name":"Test Part","qty":1,"cost":50}]}'
-  )$,
+  )$repair_branch_a$,
   'P0001',
   'Queued transaction branch no longer matches this POS device assignment; repair was not delivered',
   'Branch A queued repair is rejected after the POS device is reassigned to Branch B'
@@ -577,12 +577,12 @@ select is(
 );
 
 select lives_ok(
-  $select * from public.process_repair_delivery_atomic(
+  $repair_branch_b$select * from public.process_repair_delivery_atomic(
     'b2000000-0000-4000-8000-000000000001',
     'c4000000-0000-4000-8000-000000000002',
     'guard-device-b',
     '{"status":"delivered","branchId":"b3000000-0000-4000-8000-000000000002","parts":[{"id":"c7000000-0000-4000-8000-000000000002","productId":"b6000000-0000-4000-8000-000000000001","name":"Test Part","qty":1,"cost":50}]}'
-  )$,
+  )$repair_branch_b$,
   'a repair queued on Branch B can be delivered by the Branch B device'
 );
 select is(
@@ -602,12 +602,12 @@ select is(
 );
 
 select lives_ok(
-  $select * from public.process_repair_delivery_atomic(
+  $repair_legacy$select * from public.process_repair_delivery_atomic(
     'b2000000-0000-4000-8000-000000000002',
     'c4000000-0000-4000-8000-000000000003',
     'guard-device-legacy',
     '{"status":"delivered","branchId":"local-main","parts":[]}'
-  )$,
+  )$repair_legacy$,
   'legacy local-main repair delivery remains valid when exactly one branch is active'
 );
 select is(
