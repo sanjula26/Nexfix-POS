@@ -2925,7 +2925,7 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
         return false;
       }
       try {
-        await queueSaleReversalRequest(req.id, { saleId, reason: note, branchId });
+        await queueSaleReversalRequest(req.id, { saleId, reason: note, branchId, billNo: req.billNo, requestedBy: req.requestedBy, requestedAt: req.requestedAt }, req);
         setPendingQueueCount((await idbListQueue()).length);
       } catch {
         pushAudit('DENIED', 'Sale', 'Offline reversal request blocked: request could not be queued safely');
@@ -2958,7 +2958,8 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
       }
     } else if (supabaseConfigured) {
       try {
-        await queueSaleReversalApproval(requestId);
+        await queueSaleReversalApproval(requestId, req);
+        setPendingQueueCount((await idbListQueue()).length);
       } catch {
         pushAudit('DENIED', 'Sale', 'Offline reversal approval blocked: approval could not be queued safely');
         return false;
@@ -3012,7 +3013,8 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
       }
     } else if (supabaseConfigured) {
       try {
-        await queueSaleReversalRejection(requestId, reviewNote);
+        await queueSaleReversalRejection(requestId, reviewNote, req);
+        setPendingQueueCount((await idbListQueue()).length);
       } catch {
         pushAudit('DENIED', 'Sale', 'Offline reversal rejection blocked: rejection could not be queued safely');
         return false;
