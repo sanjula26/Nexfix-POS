@@ -121,3 +121,23 @@ test('unwritable guard storage rejects persistence rather than granting access',
   assert.equal(attempt.result.ok, true);
   assert.throws(() => store.write(attempt.state), /disk unavailable/);
 });
+
+
+test('future pending leases in the Electron guard file are treated as corruption, not a permanent lock', () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'nexfix-auth-future-'));
+  const filePath = path.join(directory, 'local-auth-guard.json');
+  try {
+    fs.writeFileSync(filePath, JSON.stringify({
+      version: 1,
+      failures: 0,
+      lockedUntil: 0,
+      pending: { id: 'forged-future-lease', startedAt: 9_999_999 },
+    }));
+    const store = createLocalAuthGuardStore(filePath);
+    const state = store.read(50_000);
+    assert.equal(state.failures, 5);
+    assert.equal(state.lockedUntil, 350_000);
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
