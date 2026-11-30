@@ -1489,3 +1489,28 @@ test('Supabase local database CI pins a stable CLI version without latest-releas
   assert.ok(workflow.includes('supabase db reset --local --no-seed'));
   assert.ok(workflow.includes('supabase test db --local'));
 });
+
+
+test('cached Sale Reversal requests remain scoped to the current Cloud identity and device branch', () => {
+  const storeSource = readFileSync(new URL('../src/lib/store.tsx', import.meta.url), 'utf8');
+  const offlineSource = readFileSync(new URL('../src/lib/offline.ts', import.meta.url), 'utf8');
+  const typesSource = readFileSync(new URL('../src/lib/types.ts', import.meta.url), 'utf8');
+
+  assert.ok(typesSource.includes('interface ReverseRequest { id:string; saleId:string; branchId?:string;'));
+  assert.ok(storeSource.includes('resolveCloudBranchId(shop.shopId, stateRef.current.settings.branchId)'));
+  assert.ok(storeSource.includes("membership.role === 'admin'"));
+  assert.ok(storeSource.includes('parsed.cloudScope?.shopId !== shopId'));
+  assert.ok(storeSource.includes('parsed.cloudScope?.userId !== userId'));
+  assert.ok(storeSource.includes("op.type !== 'sale_reversal_request'"));
+  assert.ok(storeSource.includes("op.type !== 'sale_reversal_approve'"));
+  assert.ok(storeSource.includes("op.type !== 'sale_reversal_reject'"));
+  assert.ok(storeSource.includes("requestBranchId !== 'local-main' && requestBranchId === branchId"));
+  assert.ok(storeSource.includes('.filter(r => queuedLocal.has(r.id))'));
+  assert.ok(storeSource.includes('branchId: r.branchId || localBranchId'));
+  assert.ok(storeSource.includes('pendingQueueCount, state.settings.branchId'));
+  assert.ok(storeSource.includes('assignedBranch.branchId'));
+  assert.ok(storeSource.includes('queueSaleReversalRequest(req.id, { saleId, reason: note, branchId })'));
+  assert.ok(storeSource.includes('setPendingQueueCount((await idbListQueue()).length)'));
+  assert.ok(offlineSource.includes('input:{saleId:string;reason:string;branchId?:string}'));
+  assert.ok(offlineSource.includes('JSON.stringify({requestId,input,cloudScope:getCloudActivityScope()||undefined})'));
+});
