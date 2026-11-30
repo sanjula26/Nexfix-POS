@@ -8,7 +8,8 @@ function isValidLocalAuthGuardState(value, now = Date.now()) {
   if (!value || typeof value !== 'object' || Array.isArray(value)
     || value.version !== 1
     || !Number.isInteger(value.failures) || value.failures < 0 || value.failures > 1000
-    || !Number.isFinite(value.lockedUntil) || value.lockedUntil < 0) {
+    || !Number.isFinite(value.lockedUntil) || value.lockedUntil < 0
+    || value.lockedUntil > now + MAX_LOCK_MS) {
     return false;
   }
   if (value.pending === null) return true;
@@ -18,12 +19,14 @@ function isValidLocalAuthGuardState(value, now = Date.now()) {
     && Number.isFinite(pending.startedAt) && pending.startedAt >= 0 && pending.startedAt <= now;
 }
 
-function normalizeState(value) {
+function normalizeState(value, now = Date.now()) {
   const source = value && typeof value === 'object' ? value : {};
   return {
     version: 1,
     failures: Number.isInteger(source.failures) && source.failures >= 0 ? Math.min(source.failures, 1000) : 0,
-    lockedUntil: Number.isFinite(source.lockedUntil) && source.lockedUntil > 0 ? source.lockedUntil : 0,
+    lockedUntil: Number.isFinite(source.lockedUntil) && source.lockedUntil > 0
+      ? Math.min(source.lockedUntil, now + MAX_LOCK_MS)
+      : 0,
     pending: source.pending && typeof source.pending.id === 'string' && Number.isFinite(source.pending.startedAt)
       ? { id: source.pending.id, startedAt: source.pending.startedAt }
       : null,
