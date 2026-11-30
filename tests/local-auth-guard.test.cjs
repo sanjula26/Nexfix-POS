@@ -19,6 +19,7 @@ test('persisted desktop guard validation rejects negative counters and malformed
     { ...valid, failures: -1 },
     { ...valid, failures: 1001 },
     { ...valid, lockedUntil: -1 },
+    { ...valid, lockedUntil: Number.MAX_SAFE_INTEGER },
     { ...valid, pending: {} },
     { ...valid, pending: { id: '', startedAt: now - 1000 } },
     { ...valid, pending: { id: 'attempt-1'.repeat(20), startedAt: now - 1000 } },
@@ -85,4 +86,13 @@ test('repeated lockouts are capped at five minutes', () => {
     state = failAttempt(state, time, 'cap-' + i);
   }
   assert.equal(state.lockedUntil - time, 300_000);
+});
+
+
+test('persisted lockout timestamps cannot extend an authentication lock beyond five minutes', () => {
+  const now = 100_000;
+  const oversized = { version: 1, failures: 5, lockedUntil: Number.MAX_SAFE_INTEGER, pending: null };
+  assert.equal(isValidLocalAuthGuardState(oversized, now), false);
+  const normalized = require('../electron/local-auth-guard.cjs').normalizeState(oversized, now);
+  assert.equal(normalized.lockedUntil, now + 300_000);
 });
