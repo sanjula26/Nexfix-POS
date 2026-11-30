@@ -510,29 +510,144 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
     };
   }, [state, ready]);
 
-  // Refresh server-authoritative reversal requests so admin approvals are visible across PCs.
+  // Keep cached reversal requests scoped to the current Cloud user/shop/device branch.
+  // The server list is authoritative; only requests with a still-pending, matching
+  // IndexedDB operation may be retained locally while an offline write is awaiting replay.
   useEffect(() => {
-    if (!ready || !user || !supabaseConfigured || typeof navigator === 'undefined' || !navigator.onLine) return;
+    if (!ready || !user || !supabaseConfigured) return;
     let cancelled = false;
+
+    const collectQueuedLocalRequests = async (
+      shopId: string,
+      userId: string,
+      branchId: string,
+      includeAllBranches: boolean,
+    ) => {
+      const queued = await idbListQueue();
+      const visible = new Map<string, string>();
+      for (const op of queued) {
+        if (
+          op.type !== 'sale_reversal_request'
+          && op.type !== 'sale_reversal_approve'
+          && op.type !== 'sale_reversal_reject'
+        ) continue;
+        try {
+          const parsed = JSON.parse(op.payload) as {
+            requestId?: string;
+            input?: { saleId?: string; branchId?: string };
+            cloudScope?: { shopId?: string; userId?: string };
+          };
+          if (
+            !parsed.requestId
+            || parsed.cloudScope?.shopId !== shopId
+            || parsed.cloudScope?.userId !== userId
+          ) continue;
+          const localRequest = stateRef.current.reverseRequests?.find(r => r.id === parsed.requestId);
+          const saleId = parsed.input?.saleId || localRequest?.saleId;
+          const sale = saleId ? stateRef.current.sales.find(s => s.id === saleId) : undefined;
+          const requestBranchId = String(
+            parsed.input?.branchId || localRequest?.branchId || sale?.branchId || '',
+          ).trim();
+          if (includeAllBranches || (requestBranchId && requestBranchId !== 'local-main' && requestBranchId === branchId)) {
+            visible.set(parsed.requestId, requestBranchId);
+          }
+        } catch {
+          // Malformed/unscoped queue records are never allowed to keep a cached request visible.
+        }
+      }
+      return visible;
+    };
+
+    const clearCachedRequests = () => {
+      if (!cancelled) setState(s => ({ ...s, reverseRequests: [] }));
+    };
+
     (async () => {
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        const scope = getCloudActivityScope();
+        const shopId = getCloudShopId();
+        if (!scope || !shopId || scope.shopId !== shopId) {
+          clearCachedRequests();
+          return;
+        }
+        const cachedBranchId = getPOSBranchId(shopId, stateRef.current.settings.branchId);
+        const queuedLocal = await collectQueuedLocalRequests(shopId, scope.userId, cachedBranchId, false);
+        if (cancelled) return;
+        setState(s => ({
+          ...s,
+          reverseRequests: (s.reverseRequests || [])
+            .filter(r => queuedLocal.has(r.id))
+            .sort((a,b) => +new Date(b.requestedAt) - +new Date(a.requestedAt)),
+        }));
+        return;
+      }
+
       const shop = await ensureCloudShop('Nexfix Shop');
-      if (!shop.ok || !shop.shopId) return;
+      if (!shop.ok || !shop.shopId || !shop.userId || !supabase) {
+        clearCachedRequests();
+        return;
+      }
+
+      const { data: membership, error: membershipError } = await supabase
+        .from('shop_memberships')
+        .select('role')
+        .eq('shop_id', shop.shopId)
+        .eq('user_id', shop.userId)
+        .eq('active', true)
+        .maybeSingle();
+      if (membershipError || !membership) {
+        clearCachedRequests();
+        return;
+      }
+
+      const isCloudAdmin = membership.role === 'admin';
+      let currentBranchId = '';
+      if (!isCloudAdmin) {
+        const branch = await resolveCloudBranchId(shop.shopId, stateRef.current.settings.branchId);
+        if (!branch.ok || !branch.branchId) {
+          clearCachedRequests();
+          return;
+        }
+        currentBranchId = branch.branchId;
+      }
+
+      const queuedLocal = await collectQueuedLocalRequests(
+        shop.shopId,
+        shop.userId,
+        currentBranchId,
+        isCloudAdmin,
+      );
       const remote = await listSaleReversalRequests(shop.shopId);
-      if (!remote.ok || !remote.requests || cancelled) return;
+      if (cancelled) return;
+
       setState(s => {
-        const localById = new Map((s.reverseRequests || []).map(r => [r.id, r]));
-        for (const r of remote.requests || []) {
+        const localById = new Map(
+          (s.reverseRequests || [])
+            .filter(r => queuedLocal.has(r.id))
+            .map(r => [r.id, r]),
+        );
+        // Cloud rows replace local queue projections whenever the server confirms them.
+        for (const r of remote.ok ? remote.requests || [] : []) {
+          const localBranchId = s.sales.find(sale => sale.id === r.saleId)?.branchId;
           localById.set(r.id, {
-            id: r.id, saleId: r.saleId, billNo: r.billNo, reason: r.reason,
-            requestedBy: r.requestedBy, requestedAt: r.requestedAt, status: r.status,
+            id: r.id, saleId: r.saleId, branchId: localBranchId,
+            billNo: r.billNo, reason: r.reason, requestedBy: r.requestedBy,
+            requestedAt: r.requestedAt, status: r.status,
             reviewedBy: r.reviewedBy, reviewedAt: r.reviewedAt, reviewNote: r.reviewNote,
           });
         }
-        return { ...s, reverseRequests: [...localById.values()].sort((a,b) => +new Date(b.requestedAt) - +new Date(a.requestedAt)) };
+        return {
+          ...s,
+          reverseRequests: [...localById.values()].sort((a,b) => +new Date(b.requestedAt) - +new Date(a.requestedAt)),
+        };
       });
-    })();
+    })().catch(() => {
+      // A failed refresh must not keep previously cached cross-branch rows visible.
+      clearCachedRequests();
+    });
+
     return () => { cancelled = true; };
-  }, [ready, user?.id, user?.role, connectivity]);
+  }, [ready, user?.id, user?.role, connectivity, pendingQueueCount, state.settings.branchId]);
 
   // Connectivity listeners + auto-flush queue when back online
   useEffect(() => {
