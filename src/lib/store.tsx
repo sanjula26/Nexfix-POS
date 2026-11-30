@@ -428,16 +428,23 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
           // idbLoadState always repairs the default admin recovery account
           let hydrated = migrate(fromIdb);
           const local = loadStateFromLocalStorage();
+          let needsIdbSave = false;
           if ((!hydrated.kitItems || hydrated.kitItems.length === 0) && local?.kitItems?.length) {
             hydrated = { ...hydrated, kitItems: local.kitItems };
-            await idbSaveState(hydrated);
+            needsIdbSave = true;
           }
-          setState(hydrated);
+          // Cloud reversal rows are reloaded from the server after membership and
+          // device-branch authorization. Never render a shop-wide persisted cache first.
+          const startupState = supabaseConfigured ? { ...hydrated, reverseRequests: [] } : hydrated;
+          setState(startupState);
+          if (needsIdbSave) await idbSaveState(startupState);
         } else {
           // IDB unavailable / failed — fall back to localStorage or seed (which now includes defaults)
           const local = loadStateFromLocalStorage() || buildSeed();
-          setState(migrate(local));
-          await idbSaveState(local);
+          const migrated = migrate(local);
+          const startupState = supabaseConfigured ? { ...migrated, reverseRequests: [] } : migrated;
+          setState(startupState);
+          await idbSaveState(startupState);
         }
         // NOTE: Do NOT clear session here.
         // Clearing session against stateRef races with concurrent signIn and
@@ -511,10 +518,9 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
   }, [state, ready]);
 
   // Keep cached reversal requests scoped to the current Cloud user/shop/device branch.
-  // The server list is authoritative; only requests with a still-pending, matching
-  // IndexedDB operation may be retained locally while an offline write is awaiting replay.
+  // Never render persisted shop-wide rows before the current identity and device branch are verified.
   useEffect(() => {
-    if (!ready || !user || !supabaseConfigured) return;
+    if (!ready || !user || !supabaseConfigured || !supabase) return;
     let cancelled = false;
 
     const collectQueuedLocalRequests = async (
@@ -522,9 +528,9 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
       userId: string,
       branchId: string,
       includeAllBranches: boolean,
-    ) => {
+    ): Promise<Map<string, ReverseRequest>> => {
       const queued = await idbListQueue();
-      const visible = new Map<string, string>();
+      const visible = new Map<string, ReverseRequest>();
       for (const op of queued) {
         if (
           op.type !== 'sale_reversal_request'
@@ -534,7 +540,8 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
         try {
           const parsed = JSON.parse(op.payload) as {
             requestId?: string;
-            input?: { saleId?: string; branchId?: string };
+            input?: { saleId?: string; branchId?: string; billNo?: string; reason?: string; requestedBy?: string; requestedAt?: string };
+            request?: ReverseRequest;
             cloudScope?: { shopId?: string; userId?: string };
           };
           if (
@@ -542,15 +549,43 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
             || parsed.cloudScope?.shopId !== shopId
             || parsed.cloudScope?.userId !== userId
           ) continue;
-          const localRequest = stateRef.current.reverseRequests?.find(r => r.id === parsed.requestId);
-          const saleId = parsed.input?.saleId || localRequest?.saleId;
+
+          const savedRequest = parsed.request?.id === parsed.requestId
+            ? parsed.request
+            : stateRef.current.reverseRequests?.find(r => r.id === parsed.requestId);
+          const saleId = parsed.input?.saleId || savedRequest?.saleId;
           const sale = saleId ? stateRef.current.sales.find(s => s.id === saleId) : undefined;
           const requestBranchId = String(
-            parsed.input?.branchId || localRequest?.branchId || sale?.branchId || '',
+            parsed.input?.branchId || savedRequest?.branchId || sale?.branchId || '',
           ).trim();
-          if (includeAllBranches || (requestBranchId && requestBranchId !== 'local-main' && requestBranchId === branchId)) {
-            visible.set(parsed.requestId, requestBranchId);
+          if (!includeAllBranches && (!requestBranchId || requestBranchId === 'local-main' || requestBranchId !== branchId)) {
+            continue;
           }
+
+          const status = op.type === 'sale_reversal_approve'
+            ? 'approved'
+            : op.type === 'sale_reversal_reject'
+              ? 'rejected'
+              : 'pending';
+          const fallbackRequest: ReverseRequest | null = saleId && sale
+            ? {
+                id: parsed.requestId,
+                saleId,
+                branchId: requestBranchId || undefined,
+                billNo: parsed.input?.billNo || sale.billNo,
+                reason: parsed.input?.reason || savedRequest?.reason || '',
+                requestedBy: parsed.input?.requestedBy || savedRequest?.requestedBy || 'Pending Cloud sync',
+                requestedAt: parsed.input?.requestedAt || savedRequest?.requestedAt || op.ts,
+                status,
+              }
+            : null;
+          const request = savedRequest || fallbackRequest;
+          if (!request) continue;
+          visible.set(parsed.requestId, {
+            ...request,
+            branchId: requestBranchId || request.branchId,
+            status,
+          });
         } catch {
           // Malformed/unscoped queue records are never allowed to keep a cached request visible.
         }
@@ -566,24 +601,28 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
       if (typeof navigator !== 'undefined' && !navigator.onLine) {
         const scope = getCloudActivityScope();
         const shopId = getCloudShopId();
-        if (!scope || !shopId || scope.shopId !== shopId) {
+        let userId = scope?.shopId === shopId ? scope.userId : '';
+        if (!userId) {
+          const { data, error } = await supabase.auth.getSession();
+          if (!error) userId = data.session?.user.id || '';
+        }
+        if (!shopId || !userId) {
           clearCachedRequests();
           return;
         }
         const cachedBranchId = getPOSBranchId(shopId, stateRef.current.settings.branchId);
-        const queuedLocal = await collectQueuedLocalRequests(shopId, scope.userId, cachedBranchId, false);
+        const queuedLocal = await collectQueuedLocalRequests(shopId, userId, cachedBranchId, false);
         if (cancelled) return;
         setState(s => ({
           ...s,
-          reverseRequests: (s.reverseRequests || [])
-            .filter(r => queuedLocal.has(r.id))
+          reverseRequests: [...queuedLocal.values()]
             .sort((a,b) => +new Date(b.requestedAt) - +new Date(a.requestedAt)),
         }));
         return;
       }
 
       const shop = await ensureCloudShop('Nexfix Shop');
-      if (!shop.ok || !shop.shopId || !shop.userId || !supabase) {
+      if (!shop.ok || !shop.shopId || !shop.userId) {
         clearCachedRequests();
         return;
       }
@@ -621,11 +660,7 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
       if (cancelled) return;
 
       setState(s => {
-        const localById = new Map(
-          (s.reverseRequests || [])
-            .filter(r => queuedLocal.has(r.id))
-            .map(r => [r.id, r]),
-        );
+        const localById = new Map(queuedLocal);
         // Cloud rows replace local queue projections whenever the server confirms them.
         for (const r of remote.ok ? remote.requests || [] : []) {
           const localBranchId = s.sales.find(sale => sale.id === r.saleId)?.branchId;
