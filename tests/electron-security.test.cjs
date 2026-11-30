@@ -187,3 +187,25 @@ test('clearing updater credentials preserves the separate cloud recovery credent
     cloudUpdaterRecovery: 'encrypted-cloud-recovery',
   });
 });
+
+
+test('persistent local-auth IPC is restricted to the trusted renderer and validates scope and completion payloads', () => {
+  const preloadSource = fs.readFileSync(path.join(__dirname, '..', 'electron', 'preload.cjs'), 'utf8');
+  for (const channel of ['local-auth:begin', 'local-auth:complete']) {
+    const marker = `ipcMain.handle('${channel}'`;
+    const start = mainSource.indexOf(marker);
+    assert.notEqual(start, -1, `Missing IPC handler: ${channel}`);
+    assert.match(mainSource.slice(start, start + 650), /isTrustedRenderer\(event\)/);
+  }
+  assert.match(mainSource, /isValidLocalAuthScope\(scope\)/);
+  assert.match(mainSource, /isValidLocalAuthScope\(payload\?\.scope\)/);
+  assert.match(mainSource, /typeof payload\?\.attemptId!=='string'/);
+  assert.match(mainSource, /typeof payload\?\.success!=='boolean'/);
+  assert.match(preloadSource, /beginLocalAuthAttempt: \(scope\) => ipcRenderer\.invoke\('local-auth:begin', scope\)/);
+  assert.match(preloadSource, /completeLocalAuthAttempt: \(payload\) => ipcRenderer\.invoke\('local-auth:complete', payload\)/);
+});
+
+test('Electron local auth guard stores are separated by a one-way hash of the throttle scope', () => {
+  assert.match(mainSource, /crypto\.createHash\('sha256'\)\.update\(scope\)\.digest\('hex'\)/);
+  assert.match(mainSource, /local-auth-guard-'\+fileKey\+'\.json'/);
+});
