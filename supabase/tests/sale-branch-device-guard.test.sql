@@ -2,7 +2,7 @@
 -- Every row is inserted inside a transaction and rolled back; no hosted data is used.
 begin;
 
-select plan(46);
+select plan(47);
 
 insert into auth.users (
   id, aud, role, email, encrypted_password,
@@ -446,11 +446,24 @@ select is(
   'a Branch A manager sees only Branch A reversal requests'
 );
 
+select is(
+  (
+    select response ->> 'branchId'
+    from public.list_sale_reversal_requests_for_device_branch(
+      'b2000000-0000-4000-8000-000000000001',
+      'guard-device-a'
+    ) as response
+    limit 1
+  ),
+  'b3000000-0000-4000-8000-000000000001',
+  'reversal list carries the original Sale branch for local UI scoping'
+);
+
 select throws_ok(
-  $$select * from public.list_sale_reversal_requests_for_device_branch(
+  $select * from public.list_sale_reversal_requests_for_device_branch(
     'b2000000-0000-4000-8000-000000000001',
     'unregistered-reversal-list-device'
-  )$$,
+  )$,
   'P0001',
   'POS device is not registered to this user for this shop',
   'an unregistered terminal cannot read reversal requests'
