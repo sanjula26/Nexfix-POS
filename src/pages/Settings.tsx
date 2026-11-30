@@ -10,6 +10,7 @@ import {
   isGoogleSyncEnabled, getGoogleScriptUrl, fetchLatestGoogleBackup, getLocalShopId, getDriveShopId, setExistingDriveShopId as saveExistingDriveShopId, adoptBackupShopId, syncShopMetadataToGoogleDrive,
 } from '../lib/driveSync';
 import { clearRecoveryKey, decryptBackupEnvelope, getBackupSecurityMessage, getRecoveryKey, hasRecoveryKey, isEncryptedBackupEnvelope, setRecoveryKey, sha256Hex } from '../lib/backupCrypto';
+import { decryptPortableBackup, isPortableBackupEnvelope } from '../lib/portableBackupCrypto';
 import { applyBackupRestore } from '../lib/restore';
 import { downloadBackup } from '../lib/backup';
 import { queueWrite } from '../lib/offline';
@@ -781,6 +782,14 @@ export default function Settings() {
         } else if (isEncryptedBackupEnvelope(parsed)) {
           const decrypted = await decryptBackupEnvelope(parsed);
           restoreInput = { __nexfixCloudSafe: true, state: decrypted };
+        } else if (isPortableBackupEnvelope(parsed)) {
+          const passphrase = window.prompt('Enter the Backup Passphrase used when this portable backup was created.');
+          if (passphrase === null) throw new Error('Restore cancelled. No data was changed.');
+          restoreInput = await decryptPortableBackup(parsed, passphrase);
+        } else if (candidate && candidate._meta && candidate.state) {
+          if (!window.confirm('This is an older unencrypted local backup. It may contain local account password hashes and the Admin PIN hash. Continue only if you trust this file and its source.')) {
+            throw new Error('Restore cancelled. No data was changed.');
+          }
         }
 
         await applyBackupRestore(state, restoreInput);
@@ -1254,9 +1263,17 @@ export default function Settings() {
                 <button
                   className="btn btn-soft"
                   onClick={async () => {
-                    setBackupMsg('Preparing secure backup…');
-                    const result = await runManualBackup();
-                    setBackupMsg(result.ok ? 'Manual backup downloaded successfully.' : (result.error || 'Backup download failed.'));
+                    const passphrase = window.prompt('Create a separate Backup Passphrase (at least 12 characters). Keep it safe; it is not saved by Nexfix.');
+                    if (passphrase === null) return;
+                    const confirmation = window.prompt('Enter the same Backup Passphrase again to confirm.');
+                    if (confirmation === null) return;
+                    if (passphrase !== confirmation) {
+                      setBackupMsg('Backup Passphrases do not match. No backup was created.');
+                      return;
+                    }
+                    setBackupMsg('Preparing encrypted portable backup…');
+                    const result = await runManualBackup(passphrase);
+                    setBackupMsg(result.ok ? 'Encrypted manual backup downloaded successfully.' : (result.error || 'Backup download failed.'));
                   }}
                 >
                   <Download size={15} /> Export backup
