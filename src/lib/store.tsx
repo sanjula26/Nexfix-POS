@@ -607,7 +607,7 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
     const attempt = await runLocalAuthAttempt(async () => {
       verification = await verifyPasswordWithLegacyUpgrade(pin, storedHash);
       return verification.valid;
-    }, 'admin');
+    }, user.role === 'admin' ? 'admin' : `cashier-unlock:${user.id}`);
     if (!attempt.success) {
       pushAudit('DENIED', 'Security', attempt.allowed
         ? `Failed admin verification${reason ? ` for ${reason}` : ''} (${actor.name})`
@@ -629,48 +629,31 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
     const current = stateRef.current.users.find(u => u.id === user.id);
     if (!current || !current.active || current.mustChangePassword) return false;
     const initiatingUser = { ...current };
-
-    // A Cashier's own password is throttled only against that Cashier account.
-    // Admin credentials below always use the shared Admin budget, regardless
-    // of which Cashier is currently at the terminal.
-    if (current.role !== 'admin') {
-      const ownPasswordAttempt = await runLocalAuthAttempt(async () => {
-        try {
-          return isHashed(initiatingUser.password)
-            ? await verifyPasswordAsync(credential, initiatingUser.password)
-            : credential === initiatingUser.password;
-        } catch { return false; }
-      }, `cashier-unlock:${initiatingUser.id}`);
-      if (ownPasswordAttempt.success) {
-        const latestCurrent = stateRef.current.users.find(u => u.id === initiatingUser.id);
-        if (sessionRef.current?.userId !== initiatingUser.id
-          || !latestCurrent || !latestCurrent.active || latestCurrent.mustChangePassword
-          || latestCurrent.password !== initiatingUser.password) return false;
-        loginAtRef.current = Date.now();
-        pushAudit('UNLOCK', 'Auth', 'User session unlocked after idle lock');
-        return true;
-      }
-    }
-
+    const unlockScope = current.role === 'admin'
+      ? 'admin'
+      : `cashier-unlock:${initiatingUser.id}`;
     const adminSnapshot = captureAdminCredentialSnapshot(stateRef.current);
     const storedPinHash = adminSnapshot.adminPinHash;
+
     type AdminUnlockVerification =
+      | { kind: 'own-password' }
       | { kind: 'admin-password'; admin: AppUser }
       | { kind: 'admin-pin'; verification: Awaited<ReturnType<typeof verifyPasswordWithLegacyUpgrade>> };
     const verificationResult: { value: AdminUnlockVerification | null } = { value: null };
+
+    // One prompt means one attempt. A Cashier's own-password check and the
+    // Admin fallback share that Cashier's private budget; a typo must never
+    // consume the shared Admin budget just because we also tested the fallback.
     const attempt = await runLocalAuthAttempt(async () => {
-      if (current.role === 'admin') {
-        let ownAdminOk = false;
-        try {
-          ownAdminOk = isHashed(initiatingUser.password)
-            ? await verifyPasswordAsync(credential, initiatingUser.password)
-            : credential === initiatingUser.password;
-        } catch { ownAdminOk = false; }
-        if (ownAdminOk) {
-          verificationResult.value = { kind: 'admin-password', admin: initiatingUser };
+      try {
+        const ownPasswordOk = isHashed(initiatingUser.password)
+          ? await verifyPasswordAsync(credential, initiatingUser.password)
+          : credential === initiatingUser.password;
+        if (ownPasswordOk) {
+          verificationResult.value = { kind: 'own-password' };
           return true;
         }
-      }
+      } catch { /* try an authorized Admin fallback below */ }
 
       const matchedAdmin = await findActiveAdminByCredential(stateRef.current, async admin => {
         try {
@@ -693,21 +676,29 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
       } catch { /* an invalid or unreadable PIN must not unlock the session */ }
       verificationResult.value = null;
       return false;
-    }, 'admin');
+    }, unlockScope);
 
     if (!attempt.success) {
       pushAudit('DENIED', 'Auth', attempt.allowed
-        ? 'Failed idle-lock administrator credential attempt'
-        : 'Shared administrator idle-unlock attempts temporarily locked');
+        ? 'Failed idle-lock credential attempt'
+        : 'Idle-lock attempts temporarily locked for this session');
       return false;
     }
+
     if (sessionRef.current?.userId !== initiatingUser.id) return false;
-    if (!adminCredentialSnapshotMatches(stateRef.current, adminSnapshot)) return false;
     const latestInitiator = stateRef.current.users.find(u => u.id === initiatingUser.id);
-    if (!latestInitiator || !latestInitiator.active || latestInitiator.role !== initiatingUser.role
-      || latestInitiator.password !== initiatingUser.password || latestInitiator.mustChangePassword) return false;
+    if (!latestInitiator || !latestInitiator.active || latestInitiator.mustChangePassword
+      || latestInitiator.role !== initiatingUser.role || latestInitiator.password !== initiatingUser.password) return false;
+
     const verified = verificationResult.value;
     if (!verified) return false;
+    if (verified.kind === 'own-password') {
+      loginAtRef.current = Date.now();
+      pushAudit('UNLOCK', 'Auth', 'User session unlocked after idle lock');
+      return true;
+    }
+
+    if (!adminCredentialSnapshotMatches(stateRef.current, adminSnapshot)) return false;
     if (verified.kind === 'admin-password') {
       const latestAdmin = findActiveAdminById(stateRef.current, verified.admin.id);
       if (!latestAdmin || latestAdmin.password !== verified.admin.password) return false;
@@ -715,6 +706,7 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
       && !commitAdminPinHashIfCurrent(storedPinHash, verified.verification.upgradedHash)) {
       return false;
     }
+
     loginAtRef.current = Date.now();
     pushAudit('UNLOCK', 'Auth', 'Session unlocked after administrator credential verification');
     return true;
@@ -1135,7 +1127,7 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
           }
           verificationResult.value = { kind: 'admin-password', admin: matchedAdmin };
           return true;
-        }, 'admin');
+        }, `cashier-unlock:${initiatingUser.id}`);
         if (!attempt.success) {
           setState(st => ({ ...st, audit: [{
             id: uid(), time: new Date().toISOString(), user: user.email,
