@@ -2885,6 +2885,10 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
         return false;
       }
     } else if (supabaseConfigured) {
+      if (!branchId) {
+        pushAudit('DENIED', 'Sale', 'Offline reversal request blocked: this PC has no verified branch assignment.');
+        return false;
+      }
       try {
         await queueSaleReversalRequest(req.id, { saleId, reason: note, branchId });
         setPendingQueueCount((await idbListQueue()).length);
