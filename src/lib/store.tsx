@@ -822,11 +822,24 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
     }
 
     let passwordOk = false;
-    try {
-      passwordOk = isHashed(u.password)
-        ? await verifyPasswordAsync(password, u.password)
-        : u.password === password;
-    } catch { passwordOk = false; }
+    if (u.role === 'admin') {
+      const adminAttempt = await runLocalAuthAttempt('admin', async () => {
+        if (!u.active) return false;
+        return isHashed(u.password)
+          ? await verifyPasswordAsync(password, u.password)
+          : u.password === password;
+      });
+      if (!adminAttempt.allowed) {
+        return { ok: false, error: `Too many failed administrator sign-in attempts. Try again in ${Math.ceil(adminAttempt.retryAfterMs / 1000)} seconds.` };
+      }
+      passwordOk = adminAttempt.success;
+    } else {
+      try {
+        passwordOk = isHashed(u.password)
+          ? await verifyPasswordAsync(password, u.password)
+          : u.password === password;
+      } catch { passwordOk = false; }
+    }
     const verifiedUser = stateRef.current.users.find(x => x.id === u.id);
     if (!passwordOk || !verifiedUser || !verifiedUser.active || verifiedUser.role !== u.role || verifiedUser.password !== u.password) {
       if (u.role === 'admin') recordAuthThrottleFailure('admin', now);
