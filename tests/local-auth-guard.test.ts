@@ -65,6 +65,22 @@ test('a pending verification from before reload is counted after its lease expir
   assert.match(h.getRaw() || '', /"failures":1/);
 });
 
+test('browser guard rejects forged future lockouts and pending leases with a bounded repair lock', () => {
+  const h = createHarness();
+  h.setRaw(JSON.stringify({
+    version: 1,
+    failures: 5,
+    lockedUntil: Number.MAX_SAFE_INTEGER,
+    pending: { id: 'future', startedAt: 9_999_999 },
+  }));
+  const blocked = h.guard.begin();
+  assert.equal(blocked.ok, false);
+  if (!blocked.ok) assert.equal(blocked.retryAfterMs, 300_000);
+  const repaired = JSON.parse(h.getRaw() || '{}');
+  assert.equal(repaired.lockedUntil, 301_000);
+  assert.equal(repaired.pending, null);
+});
+
 test('corrupt browser guard state fails closed instead of resetting attempts', () => {
   const h = createHarness();
   h.setRaw('{broken');
