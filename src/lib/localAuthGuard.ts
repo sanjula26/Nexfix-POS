@@ -50,15 +50,19 @@ export const createLocalAuthGuard = (
     if (!raw) return emptyState();
     try {
       const value = JSON.parse(raw) as Partial<GuardState>;
-      if (value.version !== 1 || !Number.isInteger(value.failures) || (value.failures || 0) < 0 ||
-        !Number.isFinite(value.lockedUntil) ||
-        (value.pending !== null && value.pending !== undefined &&
-          (typeof value.pending.id !== 'string' || !Number.isFinite(value.pending.startedAt)))) {
+      const time = now();
+      if (value.version !== 1 || !Number.isSafeInteger(value.failures) || (value.failures || 0) < 0
+        || (value.failures || 0) > 1000
+        || !Number.isFinite(value.lockedUntil) || (value.lockedUntil || 0) < 0
+        || (value.lockedUntil || 0) > time + MAX_LOCK_MS
+        || (value.pending !== null && value.pending !== undefined &&
+          (typeof value.pending.id !== 'string' || value.pending.id.length < 1 || value.pending.id.length > 128
+            || !Number.isSafeInteger(value.pending.startedAt) || value.pending.startedAt < 0 || value.pending.startedAt > time))) {
         throw new Error('Invalid local auth guard state');
       }
       return {
         version: 1,
-        failures: Math.min(value.failures || 0, 1000),
+        failures: value.failures || 0,
         lockedUntil: value.lockedUntil || 0,
         pending: value.pending ? { id: value.pending.id, startedAt: value.pending.startedAt } : null,
       };
