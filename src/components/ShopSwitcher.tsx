@@ -212,11 +212,11 @@ export default function ShopSwitcher() {
           }
           await setCloudActivityScope({ shopId: verifiedShop.shopId, userId: verifiedShop.userId });
           const syncState = await runSyncNow();
-          const flushResult = await flushSyncQueue();
+          const flushResult = syncState.status === 'syncing'
+            ? await flushSyncQueue()
+            : { synced: syncState.status === 'synced', conflict: syncState.status === 'conflict' };
           const pendingAfter = await idbListQueue().catch(() => null);
           if (!pendingAfter
-            || syncState.status === 'error'
-            || syncState.status === 'conflict'
             || !canHydrateShopSnapshotAfterQueueSync(pendingBefore.length, pendingAfter.length, flushResult)) {
             throw new Error('Pending offline changes could not be fully confirmed by the original Cloud shop. Local data was kept and the remote snapshot was not applied. Resolve the Cloud sync issue, then retry.');
           }
