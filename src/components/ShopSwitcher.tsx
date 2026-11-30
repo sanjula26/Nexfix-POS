@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { ChevronDown, Store, Check, Loader2, AlertCircle } from 'lucide-react';
 import { usePOS } from '../lib/store';
 import { buildSeed } from '../lib/seed';
-import { idbSaveState, idbListQueue } from '../lib/db';
+import { idbSaveState, idbSaveStateIfQueueEmpty, idbListQueue } from '../lib/db';
 import { flushSyncQueue } from '../lib/offline';
 import { ensureCloudShop, getCloudShopId, setCloudShopId } from '../lib/cloudSync';
 import { setCloudActivityScope } from '../lib/cloudActivity';
@@ -231,17 +231,18 @@ export default function ShopSwitcher() {
         const cached = remote ? null : readCachedState(activeShop.id);
         if (!remote && !cached) {
           if (!online) throw new Error('This shop is not cached on this device yet. Connect once to prepare it for offline use.');
+          const saved = await idbSaveStateIfQueueEmpty(state);
+          if (!saved) throw new Error('New local offline work appeared during shop preparation. Local data was kept; retry after sync.');
           writeCachedState(activeShop.id, state);
           writeActiveStoreState(state);
-          await idbSaveState(state);
           try { localStorage.setItem(REVISION_KEY, '0'); } catch { /* ignore */ }
         } else {
           const next = preserveLocalAuthentication(state, remote?.state || cached || buildSeed());
+          const saved = await idbSaveStateIfQueueEmpty(next);
+          if (!saved) throw new Error('New local offline work appeared during shop preparation. Local data was kept; the remote snapshot was not applied.');
           try { localStorage.setItem(REVISION_KEY, String(remote?.revision ?? 0)); } catch { /* ignore */ }
           writeCachedState(activeShop.id, next);
           writeActiveStoreState(next);
-          const saved = await idbSaveState(next);
-          if (!saved) throw new Error('Could not prepare the selected shop locally.');
         }
         setHydrationWarning('');
         markShopHydrated(activeShop.id);
