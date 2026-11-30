@@ -191,7 +191,7 @@ test('two cashier accounts have independent browser-side lockout counters', () =
 
 test('Admin credential fallback shares the same persistent budget across different cashier sessions', () => {
   const values = new Map<string, string>();
-  let now = 30_000;
+  const now = 30_000;
   let id = 0;
   const storage = {
     getItem: (key: string) => values.get(key) ?? null,
