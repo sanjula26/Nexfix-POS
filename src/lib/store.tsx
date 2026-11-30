@@ -745,28 +745,42 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
     if (!actorSnapshot) return false;
     const secret = String(credential || '');
     if (!secret) return false;
-    // Re-authenticate the account that owns this session, not whichever admin happens to be first.
-    const admin = actorSnapshot;
-    let passwordOk = false;
-    try { passwordOk = !!admin && (isHashed(admin.password) ? await verifyPasswordAsync(secret, admin.password) : secret === admin.password); }
-    catch { passwordOk = false; }
-    if (passwordOk) {
-      const latestAdmin = admin && stateRef.current.users.find(u => u.id === admin.id);
-      if (!latestAdmin || latestAdmin.role !== 'admin' || !latestAdmin.active || latestAdmin.password !== admin.password) return false;
-    }
-    let pinOk = false;
+
+    let admin: AppUser | null = actorSnapshot;
     let pinUpgradeHash: string | undefined;
-    const storedPinHash = stateRef.current.settings.adminPinHash || '';
-    if (!passwordOk) {
+    let storedPinHash = '';
+    const attempt = await runLocalAuthAttempt('admin', async () => {
+      // Re-authenticate the account that owns this session, not whichever admin happens to be first.
+      let passwordOk = false;
       try {
-        const pinVerification = await verifyPasswordWithLegacyUpgrade(secret, storedPinHash);
-        pinOk = pinVerification.valid;
-        pinUpgradeHash = pinVerification.upgradedHash;
-      } catch { pinOk = false; }
-      if (pinOk && (stateRef.current.settings.adminPinHash || '') !== storedPinHash) return false;
-      if (pinOk && (!admin || !stateRef.current.users.some(u => u.id === admin.id && u.role === 'admin' && u.active))) return false;
+        passwordOk = isHashed(actorSnapshot.password)
+          ? await verifyPasswordAsync(secret, actorSnapshot.password)
+          : secret === actorSnapshot.password;
+      } catch { passwordOk = false; }
+      if (passwordOk) {
+        const latestAdmin = stateRef.current.users.find(u => u.id === actorSnapshot.id);
+        if (!latestAdmin || latestAdmin.role !== 'admin' || !latestAdmin.active || latestAdmin.password !== actorSnapshot.password) return false;
+      }
+
+      let pinOk = false;
+      storedPinHash = stateRef.current.settings.adminPinHash || '';
+      if (!passwordOk) {
+        try {
+          const pinVerification = await verifyPasswordWithLegacyUpgrade(secret, storedPinHash);
+          pinOk = pinVerification.valid;
+          pinUpgradeHash = pinVerification.upgradedHash;
+        } catch { pinOk = false; }
+        if (pinOk && (stateRef.current.settings.adminPinHash || '') !== storedPinHash) return false;
+        if (pinOk && !stateRef.current.users.some(u => u.id === actorSnapshot.id && u.role === 'admin' && u.active)) return false;
+      }
+      return passwordOk || pinOk;
+    });
+
+    if (!attempt.allowed) {
+      pushAudit('DENIED', 'Security', 'Administrator confirmation was blocked by the persistent authentication guard for ' + prompt.reason);
+      return false;
     }
-    if (!passwordOk && !pinOk) {
+    if (!attempt.success) {
       recordAuthThrottleFailure('admin');
       pushAudit('DENIED', 'Security', 'Failed administrator confirmation for ' + prompt.reason);
       return false;
@@ -787,7 +801,6 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
     setSensitiveAdminPrompt(null);
     return true;
   }, [pushAudit, sensitiveAdminPrompt, commitAdminPinHashIfCurrent, user]);
-
   const cancelSensitiveAdmin = useCallback(() => {
     const resolver = sensitiveAdminResolverRef.current;
     if (resolver) {
