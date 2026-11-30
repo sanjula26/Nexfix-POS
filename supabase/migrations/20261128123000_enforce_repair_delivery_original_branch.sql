@@ -31,7 +31,14 @@ begin
   end if;
   select role into v_role from public.shop_memberships where shop_id=p_shop_id and user_id=v_uid and active=true limit 1;
   if v_role not in ('admin','manager','inventory_manager','technician') then raise exception 'Repair delivery permission denied'; end if;
-  if not exists(select 1 from public.pos_devices d where d.shop_id=p_shop_id::text and d.device_id=btrim(p_device_id) and d.user_id=v_uid and d.revoked_at is null) then
+  perform 1
+  from public.pos_devices d
+  where d.shop_id=p_shop_id::text
+    and d.device_id=btrim(p_device_id)
+    and d.user_id=v_uid
+    and d.revoked_at is null
+  for share;
+  if not found then
     raise exception 'Registered active POS device required';
   end if;
 
