@@ -225,10 +225,13 @@ test('Electron reads persisted local-auth state only after strict schema validat
   assert.ok(mainSource.includes('return failClosedLocalAuthGuardState(scope);'));
 });
 
-test('Electron stores Admin and cashier idle-unlock attempts in separate validated guard files', () => {
+test('Electron stores Admin and each cashier idle-unlock attempt in validated separate guard files', () => {
   const preloadSource = fs.readFileSync(path.join(__dirname, '..', 'electron', 'preload.cjs'), 'utf8');
-  assert.ok(mainSource.includes("new Set(['admin','cashier-unlock'])"));
-  assert.ok(mainSource.includes("scope==='admin' ? 'local-auth-guard.json' : 'local-auth-guard-cashier-unlock.json'"));
+  assert.match(mainSource, /scope==='admin' \|\| scope==='cashier-unlock'/);
+  assert.match(mainSource, /\^cashier-unlock:\[A-Za-z0-9\.\_:-\]\{1,160\}\$/);
+  assert.ok(mainSource.includes("scope==='admin' ? 'local-auth-guard.json'"));
+  assert.ok(mainSource.includes("scope==='cashier-unlock'"));
+  assert.ok(mainSource.includes("crypto.createHash('sha256').update(scope).digest('hex')"));
   assert.ok(mainSource.includes("if(!isValidLocalAuthScope(scope)) return {ok:false,error:'Invalid local authentication scope'}"));
   assert.ok(mainSource.includes('readLocalAuthGuard(scope)'));
   assert.ok(mainSource.includes('writeLocalAuthGuard(next.state,scope)'));
