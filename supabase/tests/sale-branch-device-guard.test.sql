@@ -2,7 +2,7 @@
 -- Every row is inserted inside a transaction and rolled back; no hosted data is used.
 begin;
 
-select plan(47);
+select plan(58);
 
 insert into auth.users (
   id, aud, role, email, encrypted_password,
@@ -510,6 +510,110 @@ select ok(
   not has_function_privilege('anon', 'public.list_sale_reversal_requests_for_device_branch(uuid,text)', 'EXECUTE')
   and not has_function_privilege('anon', 'public.list_sale_reversal_requests(uuid)', 'EXECUTE'),
   'anon cannot execute the old or guarded reversal list'
+);
+
+
+-- Repair delivery keeps the branch recorded at offline enqueue time.
+select set_config('request.jwt.claim.sub', 'b1000000-0000-4000-8000-000000000001', true);
+select set_config(
+  'request.jwt.claims',
+  '{"sub":"b1000000-0000-4000-8000-000000000001","role":"authenticated"}',
+  true
+);
+
+insert into public.branch_stock (shop_id, branch_id, product_id, qty)
+values
+  ('b2000000-0000-4000-8000-000000000001', 'b3000000-0000-4000-8000-000000000001', 'b6000000-0000-4000-8000-000000000001', 5),
+  ('b2000000-0000-4000-8000-000000000001', 'b3000000-0000-4000-8000-000000000002', 'b6000000-0000-4000-8000-000000000001', 5)
+on conflict (branch_id, product_id) do update
+set qty = excluded.qty, updated_at = now();
+
+update public.products
+set stock = 10
+where id = 'b6000000-0000-4000-8000-000000000001'
+  and shop_id = 'b2000000-0000-4000-8000-000000000001';
+
+insert into public.repairs (id, shop_id, job_no, customer_name, device_type, fault, status)
+values
+  ('c4000000-0000-4000-8000-000000000001', 'b2000000-0000-4000-8000-000000000001', 'SG-REPAIR-A', 'Branch A Customer', 'Phone', 'Screen', 'ready'),
+  ('c4000000-0000-4000-8000-000000000002', 'b2000000-0000-4000-8000-000000000001', 'SG-REPAIR-B', 'Branch B Customer', 'Phone', 'Battery', 'ready'),
+  ('c4000000-0000-4000-8000-000000000003', 'b2000000-0000-4000-8000-000000000002', 'SG-REPAIR-LEGACY', 'Single Branch Customer', 'Laptop', 'Keyboard', 'ready');
+
+update public.pos_device_branches
+set branch_id = 'b3000000-0000-4000-8000-000000000002', updated_at = now()
+where shop_id = 'b2000000-0000-4000-8000-000000000001'
+  and device_id = 'guard-device-a';
+
+select throws_ok(
+  $repair_branch_a$select * from public.process_repair_delivery_atomic(
+    'b2000000-0000-4000-8000-000000000001',
+    'c4000000-0000-4000-8000-000000000001',
+    'guard-device-a',
+    '{"status":"delivered","branchId":"b3000000-0000-4000-8000-000000000001","parts":[{"id":"c7000000-0000-4000-8000-000000000001","productId":"b6000000-0000-4000-8000-000000000001","name":"Test Part","qty":1,"cost":50}]}'
+  )$repair_branch_a$,
+  'P0001',
+  'Queued transaction branch no longer matches this POS device assignment; repair was not delivered',
+  'Branch A queued repair is rejected after the POS device is reassigned to Branch B'
+);
+select ok(
+  (select status::text = 'ready' and parts_deducted_at is null
+   from public.repairs where id = 'c4000000-0000-4000-8000-000000000001'),
+  'rejected reassigned repair keeps its original status and deduction marker'
+);
+select is(
+  (select qty from public.branch_stock where branch_id = 'b3000000-0000-4000-8000-000000000001' and product_id = 'b6000000-0000-4000-8000-000000000001'),
+  5::numeric,
+  'rejected reassigned repair leaves Branch A stock unchanged'
+);
+select is(
+  (select qty from public.branch_stock where branch_id = 'b3000000-0000-4000-8000-000000000002' and product_id = 'b6000000-0000-4000-8000-000000000001'),
+  5::numeric,
+  'rejected reassigned repair leaves Branch B stock unchanged'
+);
+select is(
+  (select stock from public.products where id = 'b6000000-0000-4000-8000-000000000001'),
+  10::numeric,
+  'rejected reassigned repair leaves shop total stock unchanged'
+);
+
+select lives_ok(
+  $repair_branch_b$select * from public.process_repair_delivery_atomic(
+    'b2000000-0000-4000-8000-000000000001',
+    'c4000000-0000-4000-8000-000000000002',
+    'guard-device-b',
+    '{"status":"delivered","branchId":"b3000000-0000-4000-8000-000000000002","parts":[{"id":"c7000000-0000-4000-8000-000000000002","productId":"b6000000-0000-4000-8000-000000000001","name":"Test Part","qty":1,"cost":50}]}'
+  )$repair_branch_b$,
+  'a repair queued on Branch B can be delivered by the Branch B device'
+);
+select is(
+  (select qty from public.branch_stock where branch_id = 'b3000000-0000-4000-8000-000000000002' and product_id = 'b6000000-0000-4000-8000-000000000001'),
+  4::numeric,
+  'successful Branch B repair deducts only Branch B stock'
+);
+select is(
+  (select stock from public.products where id = 'b6000000-0000-4000-8000-000000000001'),
+  9::numeric,
+  'successful Branch B repair updates the shop total stock'
+);
+select is(
+  (select status::text from public.repairs where id = 'c4000000-0000-4000-8000-000000000002'),
+  'delivered',
+  'successful Branch B repair is marked delivered'
+);
+
+select lives_ok(
+  $repair_legacy$select * from public.process_repair_delivery_atomic(
+    'b2000000-0000-4000-8000-000000000002',
+    'c4000000-0000-4000-8000-000000000003',
+    'guard-device-legacy',
+    '{"status":"delivered","branchId":"local-main","parts":[]}'
+  )$repair_legacy$,
+  'legacy local-main repair delivery remains valid when exactly one branch is active'
+);
+select is(
+  (select status::text from public.repairs where id = 'c4000000-0000-4000-8000-000000000003'),
+  'delivered',
+  'single-branch legacy repair is marked delivered'
 );
 
 select * from finish();
