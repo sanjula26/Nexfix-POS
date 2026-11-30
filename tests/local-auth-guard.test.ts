@@ -187,3 +187,27 @@ test('two cashier accounts have independent browser-side lockout counters', () =
   now += 15_000;
   assert.equal(firstCashier.begin().ok, true);
 });
+
+
+test('Admin credential fallback shares the same persistent budget across different cashier sessions', () => {
+  const values = new Map<string, string>();
+  let now = 30_000;
+  let id = 0;
+  const storage = {
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem: (key: string, value: string) => { values.set(key, value); },
+  };
+  const nextId = () => 'shared-admin-' + (++id);
+  const fallbackFromCashierOne = createLocalAuthGuard(storage, () => now, nextId, 'nexfix_local_auth_guard_v1');
+  const fallbackFromCashierTwo = createLocalAuthGuard(storage, () => now, nextId, 'nexfix_local_auth_guard_v1');
+
+  for (let i = 0; i < 5; i++) {
+    const attempt = fallbackFromCashierOne.begin();
+    assert.equal(attempt.ok, true);
+    if (attempt.ok) assert.equal(fallbackFromCashierOne.complete(attempt.attemptId, false), true);
+  }
+  const blockedFromSecondCashier = fallbackFromCashierTwo.begin();
+  assert.equal(blockedFromSecondCashier.ok, false);
+  if (!blockedFromSecondCashier.ok) assert.equal(blockedFromSecondCashier.retryAfterMs, 15_000);
+  assert.equal(values.has('nexfix_local_auth_guard_v1'), true, 'all Admin fallback attempts must share the Admin storage key');
+});
