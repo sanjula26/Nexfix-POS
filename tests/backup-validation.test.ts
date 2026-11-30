@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { clearLocalSessionAfterCredentialRestore } from '../src/lib/restore.ts';
 import {
   parseBackup,
   validateBackup,
@@ -169,4 +170,39 @@ test('authenticated encrypted data with an invalid POS payload is rejected befor
     () => validateBackupForRestore(decrypted),
     /Invalid or unsupported Nexfix POS backup/,
   );
+});
+
+test('full local credential restore clears the previous device session', () => {
+  const local = new Map<string, string>([
+    ['nexfix_session_v1', JSON.stringify({ userId: 'destination-admin' })],
+    ['nexfix_session_started_v1', '12345'],
+  ]);
+  const session = new Map<string, string>([
+    ['nexfix_session_v1', JSON.stringify({ userId: 'destination-admin' })],
+    ['nexfix_prev_user', 'destination-admin'],
+  ]);
+  const fakeStorage = (values: Map<string, string>) => ({
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem: (key: string, value: string) => { values.set(key, value); },
+    removeItem: (key: string) => { values.delete(key); },
+    clear: () => values.clear(),
+    key: (index: number) => Array.from(values.keys())[index] ?? null,
+    get length() { return values.size; },
+  }) as Storage;
+  const localDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const sessionDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'sessionStorage');
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: fakeStorage(local) });
+  Object.defineProperty(globalThis, 'sessionStorage', { configurable: true, value: fakeStorage(session) });
+  try {
+    clearLocalSessionAfterCredentialRestore();
+    assert.equal(local.has('nexfix_session_v1'), false);
+    assert.equal(local.has('nexfix_session_started_v1'), false);
+    assert.equal(session.has('nexfix_session_v1'), false);
+    assert.equal(session.has('nexfix_prev_user'), false);
+  } finally {
+    if (localDescriptor) Object.defineProperty(globalThis, 'localStorage', localDescriptor);
+    else Reflect.deleteProperty(globalThis, 'localStorage');
+    if (sessionDescriptor) Object.defineProperty(globalThis, 'sessionStorage', sessionDescriptor);
+    else Reflect.deleteProperty(globalThis, 'sessionStorage');
+  }
 });
