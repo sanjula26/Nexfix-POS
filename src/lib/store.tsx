@@ -10,6 +10,7 @@ import { hashPasswordAsync, verifyPasswordAsync, verifyPasswordWithLegacyUpgrade
 import { adminCredentialSnapshotMatches, captureAdminCredentialSnapshot, findActiveAdminByCredential, findActiveAdminById, replaceAdminPinHashIfCurrent, type AdminCredentialSnapshot } from './adminPinState';
 import { runWithAsyncLock } from './authConcurrency';
 import { clearAuthThrottle, getAuthThrottleWaitMs, recordAuthThrottleFailure, shouldCountAdminIdleUnlockFailure } from './authThrottle';
+import { runLocalAuthAttempt } from './localAuthGuard';
 import { idbLoadState, idbSaveState, idbAvailable, idbGetMeta, idbSetMeta, idbListQueue, type BackupMeta } from './db';
 import { downloadBackup, startAutoBackup, scheduleGoogleBackup } from './backup';
 import {
@@ -598,14 +599,16 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
     const actorSnapshot = stateRef.current.users.find(u => u.id === user.id && u.active);
     if (!actorSnapshot) return false;
     const storedHash = stateRef.current.settings.adminPinHash || '';
-    let pinVerification: Awaited<ReturnType<typeof verifyPasswordWithLegacyUpgrade>>;
-    try { pinVerification = await verifyPasswordWithLegacyUpgrade(pin, storedHash); }
-    catch { return false; }
-    // Reject a result produced against a credential or account that changed while PBKDF2 was running.
-    const latestActor = stateRef.current.users.find(u => u.id === actorSnapshot.id);
-    if ((stateRef.current.settings.adminPinHash || '') !== storedHash
-      || !latestActor || !latestActor.active || latestActor.role !== actorSnapshot.role || latestActor.password !== actorSnapshot.password) return false;
-    if (!pinVerification.valid) {
+    let pinVerification: Awaited<ReturnType<typeof verifyPasswordWithLegacyUpgrade>> | null = null;
+    const attempt = await runLocalAuthAttempt('admin', async () => {
+      pinVerification = await verifyPasswordWithLegacyUpgrade(pin, storedHash);
+      return pinVerification.valid;
+    });
+    if (!attempt.allowed) {
+      pushAudit('DENIED', 'Security', 'Administrator PIN verification blocked by the persistent authentication guard');
+      return false;
+    }
+    if (!attempt.success || !pinVerification) {
       recordAuthThrottleFailure('admin');
       setState(s => ({
         ...s,
@@ -617,10 +620,14 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
       }));
       return false;
     }
+    // Reject a result produced against a credential or account that changed while PBKDF2 was running.
+    const latestActor = stateRef.current.users.find(u => u.id === actorSnapshot.id);
+    if ((stateRef.current.settings.adminPinHash || '') !== storedHash
+      || !latestActor || !latestActor.active || latestActor.role !== actorSnapshot.role || latestActor.password !== actorSnapshot.password) return false;
     if (pinVerification.upgradedHash && !commitAdminPinHashIfCurrent(storedHash, pinVerification.upgradedHash)) return false;
     clearAuthThrottle('admin');
     return true;
-  }, [user, commitAdminPinHashIfCurrent]);
+  }, [pushAudit, user, commitAdminPinHashIfCurrent]);
 
   const unlockSession = useCallback(async (credential: string): Promise<boolean> => {
     if (!user || !credential) return false;
