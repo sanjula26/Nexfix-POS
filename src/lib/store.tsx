@@ -635,46 +635,62 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
     if (getAuthThrottleWaitMs(unlockScope) > 0) return false;
     const current = stateRef.current.users.find(u => u.id === user.id);
     if (!current || !current.active || current.mustChangePassword) return false;
-    const currentPasswordHash = current.password;
-    let passwordOk = false;
-    try { passwordOk = isHashed(currentPasswordHash) ? await verifyPasswordAsync(credential, currentPasswordHash) : credential === currentPasswordHash; }
-    catch { passwordOk = false; }
-    const latestCurrent = stateRef.current.users.find(u => u.id === current.id);
-    if (passwordOk && (!latestCurrent || !latestCurrent.active || latestCurrent.mustChangePassword || latestCurrent.password !== currentPasswordHash)) return false;
 
+    let passwordOk = false;
     let elevatedOk = false;
     let elevatedAdminSnapshot: AppUser | undefined;
     let adminCredentialChecked = false;
-    if (!passwordOk && getAuthThrottleWaitMs('admin') === 0) {
-      adminCredentialChecked = true;
-      const admins = stateRef.current.users.filter(u => u.role === 'admin' && u.active);
-      for (const admin of admins) {
-        let verified = false;
-        try { verified = isHashed(admin.password) ? await verifyPasswordAsync(credential, admin.password) : credential === admin.password; }
-        catch { verified = false; }
-        if (!verified) continue;
-        const latestAdmin = stateRef.current.users.find(u => u.id === admin.id);
-        if (!latestAdmin || latestAdmin.role !== 'admin' || !latestAdmin.active || latestAdmin.password !== admin.password) return false;
-        elevatedOk = true;
-        elevatedAdminSnapshot = admin;
-        break;
-      }
-    }
-    const storedPinHash = stateRef.current.settings.adminPinHash || '';
     let adminPinOk = false;
+    let storedPinHash = '';
     let adminPinUpgradeHash: string | undefined;
-    if (!passwordOk && !elevatedOk && getAuthThrottleWaitMs('admin') === 0) {
-      adminCredentialChecked = true;
+    // A cashier's idle-unlock failures stay in that cashier's own persistent
+    // scope; they must not consume the shared Admin lockout budget.
+    const persistentScope = current.role === 'admin' ? 'admin' : unlockScope;
+    const attempt = await runLocalAuthAttempt(persistentScope, async () => {
+      const currentPasswordHash = current.password;
       try {
-        const pinVerification = await verifyPasswordWithLegacyUpgrade(credential, storedPinHash);
-        adminPinOk = pinVerification.valid;
-        adminPinUpgradeHash = pinVerification.upgradedHash;
-      } catch { adminPinOk = false; }
-      if (adminPinOk && (stateRef.current.settings.adminPinHash || '') !== storedPinHash) return false;
-    }
-    if (passwordOk || elevatedOk || adminPinOk) {
+        passwordOk = isHashed(currentPasswordHash)
+          ? await verifyPasswordAsync(credential, currentPasswordHash)
+          : credential === currentPasswordHash;
+      } catch { passwordOk = false; }
+      const latestCurrent = stateRef.current.users.find(u => u.id === current.id);
+      if (passwordOk && (!latestCurrent || !latestCurrent.active || latestCurrent.mustChangePassword || latestCurrent.password !== currentPasswordHash)) return false;
+
+      elevatedOk = false;
+      if (!passwordOk && getAuthThrottleWaitMs('admin') === 0) {
+        adminCredentialChecked = true;
+        const matchingAdmin = await findActiveAdminByCredential(stateRef.current, async admin => {
+          try {
+            return isHashed(admin.password)
+              ? await verifyPasswordAsync(credential, admin.password)
+              : credential === admin.password;
+          } catch { return false; }
+        });
+        if (matchingAdmin) {
+          const latestAdmin = stateRef.current.users.find(u => u.id === matchingAdmin.id);
+          if (!latestAdmin || latestAdmin.role !== 'admin' || !latestAdmin.active || latestAdmin.password !== matchingAdmin.password) return false;
+          elevatedOk = true;
+          elevatedAdminSnapshot = matchingAdmin;
+        }
+      }
+
+      storedPinHash = stateRef.current.settings.adminPinHash || '';
+      adminPinOk = false;
+      if (!passwordOk && !elevatedOk && getAuthThrottleWaitMs('admin') === 0) {
+        adminCredentialChecked = true;
+        try {
+          const pinVerification = await verifyPasswordWithLegacyUpgrade(credential, storedPinHash);
+          adminPinOk = pinVerification.valid;
+          adminPinUpgradeHash = pinVerification.upgradedHash;
+        } catch { adminPinOk = false; }
+        if (adminPinOk && (stateRef.current.settings.adminPinHash || '') !== storedPinHash) return false;
+      }
+      return passwordOk || elevatedOk || adminPinOk;
+    });
+
+    if (attempt.success) {
       const latestUser = stateRef.current.users.find(u => u.id === current.id);
-      if (!latestUser || !latestUser.active || latestUser.mustChangePassword || latestUser.password !== currentPasswordHash) return false;
+      if (!latestUser || !latestUser.active || latestUser.mustChangePassword || latestUser.password !== current.password) return false;
       if (elevatedAdminSnapshot) {
         const latestAdmin = stateRef.current.users.find(u => u.id === elevatedAdminSnapshot!.id);
         if (!latestAdmin || latestAdmin.role !== 'admin' || !latestAdmin.active || latestAdmin.password !== elevatedAdminSnapshot.password) return false;
@@ -686,9 +702,13 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
       pushAudit('UNLOCK', 'Auth', 'Session unlocked after idle lock');
       return true;
     }
-    recordAuthThrottleFailure(unlockScope);
-    if (shouldCountAdminIdleUnlockFailure(current.role, adminCredentialChecked)) recordAuthThrottleFailure('admin');
-    pushAudit('DENIED', 'Auth', 'Failed idle-lock unlock attempt');
+    if (attempt.allowed) {
+      recordAuthThrottleFailure(unlockScope);
+      if (shouldCountAdminIdleUnlockFailure(current.role, adminCredentialChecked)) recordAuthThrottleFailure('admin');
+    }
+    pushAudit('DENIED', 'Auth', attempt.allowed
+      ? 'Failed idle-lock unlock attempt'
+      : 'Idle-lock authentication temporarily locked');
     return false;
   }, [pushAudit, user, commitAdminPinHashIfCurrent]);
   const sensitiveAuthRef = useRef<{ at: number; userId: string; snapshot: AdminCredentialSnapshot } | null>(null);
