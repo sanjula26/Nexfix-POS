@@ -18,6 +18,10 @@ const mainSource = fs.readFileSync(
   path.join(__dirname, '..', 'electron', 'main.cjs'),
   'utf8',
 );
+const updaterGatewaySource = fs.readFileSync(
+  path.join(__dirname, '..', 'supabase', 'functions', 'desktop-updates', 'index.ts'),
+  'utf8',
+);
 
 test('packaged navigation trusts only the exact renderer entrypoint', () => {
   const rendererPath = path.resolve('/nexfix-test/app/dist/index.html');
@@ -186,4 +190,17 @@ test('clearing updater credentials preserves the separate cloud recovery credent
     version: 2,
     cloudUpdaterRecovery: 'encrypted-cloud-recovery',
   });
+});
+
+test('legacy updater enrollment checks admin role before creating shop or device rows', () => {
+  const start = updaterGatewaySource.indexOf('if(!members?.length)');
+  const end = updaterGatewaySource.indexOf('    }\n    if(role!=="admin")', start);
+  assert.ok(start >= 0 && end > start, 'legacy auto-enrollment block must be present');
+  const enrollment = updaterGatewaySource.slice(start, end);
+  const adminGate = enrollment.indexOf('if(role!=="admin")');
+  const shopWrite = enrollment.indexOf('admin.from("pos_shops").upsert');
+  const deviceWrite = enrollment.indexOf('admin.from("pos_devices").insert');
+  assert.ok(adminGate >= 0, 'admin authorization must be checked inside the new-device path');
+  assert.ok(shopWrite > adminGate, 'shop initialization must happen only after admin authorization');
+  assert.ok(deviceWrite > adminGate, 'device registration must happen only after admin authorization');
 });
