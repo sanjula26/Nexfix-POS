@@ -1,6 +1,10 @@
 name: Regenerate dependency lockfile (temporary repair)
 
 on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/dependency-lockfile-repair.yml'
   push:
     branches:
       - fix/dependency-audit-20261201
@@ -40,6 +44,11 @@ jobs:
 
           npm ci --no-audit --no-fund
           npm audit --omit=dev --audit-level=high
+          npm test
+          npm run verify:boundaries
+          npm run typecheck
+          npm run lint
+          npm run build
 
           set +e
           npm audit --audit-level=high --json > /tmp/full-npm-audit.json
