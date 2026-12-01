@@ -28,6 +28,7 @@ export async function downloadBackup(state: POSState, kind: 'manual' | 'auto' = 
   let local = false;
   let cloud = false;
   let errorMessage: string | undefined;
+  let cloudErrorMessage: string | undefined;
   const payload: BackupEnvelope = { _meta: { app: 'Nexfix POS', version: 2, exportedAt: new Date().toISOString(), kind }, state };
   if (wantDownload) {
     try {
@@ -48,10 +49,12 @@ export async function downloadBackup(state: POSState, kind: 'manual' | 'auto' = 
         errorMessage = rawError.toLowerCase().includes('rate limit')
           ? 'Google backup is temporarily busy. Please retry shortly.'
           : rawError;
+        cloudErrorMessage = errorMessage;
       }
       if (!result.ok) console.error('[Google Backup] cloud backup failed:', errorMessage);
     } catch (error) {
       errorMessage = error instanceof Error ? error.message : 'Google Drive backup failed';
+      cloudErrorMessage = errorMessage;
       console.error('[Google Backup] cloud backup failed:', errorMessage);
       cloud = false;
     }
@@ -72,18 +75,17 @@ export async function downloadBackup(state: POSState, kind: 'manual' | 'auto' = 
         nextAutoBackupRetryAt: undefined,
         autoBackupFailureCount: 0,
       });
-    } else if (errorMessage) {
+    } else if (cloudErrorMessage) {
       // Never advance lastAutoBackupAt on a failed cloud upload. The scheduler
       // owns retry timing and will keep the pending marker alive.
-      await idbSetMeta({ lastCloudBackupError: errorMessage });
+      await idbSetMeta({ lastCloudBackupError: cloudErrorMessage });
     }
-  } else if (successful || errorMessage) {
+  } else if (successful || cloudErrorMessage) {
     const now = new Date().toISOString();
     const meta = await idbGetMeta();
     await idbSetMeta({
-      lastManualBackupAt: now,
-      backupCount: (meta.backupCount || 0) + 1,
-      ...(cloud ? { lastCloudBackupAt: now, lastCloudBackupError: undefined } : (errorMessage ? { lastCloudBackupError: errorMessage } : {})),
+      ...(successful ? { lastManualBackupAt: now, backupCount: (meta.backupCount || 0) + 1 } : {}),
+      ...(cloud ? { lastCloudBackupAt: now, lastCloudBackupError: undefined } : (cloudErrorMessage ? { lastCloudBackupError: cloudErrorMessage } : {})),
     });
   }
   return { local, cloud, ...(errorMessage ? { error: errorMessage } : {}) };
