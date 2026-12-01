@@ -103,6 +103,25 @@ export function validateBackup(input: unknown): input is BackupEnvelope {
     hasValidStateShape(value.state);
 }
 
+export const MAX_BACKUP_IMPORT_BYTES = 700 * 1024 * 1024;
+
+/** Reject empty or oversized backup selections before FileReader allocates their contents. */
+export function validateBackupImportFileSizes(files: readonly Pick<File, 'name' | 'size'>[]): void {
+  if (!Array.isArray(files) || files.length === 0) {
+    throw new Error('Select at least one backup file.');
+  }
+  let totalBytes = 0;
+  for (const file of files) {
+    if (!file || !Number.isSafeInteger(file.size) || file.size <= 0 || file.size > MAX_BACKUP_IMPORT_BYTES) {
+      throw new Error(`Backup file ${file?.name || '(unknown)'} is empty or exceeds the 700 MiB import limit.`);
+    }
+    totalBytes += file.size;
+    if (!Number.isSafeInteger(totalBytes) || totalBytes > MAX_BACKUP_IMPORT_BYTES) {
+      throw new Error('Selected backup files exceed the 700 MiB total import limit.');
+    }
+  }
+}
+
 export function parseBackup(raw: string): BackupEnvelope | null {
   try { const parsed: unknown = JSON.parse(raw); return validateBackup(parsed) ? parsed : null; } catch { return null; }
 }

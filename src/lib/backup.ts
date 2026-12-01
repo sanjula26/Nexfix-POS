@@ -8,6 +8,7 @@ import { idbGetMeta, idbSetMeta } from './db';
 import { downloadFile, dkey } from './utils';
 import { backupStateToGoogle, getGoogleScriptUrl, isGoogleSyncEnabled } from './driveSync';
 import type { BackupEnvelope } from './backupValidation';
+import { encryptPortableBackup } from './portableBackupCrypto';
 export { parseBackup, validateBackup, validateBackupForRestore, type BackupEnvelope } from './backupValidation';
 
 export function buildBackupFilename(prefix = 'nexfix-backup'): string {
@@ -16,7 +17,7 @@ export function buildBackupFilename(prefix = 'nexfix-backup'): string {
   return `${prefix}_${stamp}.json`;
 }
 
-export interface BackupOptions { download?: boolean; cloud?: boolean; }
+export interface BackupOptions { download?: boolean; cloud?: boolean; passphrase?: string; }
 
 export interface BackupResult { local: boolean; cloud: boolean; error?: string; }
 
@@ -27,12 +28,17 @@ export async function downloadBackup(state: POSState, kind: 'manual' | 'auto' = 
   let local = false;
   let cloud = false;
   let errorMessage: string | undefined;
+  let cloudErrorMessage: string | undefined;
   const payload: BackupEnvelope = { _meta: { app: 'Nexfix POS', version: 2, exportedAt: new Date().toISOString(), kind }, state };
   if (wantDownload) {
     try {
-      downloadFile(buildBackupFilename('nexfix-backup'), JSON.stringify(payload, null, 2), 'application/json');
+      if (!options.passphrase) throw new Error('A Backup Passphrase is required for encrypted local export.');
+      const encrypted = await encryptPortableBackup(payload, options.passphrase, payload._meta.exportedAt);
+      downloadFile(buildBackupFilename('nexfix-backup-encrypted'), JSON.stringify(encrypted, null, 2), 'application/json');
       local = true;
-    } catch { /* metadata must not claim local success */ }
+    } catch (error) {
+      errorMessage = error instanceof Error ? error.message : 'Encrypted backup could not be created.';
+    }
   }
   if (wantCloud && typeof navigator !== 'undefined' && navigator.onLine) {
     try {
@@ -43,10 +49,12 @@ export async function downloadBackup(state: POSState, kind: 'manual' | 'auto' = 
         errorMessage = rawError.toLowerCase().includes('rate limit')
           ? 'Google backup is temporarily busy. Please retry shortly.'
           : rawError;
+        cloudErrorMessage = errorMessage;
       }
       if (!result.ok) console.error('[Google Backup] cloud backup failed:', errorMessage);
     } catch (error) {
       errorMessage = error instanceof Error ? error.message : 'Google Drive backup failed';
+      cloudErrorMessage = errorMessage;
       console.error('[Google Backup] cloud backup failed:', errorMessage);
       cloud = false;
     }
@@ -67,18 +75,17 @@ export async function downloadBackup(state: POSState, kind: 'manual' | 'auto' = 
         nextAutoBackupRetryAt: undefined,
         autoBackupFailureCount: 0,
       });
-    } else if (errorMessage) {
+    } else if (cloudErrorMessage) {
       // Never advance lastAutoBackupAt on a failed cloud upload. The scheduler
       // owns retry timing and will keep the pending marker alive.
-      await idbSetMeta({ lastCloudBackupError: errorMessage });
+      await idbSetMeta({ lastCloudBackupError: cloudErrorMessage });
     }
-  } else if (successful || errorMessage) {
+  } else if (successful || cloudErrorMessage) {
     const now = new Date().toISOString();
     const meta = await idbGetMeta();
     await idbSetMeta({
-      lastManualBackupAt: now,
-      backupCount: (meta.backupCount || 0) + 1,
-      ...(cloud ? { lastCloudBackupAt: now, lastCloudBackupError: undefined } : (errorMessage ? { lastCloudBackupError: errorMessage } : {})),
+      ...(successful ? { lastManualBackupAt: now, backupCount: (meta.backupCount || 0) + 1 } : {}),
+      ...(cloud ? { lastCloudBackupAt: now, lastCloudBackupError: undefined } : (cloudErrorMessage ? { lastCloudBackupError: cloudErrorMessage } : {})),
     });
   }
   return { local, cloud, ...(errorMessage ? { error: errorMessage } : {}) };

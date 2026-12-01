@@ -85,3 +85,80 @@ test('invalid Recovery Key input does not replace the saved shop key', async () 
   assert.equal(result.ok, false);
   assert.equal(getRecoveryKey('shop-crypto-key-check'), original);
 });
+
+
+let portableBackupCrypto;
+async function loadPortableBackupCrypto() {
+  if (!portableBackupCrypto) portableBackupCrypto = await import('../src/lib/portableBackupCrypto.ts');
+  return portableBackupCrypto;
+}
+
+test('portable local backup encrypts credential-bearing state and round-trips with its passphrase', async () => {
+  const { encryptPortableBackup, decryptPortableBackup, isPortableBackupEnvelope } = await loadPortableBackupCrypto();
+  const payload = {
+    _meta: { app: 'Nexfix POS', version: 2, exportedAt: '2026-11-30T10:00:00.000Z', kind: 'manual' },
+    state: {
+      users: [{ id: 'admin-1', password: 'pbkdf2$private-hash' }],
+      settings: { adminPinHash: 'pbkdf2$private-pin-hash' },
+      products: [{ id: 'p-1', name: 'සිංහල item' }],
+    },
+  };
+  const envelope = await encryptPortableBackup(payload, 'correct horse battery staple', payload._meta.exportedAt);
+  const serialized = JSON.stringify(envelope);
+  assert.equal(isPortableBackupEnvelope(envelope), true);
+  assert.equal(serialized.includes('pbkdf2$private-hash'), false);
+  assert.equal(serialized.includes('pbkdf2$private-pin-hash'), false);
+  assert.deepEqual(await decryptPortableBackup(envelope, 'correct horse battery staple'), payload);
+});
+
+test('portable backup rejects a wrong passphrase and altered authenticated metadata', async () => {
+  const { encryptPortableBackup, decryptPortableBackup } = await loadPortableBackupCrypto();
+  const envelope = await encryptPortableBackup({ state: { products: [] } }, 'correct horse battery staple');
+  await assert.rejects(
+    () => decryptPortableBackup(envelope, 'wrong horse battery staple'),
+    /passphrase is incorrect or the encrypted backup is damaged/,
+  );
+  await assert.rejects(
+    () => decryptPortableBackup({ ...envelope, exportedAt: '2026-11-29T10:00:00.000Z' }, 'correct horse battery staple'),
+    /passphrase is incorrect or the encrypted backup is damaged/,
+  );
+});
+
+test('portable backup rejects weak passphrases and tampered ciphertext', async () => {
+  const { encryptPortableBackup, decryptPortableBackup } = await loadPortableBackupCrypto();
+  await assert.rejects(() => encryptPortableBackup({}, 'too-short'), /12–1024 characters/);
+  const envelope = await encryptPortableBackup({ products: [{ id: 'p-1' }] }, 'correct horse battery staple');
+  const bytes = Buffer.from(envelope.ciphertext, 'base64');
+  bytes[0] ^= 1;
+  await assert.rejects(
+    () => decryptPortableBackup({ ...envelope, ciphertext: bytes.toString('base64') }, 'correct horse battery staple'),
+    /passphrase is incorrect or the encrypted backup is damaged/,
+  );
+});
+
+test('portable backup rejects malformed salt, IV and ciphertext metadata before PBKDF2', async () => {
+  const { encryptPortableBackup, isPortableBackupEnvelope, decryptPortableBackup } = await loadPortableBackupCrypto();
+  const envelope = await encryptPortableBackup({ products: [] }, 'correct horse battery staple');
+  const malformed = [
+    { ...envelope, salt: 'A'.repeat(24) },
+    { ...envelope, iv: 'A'.repeat(15) },
+    { ...envelope, ciphertext: envelope.ciphertext.slice(0, -1) },
+    { ...envelope, exportedAt: 'x'.repeat(65) },
+  ];
+  for (const value of malformed) {
+    assert.equal(isPortableBackupEnvelope(value), false);
+    await assert.rejects(
+      () => decryptPortableBackup(value, 'correct horse battery staple'),
+      /Unsupported or invalid encrypted portable backup/,
+    );
+  }
+});
+
+test('portable backup rejects unsupported KDF parameters before deriving a key', async () => {
+  const { encryptPortableBackup, decryptPortableBackup } = await loadPortableBackupCrypto();
+  const envelope = await encryptPortableBackup({}, 'correct horse battery staple');
+  await assert.rejects(
+    () => decryptPortableBackup({ ...envelope, iterations: 1 }, 'correct horse battery staple'),
+    /Unsupported or invalid encrypted portable backup/,
+  );
+});
