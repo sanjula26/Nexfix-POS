@@ -11,6 +11,7 @@ import {
 } from '../lib/driveSync';
 import { clearRecoveryKey, decryptBackupEnvelope, getBackupSecurityMessage, getRecoveryKey, hasRecoveryKey, isEncryptedBackupEnvelope, setRecoveryKey, sha256Hex } from '../lib/backupCrypto';
 import { decryptPortableBackup, isPortableBackupEnvelope } from '../lib/portableBackupCrypto';
+import { validateBackupImportFileSizes } from '../lib/backupValidation';
 import { applyBackupRestore } from '../lib/restore';
 import { downloadBackup } from '../lib/backup';
 import { queueWrite } from '../lib/offline';
@@ -696,6 +697,7 @@ export default function Settings() {
     });
 
     const importBackupFiles = async () => {
+      validateBackupImportFileSizes(files);
       setImportMsg('Validating backup and creating safety checkpoint…');
       const texts = new Map<string, string>();
       for (const file of files) texts.set(file.name, await readFile(file));
