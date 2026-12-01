@@ -193,14 +193,12 @@ test('clearing updater credentials preserves the separate cloud recovery credent
 });
 
 test('legacy updater enrollment checks admin role before creating shop or device rows', () => {
-  const start = updaterGatewaySource.indexOf('if(!members?.length)');
-  const end = updaterGatewaySource.indexOf('    }\n    if(role!=="admin")', start);
-  assert.ok(start >= 0 && end > start, 'legacy auto-enrollment block must be present');
-  const enrollment = updaterGatewaySource.slice(start, end);
-  const adminGate = enrollment.indexOf('if(role!=="admin")');
-  const shopWrite = enrollment.indexOf('admin.from("pos_shops").upsert');
-  const deviceWrite = enrollment.indexOf('admin.from("pos_devices").insert');
-  assert.ok(adminGate >= 0, 'admin authorization must be checked inside the new-device path');
+  const membersLookup = updaterGatewaySource.indexOf('select("shop_id,role")');
+  const adminGate = updaterGatewaySource.indexOf('if(role!=="admin")', membersLookup);
+  const shopWrite = updaterGatewaySource.indexOf('admin.from("pos_shops").upsert', membersLookup);
+  const deviceWrite = updaterGatewaySource.indexOf('admin.from("pos_devices").insert', membersLookup);
+  assert.ok(membersLookup >= 0, 'legacy active-membership lookup must be present');
+  assert.ok(adminGate > membersLookup, 'admin authorization must be checked inside the new-device path');
   assert.ok(shopWrite > adminGate, 'shop initialization must happen only after admin authorization');
   assert.ok(deviceWrite > adminGate, 'device registration must happen only after admin authorization');
 });
