@@ -136,6 +136,24 @@ test('portable backup rejects weak passphrases and tampered ciphertext', async (
   );
 });
 
+test('portable backup rejects malformed salt, IV and ciphertext metadata before PBKDF2', async () => {
+  const { encryptPortableBackup, isPortableBackupEnvelope, decryptPortableBackup } = await loadPortableBackupCrypto();
+  const envelope = await encryptPortableBackup({ products: [] }, 'correct horse battery staple');
+  const malformed = [
+    { ...envelope, salt: 'A'.repeat(24) },
+    { ...envelope, iv: 'A'.repeat(15) },
+    { ...envelope, ciphertext: envelope.ciphertext.slice(0, -1) },
+    { ...envelope, exportedAt: 'x'.repeat(65) },
+  ];
+  for (const value of malformed) {
+    assert.equal(isPortableBackupEnvelope(value), false);
+    await assert.rejects(
+      () => decryptPortableBackup(value, 'correct horse battery staple'),
+      /Unsupported or invalid encrypted portable backup/,
+    );
+  }
+});
+
 test('portable backup rejects unsupported KDF parameters before deriving a key', async () => {
   const { encryptPortableBackup, decryptPortableBackup } = await loadPortableBackupCrypto();
   const envelope = await encryptPortableBackup({}, 'correct horse battery staple');
