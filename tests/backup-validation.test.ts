@@ -5,6 +5,8 @@ import {
   parseBackup,
   validateBackup,
   validateBackupForRestore,
+  MAX_BACKUP_IMPORT_BYTES,
+  validateBackupImportFileSizes,
 } from '../src/lib/backupValidation.ts';
 
 function validState(): Record<string, unknown> {
@@ -213,6 +215,17 @@ test('full local credential restore clears the previous device session', () => {
     if (windowDescriptor) Object.defineProperty(globalThis, 'window', windowDescriptor);
     else Reflect.deleteProperty(globalThis, 'window');
   }
+});
+
+test('backup import size guard rejects empty, oversized and aggregate selections before reading', () => {
+  assert.throws(() => validateBackupImportFileSizes([]), /Select at least one backup file/);
+  assert.throws(() => validateBackupImportFileSizes([{ name: 'empty.json', size: 0 }]), /empty or exceeds/);
+  assert.throws(() => validateBackupImportFileSizes([{ name: 'large.json', size: MAX_BACKUP_IMPORT_BYTES + 1 }]), /empty or exceeds/);
+  assert.throws(() => validateBackupImportFileSizes([
+    { name: 'part-1', size: MAX_BACKUP_IMPORT_BYTES / 2 },
+    { name: 'part-2', size: MAX_BACKUP_IMPORT_BYTES / 2 + 1 },
+  ]), /total import limit/);
+  assert.doesNotThrow(() => validateBackupImportFileSizes([{ name: 'backup.json', size: 1024 }]));
 });
 
 test('local credential restore fails closed when the previous session cannot be removed', () => {
