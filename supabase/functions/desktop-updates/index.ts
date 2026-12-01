@@ -102,6 +102,7 @@ Deno.serve(async req=>{
         shopId=String(members[0].shop_id);
         role=String(members[0].role||"");
         if(!role)return json({ok:false,error:"Your account is not an active member of this shop"},403);
+        if(role!=="admin")return json({ok:false,error:"Only the shop admin can use private Windows updater authorization"},403);
         const {error:shopError}=await admin.from("pos_shops").upsert({shop_id:shopId,created_by:authenticatedUserId},{onConflict:"shop_id",ignoreDuplicates:true});
         if(shopError)return json({ok:false,error:"Could not initialize the POS shop authorization"},500);
         const {error:insertError}=await admin.from("pos_devices").insert({shop_id:shopId,user_id:authenticatedUserId,device_id:deviceId});
