@@ -20,6 +20,27 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      - name: Regenerate lockfile for the dependency audit repair PR
+        if: github.event_name == 'pull_request' && github.head_ref == 'fix/dependency-audit-20261201'
+        shell: bash
+        run: |
+          set +e
+          npm audit fix --package-lock-only --no-fund --no-progress
+          fix_status=$?
+          set -e
+          if git diff --quiet -- package-lock.json; then
+            echo "npm audit fix generated no lockfile changes (exit: $fix_status)."
+            exit 1
+          fi
+          echo "npm audit fix exit code: $fix_status; generated lockfile will be reviewed as an artifact."
+      - name: Upload generated dependency lockfile for review
+        if: always() && github.event_name == 'pull_request' && github.head_ref == 'fix/dependency-audit-20261201'
+        uses: actions/upload-artifact@v6
+        with:
+          name: generated-dependency-lockfile
+          path: package-lock.json
+          if-no-files-found: error
+          retention-days: 2
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
       - name: Production boundary check
