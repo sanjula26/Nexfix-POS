@@ -13,6 +13,9 @@ const IV_BYTES = 12;
 const MIN_PASSPHRASE_LENGTH = 12;
 const MAX_PASSPHRASE_LENGTH = 1024;
 const MAX_ENVELOPE_BYTES = 512 * 1024 * 1024;
+const SALT_BASE64_PATTERN = /^[A-Za-z0-9+/]{22}==$/;
+const IV_BASE64_PATTERN = /^[A-Za-z0-9+/]{16}$/;
+const BASE64_PATTERN = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
 
 export interface PortableBackupEnvelope {
   format: typeof FORMAT;
@@ -45,7 +48,7 @@ function toBase64(bytes: Uint8Array): string {
 }
 
 function fromBase64(value: string): Uint8Array {
-  if (!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(value)) {
+  if (!BASE64_PATTERN.test(value)) {
     throw new Error('Portable backup metadata is invalid.');
   }
   const binary = atob(value);
@@ -88,11 +91,15 @@ export function isPortableBackupEnvelope(input: unknown): input is PortableBacku
     && value.kdf === 'PBKDF2-SHA-256'
     && value.iterations === ITERATIONS
     && typeof value.salt === 'string'
+    && SALT_BASE64_PATTERN.test(value.salt)
     && typeof value.iv === 'string'
+    && IV_BASE64_PATTERN.test(value.iv)
     && typeof value.ciphertext === 'string'
-    && value.ciphertext.length > 0
+    && value.ciphertext.length >= 24
     && value.ciphertext.length <= MAX_ENVELOPE_BYTES
+    && value.ciphertext.length % 4 === 0
     && typeof value.exportedAt === 'string'
+    && value.exportedAt.length <= 64
     && Number.isFinite(Date.parse(value.exportedAt));
 }
 
@@ -107,7 +114,13 @@ export async function encryptPortableBackup(
   const salt = crypto.getRandomValues(new Uint8Array(SALT_BYTES));
   const iv = crypto.getRandomValues(new Uint8Array(IV_BYTES));
   const key = await deriveKey(passphrase, salt);
-  const plaintext = new TextEncoder().encode(JSON.stringify(payload));
+  const serialized = JSON.stringify(payload);
+  if (typeof serialized !== 'string') throw new Error('Backup data could not be serialized.');
+  const plaintext = new TextEncoder().encode(serialized);
+  const encodedCiphertextLength = Math.ceil((plaintext.byteLength + 16) / 3) * 4;
+  if (encodedCiphertextLength > MAX_ENVELOPE_BYTES) {
+    throw new Error('Backup is too large for the encrypted portable backup format.');
+  }
   const ciphertext = await crypto.subtle.encrypt(
     { name: 'AES-GCM', iv: asBuffer(iv), additionalData: asBuffer(additionalData(exportedAt)), tagLength: 128 },
     key,
