@@ -2,6 +2,25 @@ import { getMachineIdentity } from './machine.ts';
 
 export interface BranchStockRow { productId: string; qty: number }
 
+/**
+ * A queued transaction is bound to the branch that was selected when it was
+ * created. A replay must not silently substitute the device's current branch.
+ * The legacy local-main sentinel remains valid only for an unambiguous
+ * single-active-branch shop.
+ */
+export function isQueuedOperationBranchValid(
+  queuedBranchId: string | null | undefined,
+  assignedBranchId: string,
+  activeBranchCount: number,
+): boolean {
+  const queued = typeof queuedBranchId === 'string' ? queuedBranchId.trim() : '';
+  const assigned = typeof assignedBranchId === 'string' ? assignedBranchId.trim() : '';
+  if (!queued || !assigned || !Number.isSafeInteger(activeBranchCount) || activeBranchCount < 1) return false;
+  if (activeBranchCount === 1) return queued === 'local-main' || queued === assigned;
+  return queued !== 'local-main' && queued === assigned;
+}
+
+
 function storage(): Storage | null {
   try { return typeof localStorage === 'undefined' ? null : localStorage; } catch { return null; }
 }
