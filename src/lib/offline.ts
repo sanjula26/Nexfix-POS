@@ -52,7 +52,7 @@ export async function queueWrite(note?:string):Promise<void>{
   const queuedSaleOps = new Map(
     (await idbListQueue())
       .filter((op): op is Extract<QueueOp, { type: 'sale_create' }> => op.type === 'sale_create')
-      .map(op => [op.id.slice('sale:'.length), op]),
+      .map(op => [op.id.slice('sale:'.length), op] as const),
   );
   const receiptReads = new Map<string, Promise<Awaited<ReturnType<typeof idbGetCloudRecordSyncStatuses>>>>();
   for(const sale of state.sales){
