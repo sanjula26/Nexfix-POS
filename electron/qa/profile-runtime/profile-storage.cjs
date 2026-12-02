@@ -118,12 +118,21 @@ class EncryptedProfileStorage {
       fs.fsyncSync(descriptor);
       fs.closeSync(descriptor);
       descriptor = null;
+
+      // Authenticate the staged file before the atomic replacement. If the
+      // write, disk or read-back verification fails, the previous committed
+      // POS snapshot remains untouched at the destination path.
+      const stagedEnvelope = parseEnvelopeFile(temporary, this.profileId, purpose);
+      const stagedPlaintext = decryptProfilePayload(this.dataKey, this.profileId, purpose, stagedEnvelope);
+      let stagedMatches;
+      try {
+        stagedMatches = stagedPlaintext.equals(plaintext);
+      } finally {
+        stagedPlaintext.fill(0);
+      }
+      if (!stagedMatches) throw new Error('Encrypted POS profile data failed staged read-back verification.');
+
       fs.renameSync(temporary, destination);
-      const persistedEnvelope = parseEnvelopeFile(destination, this.profileId, purpose);
-      const readBack = decryptProfilePayload(this.dataKey, this.profileId, purpose, persistedEnvelope);
-      const matches = readBack.equals(plaintext);
-      readBack.fill(0);
-      if (!matches) throw new Error('Encrypted POS profile data failed read-back verification.');
       if (process.platform !== 'win32') {
         let directoryDescriptor = null;
         try {
