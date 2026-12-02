@@ -247,6 +247,13 @@ test('queued offline Sales retain the original POS device and validate it before
     cloudSyncSource.includes('input.requireExactBranch === true, input.deviceId'),
     'branch resolution must query the originating device whose ID is sent to the server RPC',
   );
+  for (const name of ['addInventoryUnitsAtomic', 'deleteInventoryUnitAtomic', 'receivePurchaseAtomic']) {
+    const start = cloudSyncSource.indexOf('export async function ' + name);
+    const end = cloudSyncSource.indexOf('export async function ', start + 20);
+    const section = cloudSyncSource.slice(start, end < 0 ? cloudSyncSource.length : end);
+    assert.ok(section.includes('resolveCloudBranchId(input.shopId, input.branchId, input.requireExactBranch === true, input.deviceId)'),
+      name + ' must resolve the branch against the same device ID that is passed to its RPC');
+  }
 });
 
 test('generic state writes do not requeue Cloud-confirmed or unscoped historical Sales', () => {
