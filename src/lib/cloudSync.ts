@@ -904,7 +904,7 @@ export async function completeSaleAtomic(input: {
 }
 
 export async function registerTradeInAtomic(input: {
-  shopId: string; saleId: string; unitId: string; productId: string; value: number; imei?: string; serial?: string;
+  shopId: string; saleId: string; unitId: string; productId: string; value: number; imei?: string; serial?: string; deviceId?: string;
 }): Promise<{ ok: boolean; alreadyCommitted?: boolean; unitId?: string; error?: string }> {
   if (!supabaseConfigured || !supabase) return { ok: false, error: 'Cloud is not configured' };
   if (typeof navigator !== 'undefined' && !navigator.onLine) return { ok: false, error: 'offline' };
@@ -912,7 +912,7 @@ export async function registerTradeInAtomic(input: {
   if (sessionError) return { ok: false, error: sessionError.message };
   if (!sessionData.session) return { ok: false, error: 'Cloud session is not available' };
   const { data, error } = await supabase.rpc('register_trade_in_atomic_for_device_branch', {
-    p_shop_id: input.shopId, p_device_id: deviceId(), p_sale_id: input.saleId, p_unit_id: input.unitId, p_product_id: input.productId,
+    p_shop_id: input.shopId, p_device_id: input.deviceId || deviceId(), p_sale_id: input.saleId, p_unit_id: input.unitId, p_product_id: input.productId,
     p_value: input.value, p_imei: input.imei || null, p_serial: input.serial || null,
   });
   if (error) return { ok: false, error: error.message };
@@ -968,7 +968,7 @@ export async function resolveSaleReturnLines(input: {
 }
 
 export async function requestSaleReversal(input: {
-  shopId: string; requestId: string; saleId: string; reason: string;
+  shopId: string; requestId: string; saleId: string; reason: string; deviceId?: string;
 }): Promise<{ ok: boolean; alreadyCommitted?: boolean; requestId?: string; saleId?: string; status?: string; error?: string }> {
   if (!supabaseConfigured || !supabase) return { ok: false, error: 'Cloud is not configured' };
   if (typeof navigator !== 'undefined' && !navigator.onLine) return { ok: false, error: 'offline' };
@@ -976,7 +976,7 @@ export async function requestSaleReversal(input: {
   if (sessionError) return { ok: false, error: sessionError.message };
   if (!sessionData.session) return { ok: false, error: 'Cloud session is not available' };
   const { data, error } = await supabase.rpc('request_sale_reversal_for_device_branch', {
-    p_shop_id: input.shopId, p_request_id: input.requestId, p_sale_id: input.saleId, p_device_id: deviceId(), p_reason: input.reason.trim().slice(0, 500),
+    p_shop_id: input.shopId, p_request_id: input.requestId, p_sale_id: input.saleId, p_device_id: input.deviceId || deviceId(), p_reason: input.reason.trim().slice(0, 500),
   });
   if (error) return { ok: false, error: error.message };
   const row = Array.isArray(data) ? data[0] : data;
