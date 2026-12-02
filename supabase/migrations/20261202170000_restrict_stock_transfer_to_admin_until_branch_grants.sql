@@ -145,7 +145,7 @@ begin
     format('Transfer %s completed from branch %s to %s (%s line(s))',p_transfer_id,p_from_branch_id,p_to_branch_id,v_count));
   return jsonb_build_object('ok',true,'already_committed',false,'transfer_id',p_transfer_id,'status','completed','line_count',v_count);
 end;
-$function$
+$function$;
 
 -- Preserve the authenticated SECURITY DEFINER RPC boundary.
 revoke all on function public.complete_stock_transfer(uuid,uuid,uuid,uuid,jsonb,text,text)
