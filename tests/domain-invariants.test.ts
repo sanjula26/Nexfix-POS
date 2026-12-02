@@ -222,6 +222,33 @@ test('queued offline mutations retain their exact branch and only allow the sing
   assert.equal(isQueuedOperationBranchValid('branch-a', 'branch-a', 1.5), false);
 });
 
+test('queued offline Sales retain the original POS device and validate it before replay preparation', () => {
+  const offlineSource = readFileSync(new URL('../src/lib/offline.ts', import.meta.url), 'utf8');
+  const cloudSyncSource = readFileSync(new URL('../src/lib/cloudSync.ts', import.meta.url), 'utf8');
+  const queueStart = offlineSource.indexOf('export async function queueWrite');
+  const queueEnd = offlineSource.indexOf('export async function queueBranchStockAdjustment', queueStart);
+  const queueBody = offlineSource.slice(queueStart, queueEnd);
+  const replayStart = offlineSource.indexOf("if(op.type==='sale_create')");
+  const replayEnd = offlineSource.indexOf("if(op.type==='purchase_receive')", replayStart);
+  const replayBody = offlineSource.slice(replayStart, replayEnd);
+
+  assert.ok(queueBody.includes('deviceId:sale.machineId'),
+    'the durable sale payload must retain the device that created it');
+  assert.ok(replayBody.includes('const originDeviceId = parsed.input.deviceId?.trim()'));
+  assert.ok(replayBody.includes('originDeviceId !== getMachineIdentity().id'),
+    'a replaced/reassigned PC must not replay the queued sale under a different device context');
+  assert.ok(replayBody.includes('deviceId: originDeviceId'));
+  assert.ok(replayBody.includes('requireExactBranch: true'));
+  assert.ok(
+    replayBody.indexOf('originDeviceId !== getMachineIdentity().id') < replayBody.indexOf("const shop = await ensureCloudShop('Nexfix Shop')"),
+    'reject an unknown/replaced origin device before any Cloud replay preparation',
+  );
+  assert.ok(
+    cloudSyncSource.includes('input.requireExactBranch === true, input.deviceId'),
+    'branch resolution must query the originating device whose ID is sent to the server RPC',
+  );
+});
+
 test('branch stock cache applies valid deltas and rejects negative stock', () => {
   const values = new Map<string, string>();
   const storage = {
