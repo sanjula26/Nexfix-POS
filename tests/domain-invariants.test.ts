@@ -1631,7 +1631,7 @@ test('sale return, reversal and trade-in cloud writes require registered device 
   const tradeInSource = cloudSyncSource.slice(tradeInStart, cloudSyncSource.indexOf('export async function resolveCloudSaleIdByBillNo', tradeInStart));
 
   assert.ok(returnSource.includes("process_sale_return_atomic_for_device_branch"));
-  assert.ok(returnSource.includes('p_device_id: deviceId()'));
+  assert.ok(returnSource.includes('p_device_id: input.deviceId || deviceId()'));
   assert.ok(reversalSource.includes("request_sale_reversal_for_device_branch"));
   assert.ok(reversalSource.includes('p_device_id: deviceId()'));
   assert.ok(tradeInSource.includes("register_trade_in_atomic_for_device_branch"));
@@ -1648,7 +1648,7 @@ test('sale return, reversal and trade-in cloud writes require registered device 
   assert.ok(billResolverSource.includes("resolve_sale_return_target_for_device_branch"));
   assert.ok(billResolverSource.includes('p_device_id: deviceId()'));
   assert.ok(itemResolverSource.includes("resolve_sale_return_items_for_device_branch"));
-  assert.ok(itemResolverSource.includes('p_device_id: deviceId()'));
+  assert.ok(itemResolverSource.includes('p_device_id: input.deviceId || deviceId()'));
 
   const reversalListSource = cloudSyncSource.slice(
     cloudSyncSource.indexOf('export async function listSaleReversalRequests'),
