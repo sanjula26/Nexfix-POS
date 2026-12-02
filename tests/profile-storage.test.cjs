@@ -92,3 +92,46 @@ test('rejects symlinked encrypted store files', (t) => {
   assert.throws(() => storage.read('app_state'), /symbolic link/);
   storage.destroy();
 });
+
+
+test('preserves the last committed snapshot when staged read-back verification fails', (t) => {
+  const directory = temporaryProfile(t);
+  const storage = new EncryptedProfileStorage(directory, PROFILE_ID, crypto.randomBytes(32));
+  const previousPayload = '{"sales":[{"id":"committed-before-failed-write"}]}';
+  const attemptedPayload = '{"sales":[{"id":"must-not-replace-committed-data"}]}';
+  storage.write('app_state', previousPayload);
+
+  const destination = path.join(directory, PROFILE_DATA_FILES.app_state);
+  const previousFileBytes = fs.readFileSync(destination);
+  const originalReadFileSync = fs.readFileSync;
+  let tamperedStagedRead = false;
+
+  fs.readFileSync = function (filePath, ...args) {
+    const result = originalReadFileSync.call(fs, filePath, ...args);
+    if (!tamperedStagedRead && typeof filePath === 'string' && filePath.endsWith('.tmp')) {
+      tamperedStagedRead = true;
+      const wasString = typeof result === 'string';
+      const envelope = JSON.parse(wasString ? result : result.toString('utf8'));
+      const cipherBytes = Buffer.from(envelope.ciphertext, 'base64');
+      envelope.ciphertext = Buffer.alloc(cipherBytes.length, 0x7a).toString('base64');
+      const serialized = JSON.stringify(envelope);
+      return wasString ? serialized : Buffer.from(serialized, 'utf8');
+    }
+    return result;
+  };
+
+  try {
+    assert.throws(
+      () => storage.write('app_state', attemptedPayload),
+      /authentication failed/,
+    );
+  } finally {
+    fs.readFileSync = originalReadFileSync;
+  }
+
+  assert.equal(tamperedStagedRead, true);
+  assert.deepEqual(fs.readFileSync(destination), previousFileBytes);
+  assert.equal(storage.read('app_state'), previousPayload);
+  assert.deepEqual(fs.readdirSync(directory).filter(name => name.endsWith('.tmp')), []);
+  storage.destroy();
+});
