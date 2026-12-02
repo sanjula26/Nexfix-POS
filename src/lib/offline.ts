@@ -16,6 +16,17 @@ export function onConnectivityChange(cb:(status:Connectivity)=>void):()=>void { 
  * and existing queued sale IDs are checked before writing so repeated local-state
  * persistence does not repeatedly serialize/rewrite the same pending sale jobs.
  */
+/**
+ * Device-scoped offline mutations must only replay on the POS that created
+ * them. A persisted device ID is provenance, not a transferable capability.
+ * Missing/changed machine identity leaves the durable queue blocked for Admin
+ * reconciliation instead of letting another PC reuse the saved branch scope.
+ */
+function hasCurrentQueueOriginDevice(deviceId: unknown): boolean {
+  const origin = typeof deviceId === 'string' ? deviceId.trim() : '';
+  return Boolean(origin) && origin === getMachineIdentity().id;
+}
+
 function getQueuedSnapshotCloudScope(op: QueueOp): { shopId?: string; userId?: string } | null {
   if (!('payload' in op) || typeof op.payload !== 'string') return null;
   try {
@@ -166,6 +177,10 @@ export function flushSyncQueue():Promise<{flushed:number;pending:number;synced:b
             blockedUnsafeScopedTransactionReplay = true;
             break;
           }
+          if (!hasCurrentQueueOriginDevice(parsed.deviceId)) {
+            blockedUnsafeScopedTransactionReplay = true;
+            break;
+          }
           const shop=await ensureCloudShop('Nexfix Shop');
           if(!shop.ok || !shop.shopId) break;
           const verifiedScope=shop.userId?{shopId:shop.shopId,userId:shop.userId}:null;
@@ -202,6 +217,10 @@ export function flushSyncQueue():Promise<{flushed:number;pending:number;synced:b
             blockedUnsafeScopedTransactionReplay = true;
             break;
           }
+          if (!hasCurrentQueueOriginDevice(parsed.deviceId)) {
+            blockedUnsafeScopedTransactionReplay = true;
+            break;
+          }
           const shop=await ensureCloudShop('Nexfix Shop');
           if(!shop.ok || !shop.shopId) break;
           const verifiedScope=shop.userId?{shopId:shop.shopId,userId:shop.userId}:null;
@@ -233,6 +252,10 @@ export function flushSyncQueue():Promise<{flushed:number;pending:number;synced:b
           if (!hasCloudRecordScope(parsed.cloudScope) ||
               (parsed.shopId && parsed.shopId !== parsed.cloudScope.shopId) ||
               !isCloudRecordReplayScopeValid(parsed.cloudScope, parsed.cloudScope, getCloudActivityScope())) {
+            blockedUnsafeScopedTransactionReplay = true;
+            break;
+          }
+          if (!hasCurrentQueueOriginDevice(parsed.deviceId)) {
             blockedUnsafeScopedTransactionReplay = true;
             break;
           }
@@ -439,6 +462,11 @@ export function flushSyncQueue():Promise<{flushed:number;pending:number;synced:b
           );
         };
         try {
+          if (!hasCurrentQueueOriginDevice(parsed.input.deviceId)) {
+            blockedUnsafeScopedTransactionReplay = true;
+            await markRetry('The original POS device ID is missing or does not match this PC. The queued GRN was retained; no Cloud catalog or GRN write was started.');
+            break;
+          }
           const shop = await ensureCloudShop('Nexfix Shop');
           if (!shop.ok || !shop.shopId) {
             await markRetry(shop.error || 'Cloud shop access could not be verified.');
@@ -515,6 +543,10 @@ export function flushSyncQueue():Promise<{flushed:number;pending:number;synced:b
           const parsed=JSON.parse(op.payload) as {repairId:string;repair:unknown;deviceId:string;branchId?:string;cloudScope?:{shopId?:string;userId?:string}};
           if (!hasCloudRecordScope(parsed.cloudScope) ||
               !isCloudRecordReplayScopeValid(parsed.cloudScope,parsed.cloudScope,getCloudActivityScope())) {
+            blockedUnsafeScopedTransactionReplay = true;
+            break;
+          }
+          if (!hasCurrentQueueOriginDevice(parsed.deviceId)) {
             blockedUnsafeScopedTransactionReplay = true;
             break;
           }
