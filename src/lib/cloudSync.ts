@@ -3,7 +3,7 @@ import { idbLoadState } from './db';
 import { hasLocalBusinessData, hasStoredLocalBusinessData } from './shopBindingSafety';
 import { restoreCloudSession, supabase, supabaseConfigured } from './supabase';
 import { getMachineIdentity } from './machine';
-import { cacheBranchStock, cacheBranchStockProduct, cacheDefaultBranchId, cachePOSDeviceBranchId, clearCachedPOSDeviceBranchId } from './branchStock';
+import { cacheBranchStock, cacheBranchStockProduct, cacheDefaultBranchId, cachePOSDeviceBranchId, clearCachedPOSDeviceBranchId, isQueuedOperationBranchValid } from './branchStock';
 import { normalizeWhatsAppPhone } from './utils';
 import { buildBranchStockAdjustmentRpcRequest } from './branchStockRpc';
 
@@ -144,7 +144,7 @@ export async function adjustBranchStockAtomic(input: {
   const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
   if (sessionError) return { ok: false, error: sessionError.message };
   if (!sessionData.session) return { ok: false, error: 'Cloud session is not available' };
-  const branch = await resolveCloudBranchId(input.shopId, input.branchId);
+  const branch = await resolveCloudBranchId(input.shopId, input.branchId, input.requireExactBranch === true, input.deviceId);
   if (!branch.ok || !branch.branchId) return { ok: false, error: branch.error || 'Branch is required' };
   const { rpcName, rpcArgs } = buildBranchStockAdjustmentRpcRequest(input, branch.branchId);
   const { data, error } = await supabase.rpc(rpcName, rpcArgs);
@@ -250,7 +250,7 @@ export async function refreshCloudBranchStock(shopId: string, branchId: string):
 }
 
 /** Resolve a branch from the server-authoritative device binding in multi-branch shops. */
-export async function resolveCloudBranchId(shopId: string, preferredBranchId?: string): Promise<{ ok: boolean; branchId?: string; error?: string }> {
+export async function resolveCloudBranchId(shopId: string, preferredBranchId?: string, requireExactBranchMatch = false, requestedDeviceId?: string): Promise<{ ok: boolean; branchId?: string; error?: string }> {
   if (!supabaseConfigured || !supabase) return { ok: false, error: 'Cloud is not configured' };
   if (!shopId) return { ok: false, error: 'Cloud shop is not configured' };
   const { data: rows, error } = await supabase.from('branches')
@@ -272,13 +272,16 @@ export async function resolveCloudBranchId(shopId: string, preferredBranchId?: s
   // A single active branch is unambiguous and preserves legacy single-branch
   // operation even when the local Settings value points to a retired branch.
   if (branches.length === 1) {
+    if (requireExactBranchMatch && !isQueuedOperationBranchValid(preferredBranchId, branches[0].id, branches.length)) {
+      return { ok: false, error: 'Queued transaction branch no longer matches this POS device assignment. Its offline queue entry was retained; ask Admin to reconcile it before syncing.' };
+    }
     cachePOSDeviceBranchId(shopId, branches[0].id);
     return { ok: true, branchId: branches[0].id };
   }
 
-  // Never map a local-only sentinel to Main in a multi-branch shop. Resolve the
-  // registered device assignment and require the active branch to match it.
-  const currentDeviceId = deviceId();
+  // A queued transaction must resolve against its originating device, not
+  // whichever device happens to be replaying it now.
+  const currentDeviceId = requestedDeviceId?.trim() || deviceId();
   const { data: binding, error: bindingError } = await supabase
     .from('pos_device_branches')
     .select('branch_id')
@@ -291,6 +294,9 @@ export async function resolveCloudBranchId(shopId: string, preferredBranchId?: s
   if (!boundBranch) {
     clearCachedPOSDeviceBranchId(shopId);
     return { ok: false, error: 'This POS is not assigned to an active branch. Ask the shop admin to assign this PC to an active branch.' };
+  }
+  if (requireExactBranchMatch && !isQueuedOperationBranchValid(preferredBranchId, boundBranch.id, branches.length)) {
+    return { ok: false, error: 'Queued transaction branch no longer matches this POS device assignment. Its offline queue entry was retained; ask Admin to reconcile it before syncing.' };
   }
   if (preferredBranchId && preferredBranchId !== 'local-main' && preferredBranchId !== boundBranch.id) {
     // The server binding is authoritative. Cache it so the POS can recover from
@@ -820,7 +826,7 @@ export interface CommittedCloudSale {
 }
 
 export async function completeSaleAtomic(input: {
-  shopId: string; branchId?: string; deviceId?: string; saleId: string; customerId?: string; shipping?: number; discount?: number; taxPct?: number;
+  shopId: string; branchId?: string; deviceId?: string; requireExactBranch?: boolean; saleId: string; customerId?: string; shipping?: number; discount?: number; taxPct?: number;
   pointsRedeemed?: number; note?: string; salesmanId?: string;
   lines: Array<{ product_id: string; qty: number; discount?: number; price?: number; unit_ids?: string[] }>;
   payments: Array<{ method: string; amount: number }>;
