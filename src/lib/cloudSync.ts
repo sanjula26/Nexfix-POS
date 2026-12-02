@@ -202,7 +202,7 @@ export async function addInventoryUnitsAtomic(input: {
   const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
   if (sessionError) return { ok: false, error: sessionError.message };
   if (!sessionData.session) return { ok: false, error: 'Cloud session is not available' };
-  const branch = await resolveCloudBranchId(input.shopId, input.branchId, input.requireExactBranch === true);
+  const branch = await resolveCloudBranchId(input.shopId, input.branchId, input.requireExactBranch === true, input.deviceId);
   if (!branch.ok || !branch.branchId) return { ok: false, error: branch.error || 'Branch is required' };
   const unitRows = input.units.map(unit => ({
     id: unit.id,
@@ -836,7 +836,7 @@ export async function deleteInventoryUnitAtomic(input: {
   const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
   if (sessionError) return { ok: false, error: sessionError.message };
   if (!sessionData.session) return { ok: false, error: 'Cloud session is not available' };
-  const branch = await resolveCloudBranchId(input.shopId, input.branchId, input.requireExactBranch === true);
+  const branch = await resolveCloudBranchId(input.shopId, input.branchId, input.requireExactBranch === true, input.deviceId);
   if (!branch.ok || !branch.branchId) return { ok: false, error: branch.error || 'Branch is required' };
   const { data, error } = await supabase.rpc('delete_inventory_unit_atomic', {
     p_shop_id: input.shopId, p_branch_id: branch.branchId, p_device_id: input.deviceId, p_unit_id: input.unitId,
@@ -1064,7 +1064,7 @@ export async function receivePurchaseAtomic(input: {
   if (sessionError) return { ok:false, error:sessionError.message };
   if (!sessionData.session) return { ok:false, error:'Cloud session is not available' };
   if (!input.shopId || !input.purchaseId || !input.deviceId) return { ok:false, error:'Missing GRN identifiers' };
-  const branch = await resolveCloudBranchId(input.shopId, input.branchId, input.requireExactBranch === true);
+  const branch = await resolveCloudBranchId(input.shopId, input.branchId, input.requireExactBranch === true, input.deviceId);
   if (!branch.ok || !branch.branchId) return { ok:false, error:branch.error || 'Branch is required' };
   const { data, error } = await supabase.rpc('receive_purchase_atomic_for_device_branch', {
     p_shop_id: input.shopId, p_branch_id: branch.branchId,
