@@ -1521,7 +1521,7 @@ test('legacy Sale and GRN replay stays local until an original Cloud scope is re
   const reversalReplayEnd = offlineSource.indexOf("if(op.type==='sale_reversal_approve')", reversalReplayStart);
   const reversalReplay = offlineSource.slice(reversalReplayStart, reversalReplayEnd);
   assert.ok(reversalReplay.includes("parsed.input.branchId === 'local-main'"));
-  assert.ok(reversalReplay.includes('resolveCloudBranchId(shop.shopId, parsed.input.branchId)'));
+  assert.ok(reversalReplay.includes('resolveCloudBranchId(shop.shopId, parsed.input.branchId, true, originDeviceId || undefined)'));
   assert.ok(reversalReplay.includes('assignedBranch.branchId !== parsed.input.branchId'));
   assert.ok(reversalReplay.indexOf('assignedBranch.branchId !== parsed.input.branchId') < reversalReplay.indexOf('requestSaleReversal('),
     'queued reversal must match its enqueue-time branch to the current verified device branch before the RPC');
@@ -1768,7 +1768,7 @@ test('cached Sale Reversal requests remain scoped to the current Cloud identity 
   assert.ok(storeSource.includes('queueSaleReversalRejection(requestId, reviewNote, req)'));
   assert.ok(storeSource.includes('setPendingQueueCount((await idbListQueue()).length)'));
   assert.ok(offlineSource.includes('input:{saleId:string;reason:string;branchId:string;billNo?:string;requestedBy?:string;requestedAt?:string},request?:ReverseRequest'));
-  assert.ok(offlineSource.includes('JSON.stringify({requestId,input,request,cloudScope:getCloudActivityScope()||undefined})'));
+  assert.ok(offlineSource.includes('JSON.stringify({requestId,input:{...input,deviceId:getMachineIdentity().id},request,cloudScope:getCloudActivityScope()||undefined})'));
   assert.ok(offlineSource.includes('JSON.stringify({requestId,request,cloudScope:getCloudActivityScope()||undefined})'));
   assert.ok(storeSource.includes('const startupState = supabaseConfigured ? { ...hydrated, reverseRequests: [] } : hydrated'));
   assert.ok(storeSource.includes('const startupState = supabaseConfigured ? { ...migrated, reverseRequests: [] } : migrated'));
