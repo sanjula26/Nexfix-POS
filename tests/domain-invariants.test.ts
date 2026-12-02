@@ -256,7 +256,7 @@ test('queued offline Sales retain the original POS device and validate it before
   }
 });
 
-test('device-scoped offline stock, unit, GRN and repair queues only replay on their originating POS', () => {
+test('device-scoped offline stock, unit, GRN, repair and return queues preserve origin POS', () => {
   const offlineSource = readFileSync(new URL('../src/lib/offline.ts', import.meta.url), 'utf8');
   const cases = [
     { type: 'branch_stock_adjustment', origin: 'parsed.deviceId', writer: 'queueBranchStockAdjustment' },
@@ -264,6 +264,7 @@ test('device-scoped offline stock, unit, GRN and repair queues only replay on th
     { type: 'inventory_unit_delete', origin: 'parsed.deviceId', writer: 'queueInventoryUnitDelete' },
     { type: 'purchase_receive', origin: 'parsed.input.deviceId', writer: 'queuePurchaseReceive' },
     { type: 'repair_delivery', origin: 'parsed.deviceId', writer: 'queueRepairDelivery' },
+    { type: 'return_create', origin: 'originDeviceId', writer: 'queueReturnCreate' },
   ] as const;
 
   for (const item of cases) {
@@ -288,6 +289,25 @@ test('device-scoped offline stock, unit, GRN and repair queues only replay on th
   const grnReplay = offlineSource.slice(grnStart, repairStart);
   assert.ok(grnReplay.includes('await markRetry(\'The original POS device ID is missing or does not match this PC.'),
     'a blocked GRN replay must preserve a useful retry reason under its original shop/user scope');
+  const returnStart = offlineSource.indexOf("if(op.type==='return_create')");
+  const returnEnd = offlineSource.indexOf('if(acknowledged.length)', returnStart);
+  const returnReplay = offlineSource.slice(returnStart, returnEnd);
+  assert.ok(returnReplay.includes('const originDeviceId = parsed.input.deviceId?.trim()'));
+  assert.ok(returnReplay.includes('if (originDeviceId && !hasCurrentQueueOriginDevice(originDeviceId))'),
+    'legacy return queue rows without device provenance remain compatible; new rows reject a different PC');
+  assert.ok(returnReplay.includes('deviceId:originDeviceId || undefined'),
+    'both return item resolution and the atomic return RPC must use the persisted origin device when available');
+
+  const cloudSyncSource = readFileSync(new URL('../src/lib/cloudSync.ts', import.meta.url), 'utf8');
+  const resolverStart = cloudSyncSource.indexOf('export async function resolveSaleReturnLines');
+  const resolverEnd = cloudSyncSource.indexOf('export async function requestSaleReversal', resolverStart);
+  const resolver = cloudSyncSource.slice(resolverStart, resolverEnd);
+  const returnRpcStart = cloudSyncSource.indexOf('export async function processSaleReturnAtomic');
+  const returnRpcEnd = cloudSyncSource.indexOf('export async function receivePurchaseAtomic', returnRpcStart);
+  const returnRpc = cloudSyncSource.slice(returnRpcStart, returnRpcEnd);
+  assert.ok(resolver.includes('p_device_id: input.deviceId || deviceId()'));
+  assert.ok(returnRpc.includes('p_device_id: input.deviceId || deviceId()'));
+
 });
 
 test('generic state writes do not requeue Cloud-confirmed or unscoped historical Sales', () => {
