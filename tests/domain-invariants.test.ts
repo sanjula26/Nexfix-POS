@@ -265,6 +265,7 @@ test('device-scoped offline stock, unit, GRN, repair and return queues preserve 
     { type: 'purchase_receive', origin: 'parsed.input.deviceId', writer: 'queuePurchaseReceive' },
     { type: 'repair_delivery', origin: 'parsed.deviceId', writer: 'queueRepairDelivery' },
     { type: 'return_create', origin: 'originDeviceId', writer: 'queueReturnCreate' },
+    { type: 'sale_reversal_request', origin: 'originDeviceId', writer: 'queueSaleReversalRequest' },
   ] as const;
 
   for (const item of cases) {
@@ -307,6 +308,22 @@ test('device-scoped offline stock, unit, GRN, repair and return queues preserve 
   const returnRpc = cloudSyncSource.slice(returnRpcStart, returnRpcEnd);
   assert.ok(resolver.includes('p_device_id: input.deviceId || deviceId()'));
   assert.ok(returnRpc.includes('p_device_id: input.deviceId || deviceId()'));
+  const reversalStart = offlineSource.indexOf("if(op.type==='sale_reversal_request')");
+  const reversalEnd = offlineSource.indexOf("if(op.type==='sale_reversal_approve')", reversalStart);
+  const reversalReplay = offlineSource.slice(reversalStart, reversalEnd);
+  assert.ok(reversalReplay.includes('const originDeviceId = parsed.input.deviceId?.trim()'));
+  assert.ok(reversalReplay.includes('if (originDeviceId && !hasCurrentQueueOriginDevice(originDeviceId))'),
+    'a queued reversal request must remain on the POS that created it when origin metadata exists');
+  assert.ok(reversalReplay.includes('resolveCloudBranchId(shop.shopId, parsed.input.branchId, true, originDeviceId || undefined)'),
+    'the source-sale branch must be checked against the original device assignment');
+  assert.ok(reversalReplay.includes('deviceId:originDeviceId || undefined'),
+    'the reversal RPC must receive the original queue device ID');
+
+  const saleStart = offlineSource.indexOf("if(op.type==='sale_create')");
+  const purchaseStart = offlineSource.indexOf("if(op.type==='purchase_receive')", saleStart);
+  const saleReplay = offlineSource.slice(saleStart, purchaseStart);
+  assert.ok(saleReplay.includes('deviceId: originDeviceId'),
+    'offline trade-in reconciliation must use the same device ID as its originating queued Sale');
 
 });
 
@@ -1633,9 +1650,9 @@ test('sale return, reversal and trade-in cloud writes require registered device 
   assert.ok(returnSource.includes("process_sale_return_atomic_for_device_branch"));
   assert.ok(returnSource.includes('p_device_id: input.deviceId || deviceId()'));
   assert.ok(reversalSource.includes("request_sale_reversal_for_device_branch"));
-  assert.ok(reversalSource.includes('p_device_id: deviceId()'));
+  assert.ok(reversalSource.includes('p_device_id: input.deviceId || deviceId()'));
   assert.ok(tradeInSource.includes("register_trade_in_atomic_for_device_branch"));
-  assert.ok(tradeInSource.includes('p_device_id: deviceId()'));
+  assert.ok(tradeInSource.includes('p_device_id: input.deviceId || deviceId()'));
 
   const billResolverSource = cloudSyncSource.slice(
     cloudSyncSource.indexOf('export async function resolveCloudSaleIdByBillNo'),
