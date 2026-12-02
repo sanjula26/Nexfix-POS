@@ -1304,8 +1304,8 @@ test('legacy Sale and GRN replay stays local until an original Cloud scope is re
   assert.equal(
     (saleReplay.match(/blockedUnsafeScopedTransactionReplay = true;/g) || []).length
       + (purchaseReplay.match(/blockedUnsafeScopedTransactionReplay = true;/g) || []).length,
-    13,
-    'nine Cloud identity stops plus four original-branch mismatch stops must block the sync cycle',
+    14,
+    'nine Cloud identity stops, one original-device provenance stop, and four original-branch mismatch stops must block the sync cycle',
   );
   const replayScopeGuards = [
     ...saleReplay.split('if (!isCloudRecordReplayScopeValid(').slice(1),
