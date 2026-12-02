@@ -61,6 +61,7 @@ export async function queueWrite(note?:string):Promise<void>{
       saleId:sale.id,
       input:{
         branchId:sale.branchId || 'local-main',
+        deviceId:sale.machineId,
         customerId:sale.customerId,
         shipping:sale.shipping,
         discount:sale.discount,
@@ -240,7 +241,7 @@ export function flushSyncQueue():Promise<{flushed:number;pending:number;synced:b
           cloudScope?: { shopId?: string; userId?: string };
           saleId: string;
           input: {
-            branchId?: string; customerId?: string; shipping?: number; discount: number; tradeInValue?: number;
+            branchId?: string; deviceId?: string; customerId?: string; shipping?: number; discount: number; tradeInValue?: number;
             tradeIn?: { unitId?: string; productId: string; value: number; imei?: string; serial?: string };
             taxPct: number; pointsRedeemed?: number; note?: string; salesmanId?: string;
             lines: Array<{ productId: string; qty: number; discount?: number; price?: number; unitIds?: string[] }>;
@@ -263,6 +264,16 @@ export function flushSyncQueue():Promise<{flushed:number;pending:number;synced:b
             { shopId: parsed.cloudScope.shopId, userId: parsed.cloudScope.userId },
           );
         };
+        // Catalog sync runs before the atomic sale RPC and can write shop data.
+        // Require the originating device to still be this PC before any replay
+        // preparation, otherwise a replaced/reassigned PC could prepare the sale
+        // under a different device context.
+        const originDeviceId = parsed.input.deviceId?.trim();
+        if (!originDeviceId || originDeviceId !== getMachineIdentity().id) {
+          blockedUnsafeScopedTransactionReplay = true;
+          await markRetry('The original POS device ID is missing or does not match this PC. The queued sale was retained; no Cloud catalog or sale write was started.');
+          break;
+        }
         try {
           const shop = await ensureCloudShop('Nexfix Shop');
           if (!shop.ok || !shop.shopId) {
@@ -302,7 +313,7 @@ export function flushSyncQueue():Promise<{flushed:number;pending:number;synced:b
             shopId: shop.shopId,
             branchId: queuedBranchId,
             requireExactBranch: true,
-            deviceId: getMachineIdentity().id,
+            deviceId: originDeviceId,
             saleId: parsed.saleId,
             customerId: parsed.input.customerId,
             shipping: parsed.input.shipping,
