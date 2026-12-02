@@ -149,7 +149,7 @@ export async function queueInventoryUnitDelete(input:{shopId?:string;branchId:st
 export async function queueRepairDelivery(repairId:string,repair:unknown,deviceId:string,branchId:string):Promise<void>{if(!branchId)throw new Error('Repair delivery needs a verified branch before it can be queued safely.');const queued=await idbEnqueue({type:'repair_delivery',id:`repair-delivery:${repairId}`,payload:JSON.stringify({repairId,repair,deviceId,branchId,cloudScope:getCloudActivityScope()||undefined})});if(!queued)throw new Error('Local sync storage is unavailable; repair delivery was not queued safely.');}
 export async function queuePurchaseReceive(purchaseId:string,input:{deviceId:string;purchase:unknown}):Promise<void>{const queued=await idbEnqueue({type:'purchase_receive',id:`purchase-receive:${purchaseId}`,payload:JSON.stringify({purchaseId,input,cloudScope:getCloudActivityScope()||undefined})});if(!queued)throw new Error('Local sync storage is unavailable; GRN was not queued safely.');notifyCloudRecordSyncChanged();}
 export async function queueSaleCreate(saleId:string,input:unknown):Promise<void>{const queued=await idbEnqueue({type:'sale_create',id:`sale:${saleId}`,payload:JSON.stringify({saleId,input,cloudScope:getCloudActivityScope()||undefined})});if(!queued)throw new Error('Local sync storage is unavailable; sale was not queued safely.');notifyCloudRecordSyncChanged();}
-export async function queueReturnCreate(returnId:string,input:{saleId:string;reason:string;mode:'refund'|'replace';paymentMethod?:string;lines:Array<{product_id:string;qty:number;unit_ids?:string[]}>}):Promise<void>{const queued=await idbEnqueue({type:'return_create',id:`return:${returnId}`,payload:JSON.stringify({returnId,input,cloudScope:getCloudActivityScope()||undefined})});if(!queued)throw new Error('Local sync storage is unavailable; return was not queued safely.');}
+export async function queueReturnCreate(returnId:string,input:{saleId:string;reason:string;mode:'refund'|'replace';paymentMethod?:string;lines:Array<{product_id:string;qty:number;unit_ids?:string[]}>}):Promise<void>{const queued=await idbEnqueue({type:'return_create',id:`return:${returnId}`,payload:JSON.stringify({returnId,input:{...input,deviceId:getMachineIdentity().id},cloudScope:getCloudActivityScope()||undefined})});if(!queued)throw new Error('Local sync storage is unavailable; return was not queued safely.');}
 export async function queueSaleReversalRequest(requestId:string,input:{saleId:string;reason:string;branchId:string;billNo?:string;requestedBy?:string;requestedAt?:string},request?:ReverseRequest):Promise<void>{const queued=await idbEnqueue({type:'sale_reversal_request',id:`sale-reversal-request:${requestId}`,payload:JSON.stringify({requestId,input,request,cloudScope:getCloudActivityScope()||undefined})});if(!queued)throw new Error('Local sync storage is unavailable; reversal request was not queued safely.');}
 export async function queueSaleReversalApproval(requestId:string,request?:ReverseRequest):Promise<void>{const queued=await idbEnqueue({type:'sale_reversal_approve',id:`sale-reversal-approve:${requestId}`,payload:JSON.stringify({requestId,request,cloudScope:getCloudActivityScope()||undefined})});if(!queued)throw new Error('Local sync storage is unavailable; reversal approval was not queued safely.');}
 export async function queueSaleReversalRejection(requestId:string,note?:string,request?:ReverseRequest):Promise<void>{const queued=await idbEnqueue({type:'sale_reversal_reject',id:`sale-reversal-reject:${requestId}`,payload:JSON.stringify({requestId,note,request,cloudScope:getCloudActivityScope()||undefined})});if(!queued)throw new Error('Local sync storage is unavailable; reversal rejection was not queued safely.');}
@@ -655,9 +655,17 @@ export function flushSyncQueue():Promise<{flushed:number;pending:number;synced:b
 
       if(op.type==='return_create'){
         try{
-          const parsed=JSON.parse(op.payload) as {returnId:string;input:{saleId:string;reason:string;mode:'refund'|'replace';paymentMethod?:string;lines:Array<{product_id:string;qty:number;unit_ids?:string[]}>};cloudScope?:{shopId?:string;userId?:string}};
+          const parsed=JSON.parse(op.payload) as {returnId:string;input:{saleId:string;deviceId?:string;reason:string;mode:'refund'|'replace';paymentMethod?:string;lines:Array<{product_id:string;qty:number;unit_ids?:string[]}>};cloudScope?:{shopId?:string;userId?:string}};
           if (!hasCloudRecordScope(parsed.cloudScope) ||
               !isCloudRecordReplayScopeValid(parsed.cloudScope,parsed.cloudScope,getCloudActivityScope())) {
+            blockedUnsafeScopedTransactionReplay = true;
+            break;
+          }
+          // New return queue rows retain their originating POS device. Older
+          // rows lack that field; keep them compatible but let the server-side
+          // sale-branch/device guard decide whether the current PC can replay.
+          const originDeviceId = parsed.input.deviceId?.trim();
+          if (originDeviceId && !hasCurrentQueueOriginDevice(originDeviceId)) {
             blockedUnsafeScopedTransactionReplay = true;
             break;
           }
@@ -668,13 +676,13 @@ export function flushSyncQueue():Promise<{flushed:number;pending:number;synced:b
             blockedUnsafeScopedTransactionReplay = true;
             break;
           }
-          const resolved=await resolveSaleReturnLines({shopId:shop.shopId,saleId:parsed.input.saleId,lines:parsed.input.lines});
+          const resolved=await resolveSaleReturnLines({shopId:shop.shopId,saleId:parsed.input.saleId,deviceId:originDeviceId || undefined,lines:parsed.input.lines});
           if(!resolved.ok || !resolved.lines) break;
           if(!isCloudRecordReplayScopeValid(parsed.cloudScope,verifiedScope,getCloudActivityScope())){
             blockedUnsafeScopedTransactionReplay = true;
             break;
           }
-          const result=await processSaleReturnAtomic({shopId:shop.shopId,returnId:parsed.returnId,saleId:parsed.input.saleId,reason:parsed.input.reason,mode:parsed.input.mode,paymentMethod:parsed.input.paymentMethod,lines:resolved.lines});
+          const result=await processSaleReturnAtomic({shopId:shop.shopId,returnId:parsed.returnId,saleId:parsed.input.saleId,reason:parsed.input.reason,mode:parsed.input.mode,paymentMethod:parsed.input.paymentMethod,deviceId:originDeviceId || undefined,lines:resolved.lines});
           if(!result.ok) break;
           acknowledged.push(op.id); flushed++;
           continue;
