@@ -256,6 +256,40 @@ test('queued offline Sales retain the original POS device and validate it before
   }
 });
 
+test('device-scoped offline stock, unit, GRN and repair queues only replay on their originating POS', () => {
+  const offlineSource = readFileSync(new URL('../src/lib/offline.ts', import.meta.url), 'utf8');
+  const cases = [
+    { type: 'branch_stock_adjustment', origin: 'parsed.deviceId', writer: 'queueBranchStockAdjustment' },
+    { type: 'inventory_units_add', origin: 'parsed.deviceId', writer: 'queueInventoryUnitsAdd' },
+    { type: 'inventory_unit_delete', origin: 'parsed.deviceId', writer: 'queueInventoryUnitDelete' },
+    { type: 'purchase_receive', origin: 'parsed.input.deviceId', writer: 'queuePurchaseReceive' },
+    { type: 'repair_delivery', origin: 'parsed.deviceId', writer: 'queueRepairDelivery' },
+  ] as const;
+
+  for (const item of cases) {
+    const start = offlineSource.indexOf("if(op.type==='"+item.type+"')");
+    const next = offlineSource.indexOf("if(op.type===", start + 12);
+    const handler = offlineSource.slice(start, next < 0 ? offlineSource.length : next);
+    const guard = handler.indexOf('hasCurrentQueueOriginDevice('+item.origin+')');
+    const cloudPreparation = handler.indexOf("ensureCloudShop('Nexfix Shop')");
+    assert.ok(start >= 0 && guard >= 0 && guard < cloudPreparation,
+      item.type+' must reject a changed/missing origin device before any Cloud preparation');
+    assert.ok(handler.includes('break;'), item.type+' must keep its queue row when origin-device validation fails');
+
+    const writerStart = offlineSource.indexOf('export async function '+item.writer);
+    const writerEnd = offlineSource.indexOf('export async function ', writerStart + 20);
+    const writer = offlineSource.slice(writerStart, writerEnd < 0 ? offlineSource.length : writerEnd);
+    assert.ok(writerStart >= 0 && writer.includes('deviceId'),
+      item.type+' queue creation must persist original device provenance');
+  }
+
+  const grnStart = offlineSource.indexOf("if(op.type==='purchase_receive')");
+  const repairStart = offlineSource.indexOf("if(op.type==='repair_delivery')", grnStart);
+  const grnReplay = offlineSource.slice(grnStart, repairStart);
+  assert.ok(grnReplay.includes('await markRetry(\'The original POS device ID is missing or does not match this PC.'),
+    'a blocked GRN replay must preserve a useful retry reason under its original shop/user scope');
+});
+
 test('generic state writes do not requeue Cloud-confirmed or unscoped historical Sales', () => {
   const offlineSource = readFileSync(new URL('../src/lib/offline.ts', import.meta.url), 'utf8');
   const queueStart = offlineSource.indexOf('export async function queueWrite');
@@ -1304,8 +1338,8 @@ test('legacy Sale and GRN replay stays local until an original Cloud scope is re
   assert.equal(
     (saleReplay.match(/blockedUnsafeScopedTransactionReplay = true;/g) || []).length
       + (purchaseReplay.match(/blockedUnsafeScopedTransactionReplay = true;/g) || []).length,
-    14,
-    'nine Cloud identity stops, one original-device provenance stop, and four original-branch mismatch stops must block the sync cycle',
+    15,
+    'nine Cloud identity stops, two original-device provenance stops, and four original-branch mismatch stops must block the sync cycle',
   );
   const replayScopeGuards = [
     ...saleReplay.split('if (!isCloudRecordReplayScopeValid(').slice(1),
