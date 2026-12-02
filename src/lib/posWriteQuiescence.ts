@@ -1,12 +1,14 @@
 /**
  * App-level write gate used by the overflow migration coordinator.
  *
- * Wrap top-level POS mutation entry points with runWrite(). Do not wrap every
- * low-level IndexedDB call: nested tracked writes would be rejected after a
- * pause begins. A pause closes the gate, drains already-started operations,
- * then runs the privileged pending-state flush before handing control to the
- * migration caller. The caller must keep the lease until copy, verification,
- * and durable cutover either complete or abort.
+ * POSProvider wraps public POS mutation entry points with runMutation().
+ * This preserves synchronous return values while tracking asynchronous work
+ * until it settles. Keep the wrapper at the public mutation boundary: wrapping
+ * every low-level IndexedDB call would reject nested writes after a pause begins.
+ * A pause closes the gate, drains already-started mutations, then runs the
+ * privileged pending-state flush before handing control to the migration caller.
+ * The caller must keep the lease until copy, verification, and durable cutover
+ * either complete or abort.
  *
  * POSProvider uses this coordinator to wrap public POS mutation entry points.
  * Storage maintenance also drains queue, backup, restore, background refresh,
