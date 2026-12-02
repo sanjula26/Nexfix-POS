@@ -2,7 +2,7 @@
 -- All rows are synthetic and the test transaction is rolled back; no hosted data is touched.
 begin;
 
-select plan(7);
+select plan(9);
 
 insert into auth.users (
   id, aud, role, email, encrypted_password,
@@ -51,6 +51,46 @@ values (
   true,
   true
 );
+
+insert into public.branches (id, shop_id, name, code, active, is_default)
+values (
+  'a3000000-0000-4000-8000-000000000002',
+  'a2000000-0000-4000-8000-000000000001',
+  'CI Second',
+  'CI-SECOND',
+  true,
+  false
+);
+
+-- The device registry uses the legacy text shop key; keep this synthetic
+-- fixture isolated and bind both the valid and deliberately unregistered IDs.
+insert into public.pos_shops (shop_id, created_by)
+values (
+  'a2000000-0000-4000-8000-000000000001',
+  'a1000000-0000-4000-8000-000000000001'
+);
+
+insert into public.pos_devices (shop_id, device_id, user_id)
+values (
+  'a2000000-0000-4000-8000-000000000001',
+  'ci-stock-device',
+  'a1000000-0000-4000-8000-000000000001'
+);
+
+insert into public.pos_device_branches (shop_id, device_id, branch_id, assigned_by)
+values
+  (
+    'a2000000-0000-4000-8000-000000000001',
+    'ci-stock-device',
+    'a3000000-0000-4000-8000-000000000001',
+    'a1000000-0000-4000-8000-000000000001'
+  ),
+  (
+    'a2000000-0000-4000-8000-000000000001',
+    'ci-unregistered-device',
+    'a3000000-0000-4000-8000-000000000001',
+    'a1000000-0000-4000-8000-000000000001'
+  );
 
 insert into public.products (id, shop_id, name, cost, price, stock)
 values (
@@ -109,6 +149,42 @@ select is(
   12.00::numeric,
   'the successful adjustment keeps the shop product total aligned'
 );
+
+-- Deliberately desynchronize the shop total. An unregistered device that has
+-- a spoofable branch-binding row must be rejected before reconciliation.
+update public.products
+set stock = 999
+where shop_id = 'a2000000-0000-4000-8000-000000000001'
+  and id = 'a4000000-0000-4000-8000-000000000001';
+
+select throws_ok(
+  $select public.adjust_branch_stock_atomic_expected(
+    'a2000000-0000-4000-8000-000000000001',
+    'a3000000-0000-4000-8000-000000000001',
+    'ci-unregistered-device',
+    'a4000000-0000-4000-8000-000000000001',
+    1,
+    'CI reject unregistered device before reconciliation',
+    'a5000000-0000-4000-8000-000000000003',
+    12
+  )$,
+  'P0001',
+  'POS device is not registered to this user for this shop',
+  'an unregistered device is rejected before stock reconciliation'
+);
+
+select is(
+  (select stock from public.products
+   where shop_id = 'a2000000-0000-4000-8000-000000000001'
+     and id = 'a4000000-0000-4000-8000-000000000001'),
+  999.00::numeric,
+  'a rejected device cannot trigger product-total reconciliation'
+);
+
+update public.products
+set stock = 12
+where shop_id = 'a2000000-0000-4000-8000-000000000001'
+  and id = 'a4000000-0000-4000-8000-000000000001';
 
 select throws_ok(
   $$select public.adjust_branch_stock_atomic_expected(
