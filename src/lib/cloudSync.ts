@@ -952,6 +952,7 @@ export async function resolveSaleReturnLines(input: {
   shopId: string;
   saleId: string;
   lines: Array<{ product_id: string; qty: number; unit_ids?: string[] }>;
+  deviceId?: string;
 }): Promise<{ ok: boolean; lines?: Array<{ sale_item_id: string; qty: number; unit_ids?: string[] }>; error?: string }> {
   if (!supabaseConfigured || !supabase) return { ok: false, error: 'Cloud is not configured' };
   if (typeof navigator !== 'undefined' && !navigator.onLine) return { ok: false, error: 'offline' };
@@ -959,7 +960,7 @@ export async function resolveSaleReturnLines(input: {
   if (sessionError) return { ok: false, error: sessionError.message };
   if (!sessionData.session) return { ok: false, error: 'Cloud session is not available' };
   if (!input.shopId || !input.saleId || !input.lines.length) return { ok: false, error: 'Return identifiers and lines are required' };
-  const { data, error } = await supabase.rpc('resolve_sale_return_items_for_device_branch', { p_shop_id: input.shopId, p_sale_id: input.saleId, p_device_id: deviceId(), p_lines: input.lines });
+  const { data, error } = await supabase.rpc('resolve_sale_return_items_for_device_branch', { p_shop_id: input.shopId, p_sale_id: input.saleId, p_device_id: input.deviceId || deviceId(), p_lines: input.lines });
   if (error) return { ok: false, error: error.message };
   const rows = Array.isArray(data) ? data : [];
   if (!rows.length) return { ok: false, error: 'Cloud sale item could not be matched' };
@@ -1034,6 +1035,7 @@ export async function processSaleReturnAtomic(input: {
   shopId: string;
   returnId: string;
   saleId: string;
+  deviceId?: string;
   reason?: string;
   mode: 'refund' | 'replace';
   paymentMethod?: string;
@@ -1046,7 +1048,7 @@ export async function processSaleReturnAtomic(input: {
   if (!sessionData.session) return { ok: false, error: 'Cloud session is not available' };
   if (!input.shopId || !input.returnId || !input.saleId) return { ok: false, error: 'Missing return identifiers' };
   if (!input.lines.length) return { ok: false, error: 'Return lines are required' };
-  const { data, error } = await supabase.rpc('process_sale_return_atomic_for_device_branch', { p_shop_id: input.shopId, p_return_id: input.returnId, p_sale_id: input.saleId, p_device_id: deviceId(), p_reason: input.reason?.trim().slice(0, 500) || '', p_mode: input.mode, p_payment_method: input.paymentMethod || null, p_lines: input.lines });
+  const { data, error } = await supabase.rpc('process_sale_return_atomic_for_device_branch', { p_shop_id: input.shopId, p_return_id: input.returnId, p_sale_id: input.saleId, p_device_id: input.deviceId || deviceId(), p_reason: input.reason?.trim().slice(0, 500) || '', p_mode: input.mode, p_payment_method: input.paymentMethod || null, p_lines: input.lines });
   if (error) return { ok: false, error: error.message };
   const row = Array.isArray(data) ? data[0] : data;
   if (!row?.ok) return { ok: false, error: 'Cloud return was not committed' };
