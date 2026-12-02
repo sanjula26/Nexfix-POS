@@ -249,6 +249,27 @@ test('queued offline Sales retain the original POS device and validate it before
   );
 });
 
+test('generic state writes do not requeue Cloud-confirmed or unscoped historical Sales', () => {
+  const offlineSource = readFileSync(new URL('../src/lib/offline.ts', import.meta.url), 'utf8');
+  const queueStart = offlineSource.indexOf('export async function queueWrite');
+  const queueEnd = offlineSource.indexOf('export async function queueBranchStockAdjustment', queueStart);
+  const queueSource = offlineSource.slice(queueStart, queueEnd);
+
+  assert.ok(queueSource.includes('idbGetCloudRecordSyncStatuses'),
+    'queue generation must consult durable per-sale Cloud receipts');
+  assert.ok(queueSource.includes('if (!hasCloudRecordScope(sale.cloudScope)) continue;'),
+    'legacy Sales without an authenticated enqueue-time shop/user must not be attributed to the current account');
+  assert.ok(queueSource.includes("receipts[cloudRecordSyncKey('sale', sale.id)]"));
+  assert.ok(queueSource.includes('receipt?.confirmedAt && receipt.status !== \'retry\''),
+    'a positive Cloud receipt must suppress historical-sale requeueing');
+  assert.ok(queueSource.includes('await acknowledgeCloudRecordQueue(scope, \'sale\', sale.id, existing.id'),
+    'a stale duplicate queue row must be removed only by atomic receipt+queue acknowledgement');
+  assert.ok(queueSource.includes('deviceId:sale.machineId'),
+    'new offline jobs must retain their originating POS device ID');
+  assert.ok(queueSource.includes('The original POS device ID is missing'),
+    'a sale without device provenance must be visibly marked for reconciliation rather than replayed');
+});
+
 test('branch stock cache applies valid deltas and rejects negative stock', () => {
   const values = new Map<string, string>();
   const storage = {
