@@ -150,7 +150,7 @@ export async function queueRepairDelivery(repairId:string,repair:unknown,deviceI
 export async function queuePurchaseReceive(purchaseId:string,input:{deviceId:string;purchase:unknown}):Promise<void>{const queued=await idbEnqueue({type:'purchase_receive',id:`purchase-receive:${purchaseId}`,payload:JSON.stringify({purchaseId,input,cloudScope:getCloudActivityScope()||undefined})});if(!queued)throw new Error('Local sync storage is unavailable; GRN was not queued safely.');notifyCloudRecordSyncChanged();}
 export async function queueSaleCreate(saleId:string,input:unknown):Promise<void>{const queued=await idbEnqueue({type:'sale_create',id:`sale:${saleId}`,payload:JSON.stringify({saleId,input,cloudScope:getCloudActivityScope()||undefined})});if(!queued)throw new Error('Local sync storage is unavailable; sale was not queued safely.');notifyCloudRecordSyncChanged();}
 export async function queueReturnCreate(returnId:string,input:{saleId:string;reason:string;mode:'refund'|'replace';paymentMethod?:string;lines:Array<{product_id:string;qty:number;unit_ids?:string[]}>}):Promise<void>{const queued=await idbEnqueue({type:'return_create',id:`return:${returnId}`,payload:JSON.stringify({returnId,input:{...input,deviceId:getMachineIdentity().id},cloudScope:getCloudActivityScope()||undefined})});if(!queued)throw new Error('Local sync storage is unavailable; return was not queued safely.');}
-export async function queueSaleReversalRequest(requestId:string,input:{saleId:string;reason:string;branchId:string;billNo?:string;requestedBy?:string;requestedAt?:string},request?:ReverseRequest):Promise<void>{const queued=await idbEnqueue({type:'sale_reversal_request',id:`sale-reversal-request:${requestId}`,payload:JSON.stringify({requestId,input,request,cloudScope:getCloudActivityScope()||undefined})});if(!queued)throw new Error('Local sync storage is unavailable; reversal request was not queued safely.');}
+export async function queueSaleReversalRequest(requestId:string,input:{saleId:string;reason:string;branchId:string;billNo?:string;requestedBy?:string;requestedAt?:string},request?:ReverseRequest):Promise<void>{const queued=await idbEnqueue({type:'sale_reversal_request',id:`sale-reversal-request:${requestId}`,payload:JSON.stringify({requestId,input:{...input,deviceId:getMachineIdentity().id},request,cloudScope:getCloudActivityScope()||undefined})});if(!queued)throw new Error('Local sync storage is unavailable; reversal request was not queued safely.');}
 export async function queueSaleReversalApproval(requestId:string,request?:ReverseRequest):Promise<void>{const queued=await idbEnqueue({type:'sale_reversal_approve',id:`sale-reversal-approve:${requestId}`,payload:JSON.stringify({requestId,request,cloudScope:getCloudActivityScope()||undefined})});if(!queued)throw new Error('Local sync storage is unavailable; reversal approval was not queued safely.');}
 export async function queueSaleReversalRejection(requestId:string,note?:string,request?:ReverseRequest):Promise<void>{const queued=await idbEnqueue({type:'sale_reversal_reject',id:`sale-reversal-reject:${requestId}`,payload:JSON.stringify({requestId,note,request,cloudScope:getCloudActivityScope()||undefined})});if(!queued)throw new Error('Local sync storage is unavailable; reversal rejection was not queued safely.');}
 export async function getPendingSyncOperations(){return idbListQueue();}
@@ -402,6 +402,7 @@ export function flushSyncQueue():Promise<{flushed:number;pending:number;synced:b
               unitId: parsed.input.tradeIn.unitId,
               productId: parsed.input.tradeIn.productId,
               value: parsed.input.tradeIn.value,
+              deviceId: originDeviceId,
               imei: parsed.input.tradeIn.imei,
               serial: parsed.input.tradeIn.serial,
             });
@@ -574,9 +575,14 @@ export function flushSyncQueue():Promise<{flushed:number;pending:number;synced:b
 
       if(op.type==='sale_reversal_request'){
         try{
-          const parsed=JSON.parse(op.payload) as {requestId:string;input:{saleId:string;reason:string;branchId?:string};cloudScope?:{shopId?:string;userId?:string}};
+          const parsed=JSON.parse(op.payload) as {requestId:string;input:{saleId:string;reason:string;branchId?:string;deviceId?:string};cloudScope?:{shopId?:string;userId?:string}};
           if (!hasCloudRecordScope(parsed.cloudScope) ||
               !isCloudRecordReplayScopeValid(parsed.cloudScope,parsed.cloudScope,getCloudActivityScope())) {
+            blockedUnsafeScopedTransactionReplay = true;
+            break;
+          }
+          const originDeviceId = parsed.input.deviceId?.trim();
+          if (originDeviceId && !hasCurrentQueueOriginDevice(originDeviceId)) {
             blockedUnsafeScopedTransactionReplay = true;
             break;
           }
@@ -593,7 +599,7 @@ export function flushSyncQueue():Promise<{flushed:number;pending:number;synced:b
             blockedUnsafeScopedTransactionReplay = true;
             break;
           }
-          const assignedBranch = await resolveCloudBranchId(shop.shopId, parsed.input.branchId);
+          const assignedBranch = await resolveCloudBranchId(shop.shopId, parsed.input.branchId, true, originDeviceId || undefined);
           if (!assignedBranch.ok || assignedBranch.branchId !== parsed.input.branchId) {
             blockedUnsafeScopedTransactionReplay = true;
             break;
@@ -602,7 +608,7 @@ export function flushSyncQueue():Promise<{flushed:number;pending:number;synced:b
             blockedUnsafeScopedTransactionReplay = true;
             break;
           }
-          const result=await requestSaleReversal({shopId:shop.shopId,requestId:parsed.requestId,saleId:parsed.input.saleId,reason:parsed.input.reason});
+          const result=await requestSaleReversal({shopId:shop.shopId,requestId:parsed.requestId,saleId:parsed.input.saleId,reason:parsed.input.reason,deviceId:originDeviceId || undefined});
           if(!result.ok) break;
           acknowledged.push(op.id); flushed++;
           continue;
