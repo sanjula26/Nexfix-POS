@@ -1,8 +1,8 @@
 /** Durable connectivity helpers and local sync queue. */
 import type { InventoryUnit, Product, Purchase, ReverseRequest } from './types';
-import { idbAcknowledgeQueue, idbEnqueue, idbListQueue, idbLoadState, type QueueOp } from './db';
+import { idbAcknowledgeQueue, idbEnqueue, idbListQueue, idbLoadState, idbGetCloudRecordSyncStatuses, type QueueOp } from './db';
 import { getCloudActivityScope } from './cloudActivity';
-import { acknowledgeCloudRecordQueue, hasCloudRecordScope, isCloudRecordReplayScopeValid, markCloudRecordSyncRetry, notifyCloudRecordSyncChanged } from './cloudRecordSync';
+import { acknowledgeCloudRecordQueue, cloudRecordScopeKey, cloudRecordSyncKey, hasCloudRecordScope, isCloudRecordReplayScopeValid, markCloudRecordSyncRetry, notifyCloudRecordSyncChanged } from './cloudRecordSync';
 import { getMachineIdentity } from './machine';
 import { completeSaleAtomic, addInventoryUnitsAtomic, deleteInventoryUnitAtomic, adjustBranchStockAtomic, resolveCloudSalesmanId, registerTradeInAtomic, processSaleReturnAtomic, resolveSaleReturnLines, syncStateSnapshot, downloadStateSnapshot, ensureCloudShop, syncNormalizedCatalog, requestSaleReversal, approveSaleReversal, rejectSaleReversal, receivePurchaseAtomic, processRepairDeliveryAtomic, resolveCloudBranchId } from './cloudSync';
 
@@ -49,15 +49,49 @@ export async function queueWrite(note?:string):Promise<void>{
   if(!queued)throw new Error('Local sync storage is unavailable; write was not queued safely.');
   const state=await idbLoadState();
   if(!state) return;
-  const existingSaleIds=new Set(
+  const queuedSaleOps = new Map(
     (await idbListQueue())
-      .filter(op=>op.type==='sale_create')
-      .map(op=>op.id.slice('sale:'.length)),
+      .filter((op): op is Extract<QueueOp, { type: 'sale_create' }> => op.type === 'sale_create')
+      .map(op => [op.id.slice('sale:'.length), op]),
   );
+  const receiptReads = new Map<string, Promise<Awaited<ReturnType<typeof idbGetCloudRecordSyncStatuses>>>>();
   for(const sale of state.sales){
-    if(existingSaleIds.has(sale.id)) continue;
+    // Only sales created under a known Cloud shop/user scope may be turned into
+    // Cloud transaction jobs. Legacy/unscoped history is not attributed to the
+    // currently signed-in account.
+    if (!hasCloudRecordScope(sale.cloudScope)) continue;
+    const scope = sale.cloudScope;
+    const scopeKey = cloudRecordScopeKey(scope);
+    if (!scopeKey) continue;
+    let receiptRead = receiptReads.get(scopeKey);
+    if (!receiptRead) {
+      receiptRead = idbGetCloudRecordSyncStatuses(scope.shopId, scope.userId);
+      receiptReads.set(scopeKey, receiptRead);
+    }
+    const receipts = await receiptRead;
+    const receipt = receipts[cloudRecordSyncKey('sale', sale.id)];
+    const existing = queuedSaleOps.get(sale.id);
+    if (receipt?.confirmedAt && receipt.status !== 'retry') {
+      // A positive per-record Cloud receipt is authoritative. If a stale queue
+      // row survived an older non-atomic acknowledgement, remove it atomically.
+      if (existing && isCloudRecordReplayScopeValid(getQueuedSnapshotCloudScope(existing), scope, scope)) {
+        await acknowledgeCloudRecordQueue(scope, 'sale', sale.id, existing.id, 'Previously confirmed Cloud sale');
+      }
+      continue;
+    }
+    if (existing) continue;
+    if (!sale.machineId) {
+      await markCloudRecordSyncRetry(
+        'sale',
+        sale.id,
+        'Offline sale sync',
+        'The original POS device ID is missing. This sale remains local and needs Admin reconciliation before Cloud sync.',
+        scope,
+      );
+      continue;
+    }
     const payload={
-      cloudScope: sale.cloudScope || undefined,
+      cloudScope: scope,
       saleId:sale.id,
       input:{
         branchId:sale.branchId || 'local-main',
