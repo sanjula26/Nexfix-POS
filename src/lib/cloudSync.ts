@@ -178,7 +178,7 @@ export async function adjustBranchStockAtomic(input: {
   const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
   if (sessionError) return { ok: false, error: sessionError.message };
   if (!sessionData.session) return { ok: false, error: 'Cloud session is not available' };
-  const branch = await resolveCloudBranchId(input.shopId, input.branchId, input.requireExactBranch === true);
+  const branch = await resolveCloudBranchId(input.shopId, input.branchId, input.requireExactBranch === true, input.deviceId);
   if (!branch.ok || !branch.branchId) return { ok: false, error: branch.error || 'Branch is required' };
   const { rpcName, rpcArgs } = buildBranchStockAdjustmentRpcRequest(input, branch.branchId);
   const { data, error } = await supabase.rpc(rpcName, rpcArgs);
