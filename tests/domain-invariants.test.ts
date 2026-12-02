@@ -1367,7 +1367,7 @@ test('legacy Sale and GRN replay stays local until an original Cloud scope is re
   assert.ok(queueWriter.includes("id:`state-write:${scopeKey}`"));
   assert.ok(queueWriter.includes('payload:JSON.stringify({cloudScope:cloudScope||undefined})'));
   assert.ok(queueWriter.includes("const scopeKey = cloudScope"));
-  assert.ok(queueWriter.includes('cloudScope: sale.cloudScope || undefined'));
+  assert.ok(queueWriter.includes('cloudScope: scope'), 'only the sale\'s verified enqueue-time Cloud scope may be copied into the replay payload');
   const storeSource = readFileSync(new URL('../src/lib/store.tsx', import.meta.url), 'utf8');
   assert.ok(storeSource.includes('cloudScope: getCloudActivityScope() || undefined'),
     'new locally completed Sales must capture their original Cloud scope');
