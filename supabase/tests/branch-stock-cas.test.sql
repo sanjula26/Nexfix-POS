@@ -158,7 +158,7 @@ where shop_id = 'a2000000-0000-4000-8000-000000000001'
   and id = 'a4000000-0000-4000-8000-000000000001';
 
 select throws_ok(
-  $select public.adjust_branch_stock_atomic_expected(
+  $$select public.adjust_branch_stock_atomic_expected(
     'a2000000-0000-4000-8000-000000000001',
     'a3000000-0000-4000-8000-000000000001',
     'ci-unregistered-device',
@@ -167,7 +167,7 @@ select throws_ok(
     'CI reject unregistered device before reconciliation',
     'a5000000-0000-4000-8000-000000000003',
     12
-  )$,
+  )$$,
   'P0001',
   'POS device is not registered to this user for this shop',
   'an unregistered device is rejected before stock reconciliation'
