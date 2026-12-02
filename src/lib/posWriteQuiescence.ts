@@ -10,7 +10,6 @@
  * The caller must keep the lease until copy, verification, and durable cutover
  * either complete or abort.
  *
- * POSProvider uses this coordinator to wrap public POS mutation entry points.
  * Storage maintenance also drains queue, backup, restore, background refresh,
  * and state-persistence writers before taking a migration snapshot.
  */
