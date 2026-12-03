@@ -79,3 +79,14 @@ test('a new cloud identity cannot inherit the previous identity synced badge', (
   assert.equal(result.phase, 'unsynced');
   assert.equal(result.badgeLabel, 'Not synced');
 });
+
+test('unknown connectivity never reports a confirmed cloud sync', () => {
+  const result = deriveCloudSyncPresentation({
+    ...base,
+    connectivity: 'unknown',
+    syncStatus: 'idle',
+  });
+  assert.equal(result.phase, 'unsynced');
+  assert.equal(result.badgeLabel, 'Not synced');
+  assert.match(result.statusLabel, /not available/i);
+});
