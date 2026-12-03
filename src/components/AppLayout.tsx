@@ -6,7 +6,7 @@ import {
   ArrowLeftRight, Wallet, BarChart3, Tags, ShieldCheck, UserCog,
   Landmark, KeyRound, ScrollText, Settings, LogOut, Globe, Sparkles, Eye,
   EyeOff, Wifi, Activity, Bell, Sun, Moon, Menu, X, Lock, LockKeyhole,
-  Loader2, AlertCircle, ShieldAlert, Wrench, Cpu, Search, FileText, RefreshCw, CheckCircle2, Cloud, CloudUpload,
+  Loader2, AlertCircle, ShieldAlert, Wrench, Cpu, Search, FileText, RefreshCw, CheckCircle2, Cloud, CloudCheck, CloudUpload,
 } from 'lucide-react';
 import { usePOS } from '../lib/store';
 import { fmtNum } from '../lib/utils';
@@ -15,7 +15,8 @@ import { getLocalShopId, getGoogleScriptUrl, isGoogleSyncEnabled } from '../lib/
 import { hasRecoveryKey } from '../lib/backupCrypto';
 import { Avatar, Modal } from './ui';
 import CommandPalette from './CommandPalette';
-import { getCloudActivityState, subscribeCloudActivity, setCloudActivityScope } from '../lib/cloudActivity';
+import { getCloudActivityState, getCloudActivityScope, subscribeCloudActivity, setCloudActivityScope } from '../lib/cloudActivity';
+import { deriveCloudSyncPresentation } from '../lib/cloudSyncPresentation';
 import { getSyncManagerState, subscribeSyncManager, runSyncNow } from '../lib/syncManager';
 import { getCloudShopId } from '../lib/cloudSync';
 import { supabase } from '../lib/supabase';
@@ -449,48 +450,28 @@ export default function AppLayout() {
     [state.reverseRequests],
   );
 
-  const cloudSyncActive = cloudActivity.active > 0;
-  const cloudSyncComplete = !cloudSyncActive
-    && !cloudActivity.lastError
-    && connectivity === 'online'
-    && syncManagerState.status !== 'offline'
-    && syncManagerState.status !== 'conflict'
-    && syncManagerState.status !== 'error'
-    && syncManagerState.pending === 0
-    && (syncManagerState.status === 'synced' || cloudActivity.lastSuccessAt !== null);
-  // The icon color follows the user's requested rule: green only during an
-  // actual transfer; red means no transfer is active (not automatically an error).
-  const cloudSyncHealthy = cloudSyncActive;
+  const cloudScope = getCloudActivityScope();
+  const cloudSyncPresentation = deriveCloudSyncPresentation({
+    activeTransfers: cloudActivity.active,
+    lastError: cloudActivity.lastError || syncManagerState.lastError,
+    lastSuccessAt: cloudActivity.lastSuccessAt,
+    lastSuccessOperation: cloudActivity.lastSuccessOperation,
+    operations: cloudActivity.operations,
+    pending: syncManagerState.pending,
+    syncStatus: syncManagerState.status,
+    connectivity,
+    hasCloudScope: Boolean(cloudScope),
+  });
+  const cloudSyncActive = cloudSyncPresentation.phase === 'syncing';
+  const cloudSyncComplete = cloudSyncPresentation.phase === 'synced';
+  const cloudSyncBadgeTone = cloudSyncComplete ? 'synced' : cloudSyncActive ? 'syncing' : 'unsynced';
+  const cloudSyncBadgeLabel = cloudSyncPresentation.badgeLabel;
+  const cloudStatusLabel = cloudSyncPresentation.statusLabel;
+  const cloudSyncTitle = cloudSyncPresentation.title;
   const cloudLastSuccessAt = cloudActivity.lastSuccessAt
     ? new Date(cloudActivity.lastSuccessAt).toLocaleString()
     : null;
   const cloudLastIssue = cloudActivity.lastError || syncManagerState.lastError;
-  const cloudStatusLabel = cloudSyncActive
-    ? 'Sending data to cloud'
-    : syncManagerState.status === 'conflict'
-      ? 'A sync conflict needs review'
-      : cloudLastIssue || syncManagerState.status === 'error'
-        ? 'A cloud operation needs attention'
-        : syncManagerState.pending > 0
-          ? 'Updates are saved on this PC and waiting to sync'
-          : connectivity !== 'online'
-            ? 'Offline — no cloud transfer is active'
-            : cloudSyncComplete
-              ? 'No pending updates — no transfer is active'
-              : 'No cloud transfer is active';
-  const cloudSyncTitle = cloudSyncActive
-    ? `Sending data to cloud: ${cloudActivity.operations.join(', ') || 'POS data'}`
-    : syncManagerState.status === 'conflict'
-      ? `Cloud sync conflict — ${syncManagerState.pending} update(s) need attention`
-      : cloudLastIssue
-        ? `Cloud operation needs attention: ${cloudLastIssue}`
-        : connectivity !== 'online'
-          ? `Offline — ${syncManagerState.pending} cloud update(s) waiting`
-          : syncManagerState.pending > 0
-            ? `${syncManagerState.pending} cloud update(s) waiting to sync`
-            : cloudSyncComplete
-              ? `No pending updates — last successful transfer: ${cloudActivity.lastSuccessOperation || 'Cloud sync'}`
-              : 'No data is being sent to the cloud right now';
   const showRetryCloudSync = syncManagerState.status !== 'conflict'
     && (syncManagerState.pending > 0 || syncManagerState.status === 'error');
   const canRetryCloudSync = connectivity === 'online'
@@ -703,12 +684,12 @@ export default function AppLayout() {
               aria-controls="nexfix-cloud-sync-details"
               aria-label={`${cloudSyncTitle}. Open cloud sync details`}
               onClick={() => setCloudDetailsOpen(open => !open)}
-              className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-[11px] font-semibold transition-colors focus:outline-none focus:ring-2 focus:ring-violet-500/50 ${cloudSyncHealthy ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400' : 'border-rose-500/30 bg-rose-500/10 text-rose-600 dark:text-rose-400'}`}
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-[11px] font-semibold transition-colors focus:outline-none focus:ring-2 focus:ring-violet-500/50 ${cloudSyncBadgeTone === 'synced' ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400' : cloudSyncBadgeTone === 'syncing' ? 'border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300' : 'border-rose-500/30 bg-rose-500/10 text-rose-600 dark:text-rose-400'}`}
               title={cloudSyncTitle}
             >
-              {cloudSyncActive ? <CloudUpload size={15} className="animate-pulse" /> : <Cloud size={15} />}
-              <span className={`h-1.5 w-1.5 rounded-full ${cloudSyncHealthy ? 'bg-emerald-500 animate-pulse' : 'bg-rose-500'}`} />
-              <span className="hidden md:inline">{cloudSyncActive ? 'Sending' : syncManagerState.status === 'conflict' ? 'Conflict' : syncManagerState.pending > 0 ? 'Pending' : syncManagerState.status === 'error' || cloudLastIssue ? 'Issue' : connectivity !== 'online' ? 'Offline' : 'Idle'}</span>
+              {cloudSyncActive ? <CloudUpload size={15} className="animate-pulse" /> : cloudSyncComplete ? <CloudCheck size={15} /> : <Cloud size={15} />}
+              <span className={`h-1.5 w-1.5 rounded-full ${cloudSyncBadgeTone === 'synced' ? 'bg-emerald-500' : cloudSyncBadgeTone === 'syncing' ? 'bg-amber-500 animate-pulse' : 'bg-rose-500'}`} />
+              <span className="hidden md:inline">{cloudSyncBadgeLabel}</span>
               {syncManagerState.pending > 0 && <span className="num">{syncManagerState.pending}</span>}
             </button>
             {cloudDetailsOpen && (
