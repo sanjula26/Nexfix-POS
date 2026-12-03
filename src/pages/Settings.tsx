@@ -414,7 +414,7 @@ export default function Settings() {
   }, [desktopApi, user?.role]);
 
   const chooseOrReconnectStorageFolder = async () => {
-    if (!desktopApi?.isDesktop || !desktopApi.choosePOSOverflowFolder || storageFolderBusy) return;
+    if (!desktopApi?.isDesktop || !desktopApi?.choosePOSOverflowFolder || storageFolderBusy) return;
     setStorageFolderBusy(true);
     setStorageFolderMsg('');
     try {
