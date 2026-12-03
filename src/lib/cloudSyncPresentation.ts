@@ -1,0 +1,109 @@
+export type CloudSyncStatus = 'idle' | 'offline' | 'syncing' | 'synced' | 'conflict' | 'error';
+export type CloudConnectivity = 'online' | 'offline' | 'unknown';
+
+export interface CloudSyncPresentationInput {
+  activeTransfers: number;
+  lastError: string | null;
+  lastSuccessAt: number | null;
+  lastSuccessOperation: string | null;
+  operations: string[];
+  pending: number;
+  syncStatus: CloudSyncStatus;
+  connectivity: CloudConnectivity;
+  hasCloudScope: boolean;
+}
+
+export interface CloudSyncPresentation {
+  phase: 'syncing' | 'synced' | 'unsynced';
+  badgeLabel: 'Sending' | 'Synced' | 'Conflict' | 'Issue' | 'Pending' | 'Offline' | 'Not connected' | 'Not synced';
+  statusLabel: string;
+  title: string;
+}
+
+/** Green means confirmed completion; an active upload is never shown as synced. */
+export function deriveCloudSyncPresentation(input: CloudSyncPresentationInput): CloudSyncPresentation {
+  const active = input.activeTransfers > 0 || input.syncStatus === 'syncing';
+  const hasIssue = input.syncStatus === 'conflict' || input.syncStatus === 'error' || Boolean(input.lastError);
+  const hasConfirmedSuccess = Number.isFinite(input.lastSuccessAt);
+  const synced = Boolean(
+    input.hasCloudScope &&
+    !active &&
+    !hasIssue &&
+    input.connectivity === 'online' &&
+    input.pending === 0 &&
+    hasConfirmedSuccess,
+  );
+
+  if (active) {
+    const operation = input.operations.filter(Boolean).join(', ') || 'POS data';
+    return {
+      phase: 'syncing',
+      badgeLabel: 'Sending',
+      statusLabel: 'Sending data to cloud',
+      title: `Sending data to cloud: ${operation}. Waiting for server confirmation.`,
+    };
+  }
+  if (synced) {
+    const operation = input.lastSuccessOperation || 'Cloud sync';
+    return {
+      phase: 'synced',
+      badgeLabel: 'Synced',
+      statusLabel: 'All pending changes are confirmed in the cloud',
+      title: `No pending updates — last successful transfer: ${operation}`,
+    };
+  }
+  if (!input.hasCloudScope) {
+    return {
+      phase: 'unsynced',
+      badgeLabel: 'Not connected',
+      statusLabel: 'Cloud sign-in is required before data can sync',
+      title: 'No authenticated Cloud shop/user is connected. Local POS data remains on this PC.',
+    };
+  }
+  if (input.syncStatus === 'conflict') {
+    return {
+      phase: 'unsynced',
+      badgeLabel: 'Conflict',
+      statusLabel: 'A sync conflict needs review',
+      title: `Cloud sync conflict — ${input.pending} update(s) need attention`,
+    };
+  }
+  if (hasIssue) {
+    return {
+      phase: 'unsynced',
+      badgeLabel: 'Issue',
+      statusLabel: 'A cloud operation needs attention',
+      title: `Cloud operation needs attention: ${input.lastError || 'Sync failed'}`,
+    };
+  }
+  if (input.pending > 0) {
+    return {
+      phase: 'unsynced',
+      badgeLabel: 'Pending',
+      statusLabel: 'Updates are saved on this PC and waiting to sync',
+      title: `${input.pending} cloud update(s) waiting to sync`,
+    };
+  }
+  if (input.connectivity === 'offline' || input.syncStatus === 'offline') {
+    return {
+      phase: 'unsynced',
+      badgeLabel: 'Offline',
+      statusLabel: 'Offline — no cloud transfer is active',
+      title: `Offline — ${input.pending} cloud update(s) waiting`,
+    };
+  }
+  if (input.connectivity === 'unknown') {
+    return {
+      phase: 'unsynced',
+      badgeLabel: 'Not synced',
+      statusLabel: 'Cloud connection status is not available',
+      title: 'Cloud connection status is unknown; no completed transfer can be confirmed.',
+    };
+  }
+  return {
+    phase: 'unsynced',
+    badgeLabel: 'Not synced',
+    statusLabel: 'No confirmed cloud sync is recorded yet',
+    title: 'No data is being sent to the cloud and no completed transfer is confirmed.',
+  };
+}

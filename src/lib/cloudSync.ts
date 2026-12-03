@@ -1,11 +1,16 @@
 import type { InventoryUnit, POSState, Purchase } from './types';
-import { idbLoadState } from './db';
-import { hasLocalBusinessData, hasStoredLocalBusinessData } from './shopBindingSafety';
+import { idbListQueue, idbLoadState } from './db';
+import { canAutoBindCloudShop, hasStoredLocalBusinessData } from './shopBindingSafety';
 import { restoreCloudSession, supabase, supabaseConfigured } from './supabase';
 import { getMachineIdentity } from './machine';
-import { cacheBranchStock, cacheBranchStockProduct, cacheDefaultBranchId, cachePOSDeviceBranchId, clearCachedPOSDeviceBranchId } from './branchStock';
+import { cacheBranchStock, cacheBranchStockProduct, cacheDefaultBranchId, cachePOSDeviceBranchId, clearCachedPOSDeviceBranchId, isQueuedOperationBranchValid } from './branchStock';
 import { normalizeWhatsAppPhone } from './utils';
 import { buildBranchStockAdjustmentRpcRequest } from './branchStockRpc';
+import { buildNormalizedCatalogSyncFingerprint } from './cloudSyncFingerprint';
+import { createSuccessfulSingleFlightCache } from './successfulSyncCache';
+import { withCloudActivity } from './cloudActivity';
+
+const normalizedCatalogSyncCache = createSuccessfulSingleFlightCache<{ ok: boolean; error?: string; customerIdMap?: Record<string, string> }>(8);
 
 const DEVICE_KEY = 'nexfix_device_id';
 const SHOP_KEY = 'nexfix_cloud_shop_id';
@@ -21,6 +26,7 @@ function storage(): Storage | null {
 function sanitizeCloudSnapshotState(state: POSState): POSState {
   return {
     ...state,
+    sales: state.sales.map(({ cloudScope: _localCloudScope, ...sale }) => sale),
     users: [],
     sessions: [],
     settings: {
@@ -54,14 +60,28 @@ export function getCloudShopId(): string {
   } catch { return ''; }
 }
 
-export function setCloudShopId(id: string): void {
+export function setCloudShopId(id: string): boolean {
   const normalized = id.trim();
-  if (!normalized || normalized.length > MAX_SHOP_ID_LENGTH) return;
-  try { storage()?.setItem(SHOP_KEY, normalized); } catch { /* ignore */ }
+  if (!normalized || normalized.length > MAX_SHOP_ID_LENGTH) return false;
+  const previous = getCloudShopId();
+  if (previous === normalized) return true;
+  const target = storage();
+  if (!target) return false;
+  try {
+    target.setItem(SHOP_KEY, normalized);
+    const storageValue = target.getItem(SHOP_KEY)?.trim() || '';
+    if (storageValue !== normalized) return false;
+  } catch {
+    return false;
+  }
+  if (previous !== normalized && typeof window !== 'undefined') {
+    window.dispatchEvent(new Event('nexfix:cloud-shop-changed'));
+  }
+  return true;
 }
 
 /** Resolve an explicitly provisioned active shop membership for the authenticated user. */
-export async function ensureCloudShop(shopName = 'Nexfix Shop'): Promise<{ ok: boolean; shopId?: string; error?: string }> {
+export async function ensureCloudShop(shopName = 'Nexfix Shop'): Promise<{ ok: boolean; shopId?: string; userId?: string; error?: string }> {
   void shopName;
   if (!supabaseConfigured || !supabase) return { ok: false, error: 'Cloud authentication is not configured' };
   // Restore first, then read back the session. Retry once because Electron's
@@ -92,7 +112,7 @@ export async function ensureCloudShop(shopName = 'Nexfix Shop'): Promise<{ ok: b
       .eq('active', true)
       .maybeSingle();
     if (cachedMembershipError) return { ok: false, error: cachedMembershipError.message };
-    if (data?.shop_id) return { ok: true, shopId: data.shop_id };
+    if (data?.shop_id) return { ok: true, shopId: data.shop_id, userId: sessionData.session.user.id };
     // Never silently bind an existing local POS dataset and pending offline
     // writes to another shop when the signed-in cloud account changes.
     return {
@@ -115,18 +135,32 @@ export async function ensureCloudShop(shopName = 'Nexfix Shop'): Promise<{ ok: b
     // persisted POS state before associating it with the first cloud membership.
     // This guard lives here as well as in ShopSwitcher because background
     // Settings/backup/queue paths also call ensureCloudShop().
-    const localState = await idbLoadState();
-    if (!localState) {
-      return { ok: false, error: 'Could not safely inspect local POS data. Cloud-shop binding was not changed; retry after local storage is available.' };
+    const [localState, pendingQueue] = await Promise.all([
+      idbLoadState(),
+      idbListQueue().catch(() => null),
+    ]);
+    if (!localState || !pendingQueue) {
+      return { ok: false, error: 'Could not safely inspect local POS data and offline queue. Cloud-shop binding was not changed; retry after local storage is available.' };
     }
-    if (hasLocalBusinessData(localState) || hasStoredLocalBusinessData()) {
+    if (pendingQueue.length > 0) {
+      return {
+        ok: false,
+        error: 'This PC has pending offline operations but no saved cloud-shop binding. For safety, cloud sync is blocked; reconnect to the original shop or request an Admin reconciliation before first Cloud setup.',
+      };
+    }
+    if (!canAutoBindCloudShop(localState, pendingQueue.length, hasStoredLocalBusinessData())) {
       return {
         ok: false,
         error: 'This PC has existing local POS data but no saved cloud-shop binding. For safety, cloud sync is blocked; restore the original shop binding or request a verified migration before syncing.',
       };
     }
-    setCloudShopId(membership.shop_id);
-    return { ok: true, shopId: membership.shop_id };
+    if (!setCloudShopId(membership.shop_id)) {
+      return {
+        ok: false,
+        error: 'Could not save the Cloud shop binding on this PC. No Cloud sync was started; check local storage permissions and retry.',
+      };
+    }
+    return { ok: true, shopId: membership.shop_id, userId: sessionData.session.user.id };
   }
 
   // Security boundary: shop membership is the cloud authorization source of truth.
@@ -138,13 +172,13 @@ export async function ensureCloudShop(shopName = 'Nexfix Shop'): Promise<{ ok: b
 }
 
 export async function adjustBranchStockAtomic(input: {
-  shopId: string; branchId?: string; deviceId: string; productId: string; delta: number; note: string; adjustmentId: string; expectedBranchQty?: number; refreshCache?: boolean;
+  shopId: string; branchId?: string; deviceId: string; productId: string; delta: number; note: string; adjustmentId: string; expectedBranchQty?: number; refreshCache?: boolean; requireExactBranch?: boolean;
 }): Promise<{ ok: boolean; alreadyCommitted?: boolean; error?: string }> {
   if (!supabaseConfigured || !supabase) return { ok: false, error: 'Cloud is not configured' };
   const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
   if (sessionError) return { ok: false, error: sessionError.message };
   if (!sessionData.session) return { ok: false, error: 'Cloud session is not available' };
-  const branch = await resolveCloudBranchId(input.shopId, input.branchId);
+  const branch = await resolveCloudBranchId(input.shopId, input.branchId, input.requireExactBranch === true, input.deviceId);
   if (!branch.ok || !branch.branchId) return { ok: false, error: branch.error || 'Branch is required' };
   const { rpcName, rpcArgs } = buildBranchStockAdjustmentRpcRequest(input, branch.branchId);
   const { data, error } = await supabase.rpc(rpcName, rpcArgs);
@@ -161,14 +195,14 @@ export async function adjustBranchStockAtomic(input: {
 // Atomically create tracked units or fill GRN-created placeholder identifiers.
 // The database RPC also reconciles branch and shop stock, and is idempotent by unit ID.
 export async function addInventoryUnitsAtomic(input: {
-  shopId: string; branchId?: string; deviceId: string; units: InventoryUnit[];
+  shopId: string; branchId?: string; deviceId: string; units: InventoryUnit[]; requireExactBranch?: boolean;
 }): Promise<{ ok: boolean; inserted?: number; updated?: number; productStocks?: Record<string, number>; error?: string }> {
   if (!supabaseConfigured || !supabase) return { ok: false, error: 'Cloud is not configured' };
   if (!input.units.length || input.units.length > 500) return { ok: false, error: 'Provide between 1 and 500 units' };
   const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
   if (sessionError) return { ok: false, error: sessionError.message };
   if (!sessionData.session) return { ok: false, error: 'Cloud session is not available' };
-  const branch = await resolveCloudBranchId(input.shopId, input.branchId);
+  const branch = await resolveCloudBranchId(input.shopId, input.branchId, input.requireExactBranch === true, input.deviceId);
   if (!branch.ok || !branch.branchId) return { ok: false, error: branch.error || 'Branch is required' };
   const unitRows = input.units.map(unit => ({
     id: unit.id,
@@ -250,7 +284,7 @@ export async function refreshCloudBranchStock(shopId: string, branchId: string):
 }
 
 /** Resolve a branch from the server-authoritative device binding in multi-branch shops. */
-export async function resolveCloudBranchId(shopId: string, preferredBranchId?: string): Promise<{ ok: boolean; branchId?: string; error?: string }> {
+export async function resolveCloudBranchId(shopId: string, preferredBranchId?: string, requireExactBranchMatch = false, requestedDeviceId?: string): Promise<{ ok: boolean; branchId?: string; error?: string }> {
   if (!supabaseConfigured || !supabase) return { ok: false, error: 'Cloud is not configured' };
   if (!shopId) return { ok: false, error: 'Cloud shop is not configured' };
   const { data: rows, error } = await supabase.from('branches')
@@ -272,13 +306,16 @@ export async function resolveCloudBranchId(shopId: string, preferredBranchId?: s
   // A single active branch is unambiguous and preserves legacy single-branch
   // operation even when the local Settings value points to a retired branch.
   if (branches.length === 1) {
+    if (requireExactBranchMatch && !isQueuedOperationBranchValid(preferredBranchId, branches[0].id, branches.length)) {
+      return { ok: false, error: 'Queued transaction branch no longer matches this POS device assignment. Its offline queue entry was retained; ask Admin to reconcile it before syncing.' };
+    }
     cachePOSDeviceBranchId(shopId, branches[0].id);
     return { ok: true, branchId: branches[0].id };
   }
 
   // Never map a local-only sentinel to Main in a multi-branch shop. Resolve the
   // registered device assignment and require the active branch to match it.
-  const currentDeviceId = deviceId();
+  const currentDeviceId = requestedDeviceId?.trim() || deviceId();
   const { data: binding, error: bindingError } = await supabase
     .from('pos_device_branches')
     .select('branch_id')
@@ -291,6 +328,9 @@ export async function resolveCloudBranchId(shopId: string, preferredBranchId?: s
   if (!boundBranch) {
     clearCachedPOSDeviceBranchId(shopId);
     return { ok: false, error: 'This POS is not assigned to an active branch. Ask the shop admin to assign this PC to an active branch.' };
+  }
+  if (requireExactBranchMatch && !isQueuedOperationBranchValid(preferredBranchId, boundBranch.id, branches.length)) {
+    return { ok: false, error: 'Queued transaction branch no longer matches this POS device assignment. Its offline queue entry was retained; ask Admin to reconcile it before syncing.' };
   }
   if (preferredBranchId && preferredBranchId !== 'local-main' && preferredBranchId !== boundBranch.id) {
     // The server binding is authoritative. Cache it so the POS can recover from
@@ -453,25 +493,31 @@ export async function ensureCloudCustomerForSale(
   return { ok: false, error: inserted.error.message };
 }
 
-export async function syncNormalizedCatalog(state: POSState, shopId = getCloudShopId()): Promise<{ ok: boolean; error?: string; customerIdMap?: Record<string, string> }> {
-  if (!supabaseConfigured || !supabase) return { ok: false, error: 'Cloud is not configured' };
+export async function syncNormalizedCatalog(state: POSState, shopId = getCloudShopId(), expectedBranchId?: string): Promise<{ ok: boolean; error?: string; customerIdMap?: Record<string, string> }> {
+  const cache = normalizedCatalogSyncCache;
+  const client = supabase;
+  if (!supabaseConfigured || !client) return { ok: false, error: 'Cloud is not configured' };
   if (!shopId) return { ok: false, error: 'Cloud shop is not configured' };
   if (typeof navigator !== 'undefined' && !navigator.onLine) return { ok: false, error: 'offline' };
-  const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+  const { data: sessionData, error: sessionError } = await client.auth.getSession();
   if (sessionError) return { ok: false, error: sessionError.message };
   const uid = sessionData.session?.user.id;
   if (!uid) return { ok: false, error: 'Cloud session is not available' };
-  const { data: membership, error: membershipError } = await supabase.from('shop_memberships').select('role').eq('shop_id', shopId).eq('user_id', uid).eq('active', true).maybeSingle();
+  const { data: membership, error: membershipError } = await client.from('shop_memberships').select('role').eq('shop_id', shopId).eq('user_id', uid).eq('active', true).maybeSingle();
   if (membershipError) return { ok: false, error: membershipError.message };
   if (!membership || !['admin', 'manager'].includes(membership.role)) return { ok: false, error: 'Catalog sync requires admin or manager access' };
 
-  const { data: activeBranches, error: branchLookupError } = await supabase.from('branches')
+  const { data: activeBranches, error: branchLookupError } = await client.from('branches')
     .select('id,is_default').eq('shop_id', shopId).eq('active', true);
   if (branchLookupError) return { ok: false, error: `Branches lookup: ${branchLookupError.message}` };
   const defaultBranch = (activeBranches || []).find(branch => branch.is_default);
-  const selectedBranch = await resolveCloudBranchId(shopId, state.settings.branchId);
+  const selectedBranch = await resolveCloudBranchId(shopId, expectedBranchId ?? state.settings.branchId, expectedBranchId !== undefined);
   if (!selectedBranch.ok || !selectedBranch.branchId) return { ok: false, error: selectedBranch.error || 'Assign this POS to an active branch before syncing catalog stock' };
 
+  const cacheKey = [shopId, uid, selectedBranch.branchId, buildNormalizedCatalogSyncFingerprint(state)].join(':');
+  const result = await cache.run(cacheKey, () => withCloudActivity('Catalog data', async () => {
+  // The fingerprint deliberately excludes stock and tracked-unit mutations:
+  // stock is committed by atomic sale/GRN RPCs and units use dedicated RPC/queue paths.
   const supplierRows = state.suppliers.map(s => ({
     id: s.id, shop_id: shopId, name: s.name, contact_person: s.contactPerson || null,
     phone: s.phone || null, email: s.email || null, address: s.address || null,
@@ -479,16 +525,16 @@ export async function syncNormalizedCatalog(state: POSState, shopId = getCloudSh
   }));
   if (supplierRows.length) {
     const ids = supplierRows.map(s => s.id);
-    const { data: existing, error: existingError } = await supabase.from('suppliers').select('id').eq('shop_id', shopId).in('id', ids);
+    const { data: existing, error: existingError } = await client.from('suppliers').select('id').eq('shop_id', shopId).in('id', ids);
     if (existingError) return { ok: false, error: `Suppliers lookup: ${existingError.message}` };
     const existingIds = new Set((existing || []).map(row => row.id));
     const missing = supplierRows.filter(row => !existingIds.has(row.id));
     if (missing.length) {
-      const { error } = await supabase.from('suppliers').insert(missing);
+      const { error } = await client.from('suppliers').insert(missing);
       if (error) return { ok: false, error: `Suppliers: ${error.message}` };
     }
     for (const row of supplierRows.filter(item => existingIds.has(item.id))) {
-      const { error } = await supabase.from('suppliers').update({
+      const { error } = await client.from('suppliers').update({
         name: row.name, contact_person: row.contact_person, phone: row.phone,
         email: row.email, address: row.address,
       }).eq('id', row.id).eq('shop_id', shopId);
@@ -508,14 +554,14 @@ export async function syncNormalizedCatalog(state: POSState, shopId = getCloudSh
   }));
   if (productRows.length) {
     const ids = productRows.map(p => p.id);
-    const { data: existing, error: existingError } = await supabase.from('products').select('id,stock').eq('shop_id', shopId).in('id', ids);
+    const { data: existing, error: existingError } = await client.from('products').select('id,stock').eq('shop_id', shopId).in('id', ids);
     if (existingError) return { ok: false, error: `Products lookup: ${existingError.message}` };
     let existingRows = (existing || []) as Array<{ id: string; stock?: number }>;
     let existingIds = new Set(existingRows.map(row => row.id));
     let missing = productRows.filter(row => !existingIds.has(row.id));
     let newlyInsertedRows: typeof productRows = [];
     if (missing.length) {
-      const { error } = await supabase.from('products').insert(missing);
+      const { error } = await client.from('products').insert(missing);
       if (!error) {
         newlyInsertedRows = missing;
       } else {
@@ -523,13 +569,13 @@ export async function syncNormalizedCatalog(state: POSState, shopId = getCloudSh
         if (!uniqueConflict) return { ok: false, error: `Products: ${error.message}` };
         // A background catalog sync can insert the same product after this
         // lookup. Refresh by ID, then retry only rows that truly remain absent.
-        const refreshed = await supabase.from('products').select('id,stock').eq('shop_id', shopId).in('id', ids);
+        const refreshed = await client.from('products').select('id,stock').eq('shop_id', shopId).in('id', ids);
         if (refreshed.error) return { ok: false, error: `Products conflict recovery lookup: ${refreshed.error.message}` };
         existingRows = (refreshed.data || []) as Array<{ id: string; stock?: number }>;
         existingIds = new Set(existingRows.map(row => row.id));
         missing = productRows.filter(row => !existingIds.has(row.id));
         for (const row of missing) {
-          const retry = await supabase.from('products').insert(row);
+          const retry = await client.from('products').insert(row);
           if (!retry.error) {
             newlyInsertedRows.push(row);
             existingIds.add(row.id);
@@ -537,7 +583,7 @@ export async function syncNormalizedCatalog(state: POSState, shopId = getCloudSh
           }
           const retryUniqueConflict = retry.error.code === '23505' || /duplicate key|unique constraint/i.test(retry.error.message);
           if (retryUniqueConflict) {
-            const sameShop = await supabase.from('products').select('id,shop_id,stock').eq('id', row.id).maybeSingle();
+            const sameShop = await client.from('products').select('id,shop_id,stock').eq('id', row.id).maybeSingle();
             if (sameShop.error) return { ok: false, error: `Products conflict recovery for ${row.name}: ${sameShop.error.message}` };
             if (sameShop.data?.id && sameShop.data.shop_id === shopId) {
               existingIds.add(row.id);
@@ -551,10 +597,10 @@ export async function syncNormalizedCatalog(state: POSState, shopId = getCloudSh
       }
       if (newlyInsertedRows.length && (activeBranches || []).length > 1 && defaultBranch && selectedBranch.branchId !== defaultBranch.id) {
         const insertedIds = newlyInsertedRows.map(row => row.id);
-        const { error: clearDefaultError } = await supabase.from('branch_stock').update({ qty: 0, updated_at: new Date().toISOString() })
+        const { error: clearDefaultError } = await client.from('branch_stock').update({ qty: 0, updated_at: new Date().toISOString() })
           .eq('shop_id', shopId).eq('branch_id', defaultBranch.id).in('product_id', insertedIds);
         if (clearDefaultError) return { ok: false, error: `Initial branch stock allocation: ${clearDefaultError.message}` };
-        const { error: allocateError } = await supabase.from('branch_stock').upsert(
+        const { error: allocateError } = await client.from('branch_stock').upsert(
           newlyInsertedRows.map(row => ({ shop_id: shopId, branch_id: selectedBranch.branchId, product_id: row.id, qty: row.stock, updated_at: new Date().toISOString() })),
           { onConflict: 'branch_id,product_id' },
         );
@@ -567,7 +613,7 @@ export async function syncNormalizedCatalog(state: POSState, shopId = getCloudSh
     const existingProductRows = productRows.filter(row => existingIds.has(row.id));
     if (existingProductRows.length) {
       for (const row of existingProductRows) {
-        const { error } = await supabase.from('products').update({
+        const { error } = await client.from('products').update({
           name: row.name, sku: row.sku, barcode: row.barcode, cost: row.cost, price: row.price,
           reorder_level: row.reorder_level, track_imei: row.track_imei, track_serial: row.track_serial,
           track_expiry: row.track_expiry, warranty_months: row.warranty_months, is_kit: row.is_kit,
@@ -591,17 +637,17 @@ export async function syncNormalizedCatalog(state: POSState, shopId = getCloudSh
       const bootstrapRows = productRows
         .filter(row => existingIds.has(row.id) && Number(row.stock) > 0)
         .map(row => ({ product_id: row.id, stock: Number(row.stock) || 0 }));
-      const { error: bootstrapError } = await supabase.rpc('bootstrap_initial_catalog_stock', {
+      const { error: bootstrapError } = await client.rpc('bootstrap_initial_catalog_stock', {
         p_shop_id: shopId,
         p_rows: bootstrapRows,
       });
       if (bootstrapError) return { ok: false, error: `Initial cloud stock bootstrap: ${bootstrapError.message}` };
       if ((activeBranches || []).length > 1) {
         const bootstrapIds = bootstrapRows.map(row => row.product_id);
-        const { error: clearDefaultError } = await supabase.from('branch_stock').update({ qty: 0, updated_at: new Date().toISOString() })
+        const { error: clearDefaultError } = await client.from('branch_stock').update({ qty: 0, updated_at: new Date().toISOString() })
           .eq('shop_id', shopId).eq('branch_id', defaultBranch?.id || '').in('product_id', bootstrapIds);
         if (clearDefaultError) return { ok: false, error: `Bootstrap branch allocation: ${clearDefaultError.message}` };
-        const { error: allocateError } = await supabase.from('branch_stock').upsert(
+        const { error: allocateError } = await client.from('branch_stock').upsert(
           bootstrapRows.map(row => ({ shop_id: shopId, branch_id: selectedBranch.branchId, product_id: row.product_id, qty: row.stock, updated_at: new Date().toISOString() })),
           { onConflict: 'branch_id,product_id' },
         );
@@ -614,13 +660,13 @@ export async function syncNormalizedCatalog(state: POSState, shopId = getCloudSh
   // for the shop's kit products so removals are reflected, not just additions.
   const kitProductIds = productRows.filter(p => p.is_kit).map(p => p.id);
   if (kitProductIds.length) {
-    const { error: deleteKitError } = await supabase.from('kit_items').delete().in('kit_product_id', kitProductIds);
+    const { error: deleteKitError } = await client.from('kit_items').delete().in('kit_product_id', kitProductIds);
     if (deleteKitError) return { ok: false, error: `Kit BOM delete: ${deleteKitError.message}` };
     const kitRows = (state.kitItems || [])
       .filter(k => kitProductIds.includes(k.kitProductId))
       .map(k => ({ kit_product_id: k.kitProductId, component_product_id: k.componentProductId, qty: k.qty }));
     if (kitRows.length) {
-      const { error: insertKitError } = await supabase.from('kit_items').insert(kitRows);
+      const { error: insertKitError } = await client.from('kit_items').insert(kitRows);
       if (insertKitError) return { ok: false, error: `Kit BOM insert: ${insertKitError.message}` };
     }
   }
@@ -648,7 +694,7 @@ export async function syncNormalizedCatalog(state: POSState, shopId = getCloudSh
     // not silently miss records beyond PostgREST's default row limit.
     const cloudCustomers: Array<{ id: string; phone: string | null }> = [];
     for (let offset = 0; ; offset += 500) {
-      const { data, error } = await supabase.from('customers')
+      const { data, error } = await client.from('customers')
         .select('id,phone').eq('shop_id', shopId).order('id').range(offset, offset + 499);
       if (error) return { ok: false, error: `Customers lookup: ${error.message}` };
       const page = data || [];
@@ -711,19 +757,19 @@ export async function syncNormalizedCatalog(state: POSState, shopId = getCloudSh
         address: row.address, credit_limit: row.credit_limit, updated_at: row.updated_at,
         ...(phoneCanUpdate ? { phone: row.phone } : {}),
       };
-      const { error } = await supabase.from('customers').update(updates).eq('id', row.id).eq('shop_id', shopId);
+      const { error } = await client.from('customers').update(updates).eq('id', row.id).eq('shop_id', shopId);
       if (error) return { ok: false, error: `Customers update: ${error.message}` };
     }
 
     if (missingRows.length) {
-      const { error } = await supabase.from('customers').insert(missingRows);
+      const { error } = await client.from('customers').insert(missingRows);
       if (error) {
         // A concurrent customer create can race the lookup. Re-read and recover
         // any phone-unique conflict; only fail if the row cannot be reconciled.
         const uniqueConflict = error.code === '23505' || /duplicate key|unique constraint/i.test(error.message);
         if (!uniqueConflict) return { ok: false, error: `Customers: ${error.message}` };
         for (const row of missingRows) {
-          const current = await supabase.from('customers').select('id,phone').eq('shop_id', shopId).eq('id', row.id).maybeSingle();
+          const current = await client.from('customers').select('id,phone').eq('shop_id', shopId).eq('id', row.id).maybeSingle();
           if (current.error) return { ok: false, error: `Customers conflict recovery lookup: ${current.error.message}` };
           if (current.data?.id) { customerIdMap[row.id] = current.data.id; continue; }
           // The initial catalog lookup may be stale: another POS can create a
@@ -735,7 +781,7 @@ export async function syncNormalizedCatalog(state: POSState, shopId = getCloudSh
             if (!byPhone.ok) return { ok: false, error: `Customers conflict recovery phone lookup: ${byPhone.error}` };
             if (byPhone.customer) { customerIdMap[row.id] = byPhone.customer.id; continue; }
           }
-          const retry = await supabase.from('customers').insert(row);
+          const retry = await client.from('customers').insert(row);
           if (retry.error) {
             if (retry.error.code === '23505' || /duplicate key|unique constraint/i.test(retry.error.message)) {
               if (row.phone) {
@@ -743,7 +789,7 @@ export async function syncNormalizedCatalog(state: POSState, shopId = getCloudSh
                 if (!latest.ok) return { ok: false, error: `Customers retry conflict lookup: ${latest.error}` };
                 if (latest.customer) { customerIdMap[row.id] = latest.customer.id; continue; }
               }
-              const latestById = await supabase.from('customers').select('id').eq('shop_id', shopId).eq('id', row.id).maybeSingle();
+              const latestById = await client.from('customers').select('id').eq('shop_id', shopId).eq('id', row.id).maybeSingle();
               if (latestById.error) return { ok: false, error: `Customers retry ID lookup: ${latestById.error.message}` };
               if (latestById.data?.id) { customerIdMap[row.id] = latestById.data.id; continue; }
             }
@@ -769,26 +815,28 @@ export async function syncNormalizedCatalog(state: POSState, shopId = getCloudSh
   if (unitRows.some(row => !row.branch_id)) return { ok: false, error: 'An in-stock IMEI/serial unit has no valid branch. Ask the shop admin to assign this POS to an active branch before cloud sync.' };
   if (unitRows.length) {
     const ids = unitRows.map(u => u.id);
-    const { data: existing, error: existingError } = await supabase.from('inventory_units').select('id').eq('shop_id', shopId).in('id', ids);
+    const { data: existing, error: existingError } = await client.from('inventory_units').select('id').eq('shop_id', shopId).in('id', ids);
     if (existingError) return { ok: false, error: `Inventory units lookup: ${existingError.message}` };
     const existingIds = new Set((existing || []).map(row => row.id));
     const missing = unitRows.filter(row => !existingIds.has(row.id));
     if (missing.length) {
-      const { error } = await supabase.from('inventory_units').insert(missing);
+      const { error } = await client.from('inventory_units').insert(missing);
       if (error) return { ok: false, error: `Inventory units: ${error.message}` };
     }
   }
   return { ok: true, customerIdMap };
+  }, result => result.ok));
+  return result;
 }
 
 export async function deleteInventoryUnitAtomic(input: {
-  shopId: string; branchId?: string; deviceId: string; unitId: string;
+  shopId: string; branchId?: string; deviceId: string; unitId: string; requireExactBranch?: boolean;
 }): Promise<{ ok: boolean; productId?: string; productStock?: number; error?: string }> {
   if (!supabaseConfigured || !supabase) return { ok: false, error: 'Cloud is not configured' };
   const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
   if (sessionError) return { ok: false, error: sessionError.message };
   if (!sessionData.session) return { ok: false, error: 'Cloud session is not available' };
-  const branch = await resolveCloudBranchId(input.shopId, input.branchId);
+  const branch = await resolveCloudBranchId(input.shopId, input.branchId, input.requireExactBranch === true, input.deviceId);
   if (!branch.ok || !branch.branchId) return { ok: false, error: branch.error || 'Branch is required' };
   const { data, error } = await supabase.rpc('delete_inventory_unit_atomic', {
     p_shop_id: input.shopId, p_branch_id: branch.branchId, p_device_id: input.deviceId, p_unit_id: input.unitId,
@@ -820,7 +868,7 @@ export interface CommittedCloudSale {
 }
 
 export async function completeSaleAtomic(input: {
-  shopId: string; branchId?: string; deviceId?: string; saleId: string; customerId?: string; shipping?: number; discount?: number; taxPct?: number;
+  shopId: string; branchId?: string; deviceId?: string; saleId: string; customerId?: string; shipping?: number; discount?: number; taxPct?: number; requireExactBranch?: boolean;
   pointsRedeemed?: number; note?: string; salesmanId?: string;
   lines: Array<{ product_id: string; qty: number; discount?: number; price?: number; unit_ids?: string[] }>;
   payments: Array<{ method: string; amount: number }>;
@@ -831,7 +879,7 @@ export async function completeSaleAtomic(input: {
   if (sessionError) return { ok: false, error: sessionError.message };
   if (!sessionData.session) return { ok: false, error: 'Cloud session is not available' };
   if (!input.shopId) return { ok: false, error: 'Cloud shop is not configured' };
-  const branch = await resolveCloudBranchId(input.shopId, input.branchId);
+  const branch = await resolveCloudBranchId(input.shopId, input.branchId, input.requireExactBranch === true);
   if (!branch.ok || !branch.branchId) return { ok: false, error: branch.error || 'Branch is required' };
   const { data, error } = await supabase.rpc('complete_sale_atomic_for_device_branch', { p_shop_id: input.shopId, p_branch_id: branch.branchId, p_device_id: input.deviceId || deviceId(), p_sale_id: input.saleId, p_customer_id: input.customerId || null, p_shipping: input.shipping ?? 0, p_discount: input.discount ?? 0, p_tax_pct: input.taxPct ?? 0, p_points_redeemed: input.pointsRedeemed ?? 0, p_note: input.note || null, p_salesman_id: input.salesmanId || null, p_lines: input.lines, p_payments: input.payments });
   if (error) return { ok: false, error: error.message };
@@ -856,15 +904,15 @@ export async function completeSaleAtomic(input: {
 }
 
 export async function registerTradeInAtomic(input: {
-  shopId: string; saleId: string; unitId: string; productId: string; value: number; imei?: string; serial?: string;
+  shopId: string; saleId: string; unitId: string; productId: string; value: number; imei?: string; serial?: string; deviceId?: string;
 }): Promise<{ ok: boolean; alreadyCommitted?: boolean; unitId?: string; error?: string }> {
   if (!supabaseConfigured || !supabase) return { ok: false, error: 'Cloud is not configured' };
   if (typeof navigator !== 'undefined' && !navigator.onLine) return { ok: false, error: 'offline' };
   const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
   if (sessionError) return { ok: false, error: sessionError.message };
   if (!sessionData.session) return { ok: false, error: 'Cloud session is not available' };
-  const { data, error } = await supabase.rpc('register_trade_in_atomic', {
-    p_shop_id: input.shopId, p_sale_id: input.saleId, p_unit_id: input.unitId, p_product_id: input.productId,
+  const { data, error } = await supabase.rpc('register_trade_in_atomic_for_device_branch', {
+    p_shop_id: input.shopId, p_device_id: input.deviceId || deviceId(), p_sale_id: input.saleId, p_unit_id: input.unitId, p_product_id: input.productId,
     p_value: input.value, p_imei: input.imei || null, p_serial: input.serial || null,
   });
   if (error) return { ok: false, error: error.message };
@@ -887,7 +935,7 @@ export async function resolveCloudSaleIdByBillNo(input: {
   if (sessionError) return { ok: false, error: sessionError.message };
   if (!sessionData.session) return { ok: false, error: 'Cloud session is not available' };
 
-  const { data, error } = await supabase.rpc('resolve_sale_return_target', { p_bill_no: billNo });
+  const { data, error } = await supabase.rpc('resolve_sale_return_target_for_device_branch', { p_bill_no: billNo, p_device_id: deviceId() });
   if (error) return { ok: false, error: error.message };
   const row = Array.isArray(data) ? data[0] : data;
   if (!row?.ok || !row.sale_id || !row.shop_id) return { ok: false, error: row?.error || 'Sale not found' };
@@ -904,6 +952,7 @@ export async function resolveSaleReturnLines(input: {
   shopId: string;
   saleId: string;
   lines: Array<{ product_id: string; qty: number; unit_ids?: string[] }>;
+  deviceId?: string;
 }): Promise<{ ok: boolean; lines?: Array<{ sale_item_id: string; qty: number; unit_ids?: string[] }>; error?: string }> {
   if (!supabaseConfigured || !supabase) return { ok: false, error: 'Cloud is not configured' };
   if (typeof navigator !== 'undefined' && !navigator.onLine) return { ok: false, error: 'offline' };
@@ -911,7 +960,7 @@ export async function resolveSaleReturnLines(input: {
   if (sessionError) return { ok: false, error: sessionError.message };
   if (!sessionData.session) return { ok: false, error: 'Cloud session is not available' };
   if (!input.shopId || !input.saleId || !input.lines.length) return { ok: false, error: 'Return identifiers and lines are required' };
-  const { data, error } = await supabase.rpc('resolve_sale_return_items', { p_shop_id: input.shopId, p_sale_id: input.saleId, p_lines: input.lines });
+  const { data, error } = await supabase.rpc('resolve_sale_return_items_for_device_branch', { p_shop_id: input.shopId, p_sale_id: input.saleId, p_device_id: input.deviceId || deviceId(), p_lines: input.lines });
   if (error) return { ok: false, error: error.message };
   const rows = Array.isArray(data) ? data : [];
   if (!rows.length) return { ok: false, error: 'Cloud sale item could not be matched' };
@@ -919,15 +968,15 @@ export async function resolveSaleReturnLines(input: {
 }
 
 export async function requestSaleReversal(input: {
-  shopId: string; requestId: string; saleId: string; reason: string;
+  shopId: string; requestId: string; saleId: string; reason: string; deviceId?: string;
 }): Promise<{ ok: boolean; alreadyCommitted?: boolean; requestId?: string; saleId?: string; status?: string; error?: string }> {
   if (!supabaseConfigured || !supabase) return { ok: false, error: 'Cloud is not configured' };
   if (typeof navigator !== 'undefined' && !navigator.onLine) return { ok: false, error: 'offline' };
   const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
   if (sessionError) return { ok: false, error: sessionError.message };
   if (!sessionData.session) return { ok: false, error: 'Cloud session is not available' };
-  const { data, error } = await supabase.rpc('request_sale_reversal', {
-    p_shop_id: input.shopId, p_request_id: input.requestId, p_sale_id: input.saleId, p_reason: input.reason.trim().slice(0, 500),
+  const { data, error } = await supabase.rpc('request_sale_reversal_for_device_branch', {
+    p_shop_id: input.shopId, p_request_id: input.requestId, p_sale_id: input.saleId, p_device_id: input.deviceId || deviceId(), p_reason: input.reason.trim().slice(0, 500),
   });
   if (error) return { ok: false, error: error.message };
   const row = Array.isArray(data) ? data[0] : data;
@@ -970,14 +1019,14 @@ export async function rejectSaleReversal(input: {
 }
 
 export async function listSaleReversalRequests(shopId: string): Promise<{ ok: boolean; requests?: Array<{
-  id:string; saleId:string; billNo:string; reason:string; requestedBy:string; requestedAt:string; status:'pending'|'approved'|'rejected'; reviewedBy?:string; reviewedAt?:string; reviewNote?:string;
+  id:string; saleId:string; branchId?:string; billNo:string; reason:string; requestedBy:string; requestedAt:string; status:'pending'|'approved'|'rejected'; reviewedBy?:string; reviewedAt?:string; reviewNote?:string;
 }>; error?: string }> {
   if (!supabaseConfigured || !supabase) return { ok: false, error: 'Cloud is not configured' };
   if (typeof navigator !== 'undefined' && !navigator.onLine) return { ok: false, error: 'offline' };
   const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
   if (sessionError) return { ok: false, error: sessionError.message };
   if (!sessionData.session) return { ok: false, error: 'Cloud session is not available' };
-  const { data, error } = await supabase.rpc('list_sale_reversal_requests', { p_shop_id: shopId });
+  const { data, error } = await supabase.rpc('list_sale_reversal_requests_for_device_branch', { p_shop_id: shopId, p_device_id: deviceId() });
   if (error) return { ok: false, error: error.message };
   return { ok: true, requests: (Array.isArray(data) ? data : []) as any };
 }
@@ -986,6 +1035,7 @@ export async function processSaleReturnAtomic(input: {
   shopId: string;
   returnId: string;
   saleId: string;
+  deviceId?: string;
   reason?: string;
   mode: 'refund' | 'replace';
   paymentMethod?: string;
@@ -998,7 +1048,7 @@ export async function processSaleReturnAtomic(input: {
   if (!sessionData.session) return { ok: false, error: 'Cloud session is not available' };
   if (!input.shopId || !input.returnId || !input.saleId) return { ok: false, error: 'Missing return identifiers' };
   if (!input.lines.length) return { ok: false, error: 'Return lines are required' };
-  const { data, error } = await supabase.rpc('process_sale_return_atomic', { p_shop_id: input.shopId, p_return_id: input.returnId, p_sale_id: input.saleId, p_reason: input.reason?.trim().slice(0, 500) || '', p_mode: input.mode, p_payment_method: input.paymentMethod || null, p_lines: input.lines });
+  const { data, error } = await supabase.rpc('process_sale_return_atomic_for_device_branch', { p_shop_id: input.shopId, p_return_id: input.returnId, p_sale_id: input.saleId, p_device_id: input.deviceId || deviceId(), p_reason: input.reason?.trim().slice(0, 500) || '', p_mode: input.mode, p_payment_method: input.paymentMethod || null, p_lines: input.lines });
   if (error) return { ok: false, error: error.message };
   const row = Array.isArray(data) ? data[0] : data;
   if (!row?.ok) return { ok: false, error: 'Cloud return was not committed' };
@@ -1008,7 +1058,7 @@ export async function processSaleReturnAtomic(input: {
 }
 
 export async function receivePurchaseAtomic(input: {
-  shopId: string; branchId?: string; purchaseId: string; deviceId: string; purchase: Purchase;
+  shopId: string; branchId?: string; purchaseId: string; deviceId: string; purchase: Purchase; requireExactBranch?: boolean;
 }): Promise<{ok:boolean; alreadyCommitted?:boolean; purchaseId?:string; total?:number; error?:string}> {
   if (!supabaseConfigured || !supabase) return { ok:false, error:'Cloud is not configured' };
   if (typeof navigator !== 'undefined' && !navigator.onLine) return { ok:false, error:'offline' };
@@ -1016,7 +1066,7 @@ export async function receivePurchaseAtomic(input: {
   if (sessionError) return { ok:false, error:sessionError.message };
   if (!sessionData.session) return { ok:false, error:'Cloud session is not available' };
   if (!input.shopId || !input.purchaseId || !input.deviceId) return { ok:false, error:'Missing GRN identifiers' };
-  const branch = await resolveCloudBranchId(input.shopId, input.branchId);
+  const branch = await resolveCloudBranchId(input.shopId, input.branchId, input.requireExactBranch === true, input.deviceId);
   if (!branch.ok || !branch.branchId) return { ok:false, error:branch.error || 'Branch is required' };
   const { data, error } = await supabase.rpc('receive_purchase_atomic_for_device_branch', {
     p_shop_id: input.shopId, p_branch_id: branch.branchId,
@@ -1030,16 +1080,22 @@ export async function receivePurchaseAtomic(input: {
 }
 
 export async function processRepairDeliveryAtomic(input: {
-  shopId: string; repairId: string; deviceId: string; repair: unknown;
+  shopId: string; repairId: string; deviceId: string; branchId: string; repair: unknown; requireExactBranch?: boolean;
 }): Promise<{ok:boolean; alreadyCommitted?:boolean; repairId?:string; error?:string}> {
   if (!supabaseConfigured || !supabase) return { ok:false, error:'Cloud is not configured' };
   if (typeof navigator !== 'undefined' && !navigator.onLine) return { ok:false, error:'offline' };
   const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
   if (sessionError) return { ok:false, error:sessionError.message };
   if (!sessionData.session) return { ok:false, error:'Cloud session is not available' };
-  if (!input.shopId || !input.repairId || !input.deviceId) return { ok:false, error:'Missing repair identifiers' };
+  if (!input.shopId || !input.repairId || !input.deviceId || !input.branchId) return { ok:false, error:'Missing repair delivery branch or identifiers' };
+  const branch = await resolveCloudBranchId(input.shopId, input.branchId, input.requireExactBranch === true, input.deviceId);
+  if (!branch.ok || !branch.branchId) return { ok:false, error:branch.error || 'Repair delivery branch is not valid for this POS device' };
+  if (!input.repair || typeof input.repair !== 'object' || Array.isArray(input.repair)) {
+    return { ok:false, error:'Invalid repair delivery payload' };
+  }
+  const repairPayload = { ...(input.repair as Record<string, unknown>), branchId: branch.branchId };
   const { data, error } = await supabase.rpc('process_repair_delivery_atomic', {
-    p_shop_id: input.shopId, p_repair_id: input.repairId, p_device_id: input.deviceId, p_repair: input.repair,
+    p_shop_id: input.shopId, p_repair_id: input.repairId, p_device_id: input.deviceId, p_repair: repairPayload,
   });
   if (error) return { ok:false, error:error.message };
   const row = Array.isArray(data) ? data[0] : data;
@@ -1113,16 +1169,23 @@ export async function syncStateSnapshot(state: POSState): Promise<CloudSyncResul
 }
 
 export async function downloadStateSnapshot(): Promise<{ state: POSState; revision: number } | null> {
-  if (!supabaseConfigured || !supabase || !getCloudShopId()) return null;
+  if (!supabaseConfigured || !supabase) return null;
+  const shopId = getCloudShopId();
+  if (!shopId) return null;
   const { data: sessionData } = await supabase.auth.getSession();
-  if (!sessionData.session) return null;
-  const { data, error } = await supabase.from('pos_state_snapshots').select('state, revision').eq('shop_id', getCloudShopId()).maybeSingle();
+  const userId = sessionData.session?.user.id;
+  if (!userId) return null;
+  const { data, error } = await supabase.from('pos_state_snapshots').select('state, revision').eq('shop_id', shopId).maybeSingle();
   if (error || !data || !data.state || typeof data.state !== 'object' || Array.isArray(data.state)) return null;
   const revision = Number(data.revision);
   if (!Number.isSafeInteger(revision) || revision < 0) return null;
   setRevision(revision);
   const cloudState = sanitizeCloudSnapshotState(data.state as POSState);
-  return { state: cloudState, revision };
+  const cloudScope = { shopId, userId };
+  return {
+    state: { ...cloudState, sales: cloudState.sales.map(sale => ({ ...sale, cloudScope })) },
+    revision,
+  };
 }
 
 export async function resolveCloudConflict(): Promise<{ state: POSState; revision: number } | null> { return downloadStateSnapshot(); }
