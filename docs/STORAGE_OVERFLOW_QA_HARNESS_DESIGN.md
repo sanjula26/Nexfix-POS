@@ -1,8 +1,8 @@
 # Storage overflow QA harness — design and safety contract
 
-Status: **Design only. No QA harness or physical Windows acceptance has been implemented by this document.**
+Status: **Partially implemented.** The storage branch now builds an isolated offline QA shell with a distinct app ID, product/executable name, user-data directory, QA-only preload/renderer, sentinel-guarded disposable folder, and production-package exclusion checks. The shell build and ASAR isolation pass CI. However, the full operator-accessible quota-injection workflow and named-phase process-stop/restart harness described below are not yet implemented. Physical Windows acceptance remains NOT RUN.
 
-This design closes the gap between the current automated synthetic-quota unit tests and the physical Windows acceptance checklist in `STORAGE_OVERFLOW_WINDOWS_ACCEPTANCE.md`.
+This design specifies the remaining gap between automated synthetic-quota/migration-core tests, the partially implemented isolated QA shell, and the physical Windows acceptance checklist in `STORAGE_OVERFLOW_WINDOWS_ACCEPTANCE.md`.
 
 ## Goals
 
@@ -72,9 +72,9 @@ The before/after cutover cases are especially important: if the primary marker a
 
 ## Current gap and release gate
 
-The current branch has synthetic `QuotaExceededError` unit tests and migration-core dependency-injection tests, but no operator-accessible packaged QA trigger or named-phase process-stop harness. The physical acceptance scenarios therefore remain **BLOCKED / NOT RUN**.
+The current branch has synthetic `QuotaExceededError` unit tests, migration-core dependency-injection tests, and a separately packaged isolated offline QA shell. CI verifies the shell build and QA ASAR boundary. It still does not expose a packaged quota injector or named-phase process-stop/restart controls. The physical acceptance scenarios therefore remain **BLOCKED / NOT RUN**.
 
-Implement this design in small steps, first proving production-package exclusion and QA app isolation, then adding quota injection, then interruption/restart controls. Do not merge PR #292 or publish an EXE/R2 release until the separate Windows acceptance checklist is completed and signed off.
+Remaining implementation: add the quota injector only to the QA shell and scope it to a sentinel-validated disposable profile; then add one-shot named interruption/restart controls and tests for journal/primary-marker disagreement. Do not merge PR #314 or publish an EXE/R2 release until the separate Windows acceptance checklist is completed and signed off.
 
 
 ## Existing Windows workflows are not the offline QA harness
