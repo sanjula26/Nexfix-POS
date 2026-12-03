@@ -32,7 +32,7 @@ Status: **Not yet run on a physical Windows PC.** This checklist is for a dispos
 
 ## Quota-triggered migration
 
-A controlled test-only quota injector or dedicated test harness is required. **Do not create artificial disk pressure on the Windows system drive.** If no safe test-only trigger is available in the candidate build, mark this section BLOCKED and request a dedicated QA build/harness.
+A controlled test-only quota injector or dedicated test harness is required. The current branch builds an isolated offline QA shell with its own app identity and user-data directory, but does not yet provide the packaged quota-injection and named-phase crash/restart controls needed for this checklist. **Do not create artificial disk pressure on the Windows system drive.** Until those controls exist in a safe QA-only build, mark this section BLOCKED and request completion of the dedicated QA harness.
 
 - [ ] With the test profile only, trigger a genuine IndexedDB `QuotaExceededError` through the controlled test harness.
 - [ ] Confirm the POS shows a storage error and warns not to repeat the sale.
@@ -89,7 +89,7 @@ Use a disposable test profile and a controlled test harness that can stop the pr
 - [ ] Any blocked or failed scenario is fixed and rerun; attach exact logs/results without secrets.
 - [ ] Windows installer and portable EXE are tested separately.
 - [ ] A valid code-signing certificate is configured and the signed installer/EXE signatures are verified, or the release owner explicitly accepts the unsigned-build warning.
-- [ ] PR #292 is reviewed and all required checks pass on its final head.
+- [ ] PR #314 is reviewed and all required checks pass on its final head.
 - [ ] Only after sign-off: merge and run the separately reviewed production/R2 publish process.
 
-Until these checks are signed off, keep PR #292 Draft/unmerged and do not publish a production EXE.
+Until these checks are signed off, keep PR #314 Draft/unmerged and do not publish a production EXE.
