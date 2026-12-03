@@ -24,7 +24,7 @@ export interface CloudSyncPresentation {
 export function deriveCloudSyncPresentation(input: CloudSyncPresentationInput): CloudSyncPresentation {
   const active = input.activeTransfers > 0 || input.syncStatus === 'syncing';
   const hasIssue = input.syncStatus === 'conflict' || input.syncStatus === 'error' || Boolean(input.lastError);
-  const hasConfirmedSuccess = Number.isFinite(input.lastSuccessAt) || input.syncStatus === 'synced';
+  const hasConfirmedSuccess = Number.isFinite(input.lastSuccessAt);
   const synced = Boolean(
     input.hasCloudScope &&
     !active &&
