@@ -80,7 +80,7 @@ export function deriveCloudSyncPresentation(input: CloudSyncPresentationInput): 
     return {
       phase: 'unsynced',
       badgeLabel: 'Pending',
-      statusLabel: 'Updates are saved on this PC and waiting for cloud confirmation',
+      statusLabel: 'Updates are saved on this PC and waiting to sync',
       title: `${input.pending} cloud update(s) waiting to sync`,
     };
   }
