@@ -11,7 +11,7 @@
     "typecheck": "tsc -p tsconfig.app.json --noEmit",
     "verify:boundaries": "node scripts/production-boundary-check.mjs",
     "test": "node --experimental-strip-types --test",
-    "test:domain": "node --experimental-strip-types --test tests/domain-invariants.test.ts tests/indexeddb-persistence.test.ts tests/electron-security.test.cjs tests/backup-validation.test.ts tests/backup-crypto.test.cjs tests/backup-manifest.test.ts tests/release-retention.test.cjs",
+    "test:domain": "node --experimental-strip-types --test tests/domain-invariants.test.ts tests/indexeddb-persistence.test.ts tests/electron-security.test.cjs tests/backup-validation.test.ts tests/backup-crypto.test.cjs tests/backup-manifest.test.ts tests/release-retention.test.cjs tests/cloud-sync-presentation.test.ts",
     "preview": "vite preview",
     "desktop:build": "npm run build && electron-builder --win --publish never",
     "desktop:dir": "npm run build && electron-builder --win --dir --publish never"
@@ -23,7 +23,7 @@
     "lucide-react": "^0.577.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
-    "react-router-dom": "^7.13.1",
+    "react-router-dom": "^7.18.5",
     "recharts": "^3.10.1",
     "electron-updater": "^6.8.9"
   },
