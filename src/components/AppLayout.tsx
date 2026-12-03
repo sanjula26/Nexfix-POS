@@ -19,6 +19,7 @@ import { getCloudActivityState, subscribeCloudActivity, setCloudActivityScope } 
 import { getSyncManagerState, subscribeSyncManager, runSyncNow } from '../lib/syncManager';
 import { getCloudShopId } from '../lib/cloudSync';
 import { supabase } from '../lib/supabase';
+import { getCloudSyncIndicatorTone } from '../lib/cloudSyncIndicator';
 
 interface NavDef {
   to: string; label: string; icon: React.ElementType; perm?: string; group: string; adminOnly?: boolean; badge?: boolean;
@@ -458,9 +459,14 @@ export default function AppLayout() {
     && syncManagerState.status !== 'error'
     && syncManagerState.pending === 0
     && (syncManagerState.status === 'synced' || cloudActivity.lastSuccessAt !== null);
-  // The icon color follows the user's requested rule: green only during an
-  // actual transfer; red means no transfer is active (not automatically an error).
-  const cloudSyncHealthy = cloudSyncActive;
+  const cloudSyncIndicatorTone = getCloudSyncIndicatorTone(cloudSyncActive, cloudSyncComplete);
+  const cloudSyncHealthy = cloudSyncIndicatorTone === 'synced';
+  const cloudSyncSending = cloudSyncIndicatorTone === 'sending';
+  const cloudSyncIndicatorClass = cloudSyncSending
+    ? 'border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-400'
+    : cloudSyncHealthy
+      ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
+      : 'border-rose-500/30 bg-rose-500/10 text-rose-600 dark:text-rose-400';
   const cloudLastSuccessAt = cloudActivity.lastSuccessAt
     ? new Date(cloudActivity.lastSuccessAt).toLocaleString()
     : null;
@@ -703,11 +709,11 @@ export default function AppLayout() {
               aria-controls="nexfix-cloud-sync-details"
               aria-label={`${cloudSyncTitle}. Open cloud sync details`}
               onClick={() => setCloudDetailsOpen(open => !open)}
-              className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-[11px] font-semibold transition-colors focus:outline-none focus:ring-2 focus:ring-violet-500/50 ${cloudSyncHealthy ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400' : 'border-rose-500/30 bg-rose-500/10 text-rose-600 dark:text-rose-400'}`}
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-[11px] font-semibold transition-colors focus:outline-none focus:ring-2 focus:ring-violet-500/50 ${cloudSyncIndicatorClass}`}
               title={cloudSyncTitle}
             >
               {cloudSyncActive ? <CloudUpload size={15} className="animate-pulse" /> : <Cloud size={15} />}
-              <span className={`h-1.5 w-1.5 rounded-full ${cloudSyncHealthy ? 'bg-emerald-500 animate-pulse' : 'bg-rose-500'}`} />
+              <span className={`h-1.5 w-1.5 rounded-full ${cloudSyncSending ? 'bg-amber-500 animate-pulse' : cloudSyncHealthy ? 'bg-emerald-500' : 'bg-rose-500'}`} />
               <span className="hidden md:inline">{cloudSyncActive ? 'Sending' : syncManagerState.status === 'conflict' ? 'Conflict' : syncManagerState.pending > 0 ? 'Pending' : syncManagerState.status === 'error' || cloudLastIssue ? 'Issue' : connectivity !== 'online' ? 'Offline' : 'Idle'}</span>
               {syncManagerState.pending > 0 && <span className="num">{syncManagerState.pending}</span>}
             </button>

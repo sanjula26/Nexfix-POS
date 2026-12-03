@@ -10,6 +10,7 @@ import { hasValidCustomerCreditPayment } from '../src/lib/creditPaymentBackupVal
 import { buildCreditSettlementSyncFingerprint } from '../src/lib/creditSettlementSyncFingerprint.ts';
 import { buildNormalizedCatalogSyncFingerprint } from '../src/lib/cloudSyncFingerprint.ts';
 import { beginCloudActivity, getCloudActivityState, withCloudActivity } from '../src/lib/cloudActivity.ts';
+import { getCloudSyncIndicatorTone } from '../src/lib/cloudSyncIndicator.ts';
 import { createSuccessfulSingleFlightCache } from '../src/lib/successfulSyncCache.ts';
 import {
   allocateCreditPaymentFIFO,
@@ -1250,6 +1251,13 @@ test('cloud activity wrapper clears the indicator after success and failure', as
   assert.equal(failedState.lastError, 'network failure');
   assert.equal(failedState.lastSuccessAt, successfulState.lastSuccessAt);
   assert.equal(failedState.lastSuccessOperation, successfulState.lastSuccessOperation);
+});
+
+test('Cloud indicator is green only after confirmed sync, amber while sending, and red otherwise', () => {
+  assert.equal(getCloudSyncIndicatorTone(true, false), 'sending');
+  assert.equal(getCloudSyncIndicatorTone(true, true), 'sending');
+  assert.equal(getCloudSyncIndicatorTone(false, true), 'synced');
+  assert.equal(getCloudSyncIndicatorTone(false, false), 'not-synced');
 });
 
 test('cloud sync details explain local queue, confirmed transfers, issues and safe retry', () => {
