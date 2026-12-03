@@ -1256,7 +1256,8 @@ test('cloud sync details explain local queue, confirmed transfers, issues and sa
   const layoutSource = readFileSync(new URL('../src/components/AppLayout.tsx', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
   assert.ok(layoutSource.includes('aria-expanded={cloudDetailsOpen}'));
   assert.ok(layoutSource.includes('aria-controls="nexfix-cloud-sync-details"'));
-  assert.ok(layoutSource.includes('Updates are saved on this PC and waiting to sync'));
+  const cloudStatusSource = readFileSync(new URL('../src/lib/cloudSyncPresentation.ts', import.meta.url), 'utf8');
+  assert.ok(cloudStatusSource.includes('Updates are saved on this PC and waiting to sync'));
   assert.ok(layoutSource.includes("These updates are stored in this PC's local queue and are waiting for cloud confirmation."));
   assert.ok(layoutSource.includes('Last successful transfer'));
   assert.ok(layoutSource.includes('Latest issue:'));
@@ -1608,11 +1609,13 @@ test('cloud sync conflicts take precedence over pending labels and disable retry
   const layoutSource = readFileSync(new URL('../src/components/AppLayout.tsx', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 
   assert.ok(layoutSource.includes("const showRetryCloudSync = syncManagerState.status !== 'conflict'\n    && (syncManagerState.pending > 0 || syncManagerState.status === 'error');"));
-  assert.ok(layoutSource.includes("syncManagerState.status === 'conflict' ? 'Conflict' : syncManagerState.pending > 0 ? 'Pending'"));
-  const conflictTitle = "syncManagerState.status === 'conflict'\n      ? `Cloud sync conflict";
-  const issueTitle = ": cloudLastIssue\n        ? `Cloud operation needs attention";
-  assert.ok(layoutSource.indexOf(conflictTitle) >= 0, 'conflict title must be present');
-  assert.ok(layoutSource.indexOf(conflictTitle) < layoutSource.indexOf(issueTitle), 'conflict must take precedence over the generic issue title');
+  const cloudStatusSource = readFileSync(new URL('../src/lib/cloudSyncPresentation.ts', import.meta.url), 'utf8');
+  assert.ok(layoutSource.includes('const cloudSyncPresentation = deriveCloudSyncPresentation({'));
+  const conflictBranch = "if (input.syncStatus === 'conflict')";
+  const pendingBranch = 'if (input.pending > 0)';
+  assert.ok(cloudStatusSource.includes(conflictBranch), 'conflict state must be handled explicitly');
+  assert.ok(cloudStatusSource.indexOf(conflictBranch) < cloudStatusSource.indexOf(pendingBranch), 'conflict must take precedence over pending labels');
+  assert.ok(cloudStatusSource.includes('Cloud sync conflict'), 'conflict title must be present');
 });
 
 
