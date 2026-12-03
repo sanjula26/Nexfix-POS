@@ -1,5 +1,5 @@
 export type CloudSyncStatus = 'idle' | 'offline' | 'syncing' | 'synced' | 'conflict' | 'error';
-export type CloudConnectivity = 'online' | 'offline';
+export type CloudConnectivity = 'online' | 'offline' | 'unknown';
 
 export interface CloudSyncPresentationInput {
   activeTransfers: number;
@@ -84,12 +84,20 @@ export function deriveCloudSyncPresentation(input: CloudSyncPresentationInput): 
       title: `${input.pending} cloud update(s) waiting to sync`,
     };
   }
-  if (input.connectivity !== 'online' || input.syncStatus === 'offline') {
+  if (input.connectivity === 'offline' || input.syncStatus === 'offline') {
     return {
       phase: 'unsynced',
       badgeLabel: 'Offline',
       statusLabel: 'Offline — no cloud transfer is active',
       title: `Offline — ${input.pending} cloud update(s) waiting`,
+    };
+  }
+  if (input.connectivity === 'unknown') {
+    return {
+      phase: 'unsynced',
+      badgeLabel: 'Not synced',
+      statusLabel: 'Cloud connection status is not available',
+      title: 'Cloud connection status is unknown; no completed transfer can be confirmed.',
     };
   }
   return {
