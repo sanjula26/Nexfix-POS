@@ -37,6 +37,7 @@ export default function Settings() {
     storageMode?: 'indexeddb' | 'folder_primary' | 'unknown'; error?: string;
   } | null>(null);
   const [storageFolderBusy, setStorageFolderBusy] = useState(false);
+  const [storageFolderLoading, setStorageFolderLoading] = useState(false);
   const [storageFolderMsg, setStorageFolderMsg] = useState('');
   const gEnabled = isGoogleSyncEnabled();
   const recoveryScope = getDriveShopId() || getCloudShopId() || '';
@@ -400,10 +401,14 @@ export default function Settings() {
   useEffect(() => {
     if (!desktopApi?.isDesktop || user?.role !== 'admin' || !desktopApi.getPOSOverflowFolder) return;
     let active = true;
+    setStorageFolderLoading(true);
     void desktopApi.getPOSOverflowFolder().then(status => {
-      if (active) setStorageFolderStatus(status);
+      if (active && status?.ok) setStorageFolderStatus(status);
+      else if (active) setStorageFolderMsg(status?.error || 'Could not verify the desktop storage-folder status.');
     }).catch(error => {
       if (active) setStorageFolderMsg(error instanceof Error ? error.message : 'Could not read the desktop storage-folder status.');
+    }).finally(() => {
+      if (active) setStorageFolderLoading(false);
     });
     return () => { active = false; };
   }, [desktopApi, user?.role]);
@@ -1295,12 +1300,12 @@ export default function Settings() {
                   <div className="min-w-0">
                     <p className="text-[12px] font-bold text-ink">Desktop storage folder</p>
                     <p className={`mt-1 text-[11px] font-semibold ${storageFolderStatus?.storageMode === 'folder_primary' ? 'text-emerald-600 dark:text-emerald-400' : 'text-sub'}`}>
-                      {storageFolderStatus?.storageMode === 'folder_primary' ? 'Encrypted folder is the primary data store' : storageFolderStatus?.configured ? 'Selected as overflow destination; IndexedDB is still primary' : 'No overflow folder selected'}
+                      {storageFolderLoading ? 'Checking storage configuration…' : storageFolderStatus?.storageMode === 'folder_primary' ? 'Encrypted folder is the primary data store' : storageFolderStatus?.configured ? 'Selected as overflow destination; IndexedDB is still primary' : 'No overflow folder selected'}
                     </p>
                     {storageFolderStatus?.folderPath && <p className="mt-1 break-all font-mono text-[10px] text-faint">{storageFolderStatus.folderPath}</p>}
                     {storageFolderStatus?.configured && storageFolderStatus.available === false && <p className="mt-1 text-[11px] font-semibold text-rose-500">Folder unavailable — reconnect the original drive.</p>}
                   </div>
-                  <button type="button" className="btn btn-soft shrink-0" onClick={() => void chooseOrReconnectStorageFolder()} disabled={storageFolderBusy || !desktopApi.choosePOSOverflowFolder}>
+                  <button type="button" className="btn btn-soft shrink-0" onClick={() => void chooseOrReconnectStorageFolder()} disabled={storageFolderBusy || storageFolderLoading || !desktopApi.choosePOSOverflowFolder}>
                     {storageFolderBusy ? 'Checking folder…' : storageFolderStatus?.storageMode === 'folder_primary' ? 'Reconnect original folder' : 'Choose overflow folder'}
                   </button>
                 </div>
