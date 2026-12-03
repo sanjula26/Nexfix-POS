@@ -68,3 +68,14 @@ test('no prior confirmed transfer is not shown as synced', () => {
   assert.equal(result.phase, 'unsynced');
   assert.equal(result.badgeLabel, 'Not synced');
 });
+
+test('a new cloud identity cannot inherit the previous identity synced badge', () => {
+  const result = deriveCloudSyncPresentation({
+    ...base,
+    lastSuccessAt: null,
+    syncStatus: 'synced',
+    hasCloudScope: true,
+  });
+  assert.equal(result.phase, 'unsynced');
+  assert.equal(result.badgeLabel, 'Not synced');
+});
