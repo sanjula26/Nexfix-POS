@@ -2,7 +2,7 @@ name: Windows Storage Overflow QA Shell (No Publish)
 
 on:
   pull_request:
-    branches: [main, feature/storage-overflow-isolated-20261202]
+    branches: [main, feature/storage-overflow-isolated-20261202, feature/storage-settings-management-20261203]
     paths:
       - 'electron/qa/**'
       - 'electron/overflow-folder.cjs'
