@@ -5,9 +5,9 @@ import {
   idbClearRestoreCheckpoint,
   idbEnqueueDetailed,
   idbGetMetaDetailed,
+  idbInspectExistingState,
   idbListQueue,
   idbLoadRestoreCheckpoint,
-  idbLoadState,
   idbSaveRestoreCheckpointDetailed,
   idbSaveStateDetailed,
   idbSetMetaDetailed,
@@ -323,9 +323,15 @@ injectButton.addEventListener('click', async () => {
 
     // The production migration adapter must now read the just-migrated
     // encrypted data, not the old IndexedDB snapshot.
-    const migratedState = await idbLoadState();
-    if (!migratedState || JSON.stringify(migratedState) !== JSON.stringify(latestState)) {
-      throw new Error('The folder-backed database adapter did not return the latest in-memory POS state.');
+    const migratedState = await idbInspectExistingState();
+    if (migratedState.status !== 'present' ||
+        JSON.stringify(migratedState.state) !== JSON.stringify(latestState)) {
+      throw new Error(migratedState.status === 'present'
+        ? 'The folder-backed database adapter did not return the latest in-memory POS state.'
+        : 'The folder-backed database adapter could not inspect the migrated POS state: ' +
+          (migratedState.status === 'invalid_state' || migratedState.status === 'unavailable'
+            ? migratedState.reason
+            : migratedState.status));
     }
     const migratedQueue = await idbListQueue();
     if (!migratedQueue.some(entry => entry.id === 'qa-queue-' + runId) ||
