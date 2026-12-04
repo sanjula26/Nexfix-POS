@@ -1780,3 +1780,36 @@ test('cached Sale Reversal requests remain scoped to the current Cloud identity 
   assert.ok(storeSource.includes('data.session?.user.id'));
   assert.ok(storeSource.includes('reverseRequests: [...queuedLocal.values()]'));
 });
+
+test('default branch recovery is read-only for non-admin Cloud members', () => {
+  const migration = readFileSync(
+    new URL('../supabase/migrations/20261128193000_limit_default_branch_recovery_to_admin.sql', import.meta.url),
+    'utf8',
+  );
+  const settingsSource = readFileSync(new URL('../src/pages/Settings.tsx', import.meta.url), 'utf8');
+  const databaseTest = readFileSync(
+    new URL('../supabase/tests/ensure-default-branch-role-guard.test.sql', import.meta.url),
+    'utf8',
+  );
+
+  assert.ok(migration.includes("if v_role not in ('admin', 'manager')"));
+  assert.ok(migration.includes("and b.active = true"));
+  assert.ok(migration.includes("'read_only', true"));
+  assert.ok(migration.includes('No active branch is configured. Ask a Cloud Admin or Manager'));
+  assert.ok(migration.includes('set search_path = \'\''));
+  assert.ok(migration.includes('revoke all on function public.ensure_default_branch(uuid) from public, anon'));
+  assert.ok(migration.includes('grant execute on function public.ensure_default_branch(uuid) to authenticated'));
+  assert.ok(!migration.toLowerCase().includes('create table'));
+  assert.ok(!migration.toLowerCase().includes('alter table'));
+
+  assert.ok(settingsSource.includes("supabase.rpc('ensure_default_branch'"));
+  for (const expected of [
+    'cashier cannot reactivate the inactive Main branch',
+    'cashier cannot restore Main when the shop has no active branches',
+    'manager can recover the Main branch when no active branch exists',
+    'admin can recover an inactive default branch',
+    'cashier branch lookup does not initialize stock for the inactive Main branch',
+  ]) {
+    assert.ok(databaseTest.includes(expected), `database regression must cover: ${expected}`);
+  }
+});
