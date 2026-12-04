@@ -32,9 +32,10 @@ Status: **Not yet run on a physical Windows PC.** This checklist is for a dispos
 
 ## Quota-triggered migration
 
-A controlled test-only quota injector or dedicated test harness is required. The current branch builds an isolated offline QA shell with its own app identity and user-data directory, but does not yet provide the packaged quota-injection and named-phase crash/restart controls needed for this checklist. **Do not create artificial disk pressure on the Windows system drive.** Until those controls exist in a safe QA-only build, mark this section BLOCKED and request completion of the dedicated QA harness.
+A controlled test-only quota injector or dedicated test harness is required. The current branch includes an isolated offline QA shell and an operator-triggered synthetic event-handoff smoke test. That test intentionally aborts a transaction in a separate QA-only IndexedDB fixture, manually dispatches the quota-warning event, and exercises the encrypted migration coordinator; it does **not** reproduce a genuine `QuotaExceededError` from the production IndexedDB write path or verify the real POSProvider snapshot/adapter cutover. Named-phase crash/restart controls are also missing. Treat the smoke test as preflight only; the genuine quota section remains **BLOCKED** until a safe QA-only transaction-boundary injector and interruption harness are available. **Do not create artificial disk pressure on the Windows system drive.**
 
-- [ ] With the test profile only, trigger a genuine IndexedDB `QuotaExceededError` through the controlled test harness.
+- [ ] Run the existing QA-shell synthetic event-handoff preflight and verify all four encrypted fixture domains plus the completed journal (this does not count as the genuine quota test).
+- [ ] With the test profile only, trigger a genuine IndexedDB `QuotaExceededError` at the QA transaction boundary through the completed controlled test harness.
 - [ ] Confirm the POS shows a storage error and warns not to repeat the sale.
 - [ ] Confirm migration starts automatically without requiring the operator to click the manual “prepare migration” action.
 - [ ] Confirm the app attempts Windows OS unlock. If OS unlock is deliberately unavailable in the test account, confirm it pauses for passphrase/recovery-key unlock.
