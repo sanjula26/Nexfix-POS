@@ -78,7 +78,7 @@ test('QA renderer uses production encrypted-profile APIs before one-shot isolate
   assert.match(qaRenderer, /IDBDatabase\.prototype\.transaction/);
   assert.match(qaRenderer, /new DOMException\([^\n]*QuotaExceededError/);
   assert.match(qaRenderer, /write\.error\.kind !== 'quota_exceeded'/);
-  assert.match(qaRenderer, /idbLoadState/);
+  assert.match(qaRenderer, /idbInspectExistingState/);
   assert.match(qaRenderer, /readLegacyIndexedDBState/);
   assert.match(qaRenderer, /subscribeToStorageQuotaWarnings\(window/);
   assert.match(qaRenderer, /injectionUsed/);
