@@ -32,9 +32,10 @@ Status: **Not yet run on a physical Windows PC.** This checklist is for a dispos
 
 ## Quota-triggered migration
 
-A controlled test-only quota injector or dedicated test harness is required. **Do not create artificial disk pressure on the Windows system drive.** If no safe test-only trigger is available in the candidate build, mark this section BLOCKED and request a dedicated QA build/harness.
+Draft PR [#317](https://github.com/sanjula26/Nexfix-POS/pull/317) now provides an isolated QA-shell injector that throws a controlled `QuotaExceededError` at the real POS `app_state` IndexedDB transaction boundary. The production `db.ts` classifier must report it and dispatch the shared event; the test then runs the production encrypted migration adapter and checks the encrypted domains and original IndexedDB source. Its corrected exact-head CI package check passes (193/193 tests; 19-entry QA ASAR allowlist). This does **not** exercise the live POSProvider pause/drain integration under concurrent application writes, and named-phase crash/restart controls are not implemented. Treat the packaged run as automated QA evidence only; physical Windows acceptance remains NOT RUN. **Do not create artificial disk pressure on the Windows system drive.**
 
-- [ ] With the test profile only, trigger a genuine IndexedDB `QuotaExceededError` through the controlled test harness.
+- [x] Build the isolated QA package and pass the one-shot controlled IndexedDB transaction-boundary quota-event/migration test in CI on PR #317's current head (193/193 tests; exact QA ASAR allowlist). This is automated CI evidence, not physical Windows sign-off.
+- [ ] On a disposable physical Windows account/profile, run the packaged QA app and verify the genuine-path quota test succeeds against its own sentinel-protected data folder.
 - [ ] Confirm the POS shows a storage error and warns not to repeat the sale.
 - [ ] Confirm migration starts automatically without requiring the operator to click the manual “prepare migration” action.
 - [ ] Confirm the app attempts Windows OS unlock. If OS unlock is deliberately unavailable in the test account, confirm it pauses for passphrase/recovery-key unlock.
@@ -89,7 +90,7 @@ Use a disposable test profile and a controlled test harness that can stop the pr
 - [ ] Any blocked or failed scenario is fixed and rerun; attach exact logs/results without secrets.
 - [ ] Windows installer and portable EXE are tested separately.
 - [ ] A valid code-signing certificate is configured and the signed installer/EXE signatures are verified, or the release owner explicitly accepts the unsigned-build warning.
-- [ ] PR #292 is reviewed and all required checks pass on its final head.
+- [ ] PR #314 is reviewed and all required checks pass on its final head.
 - [ ] Only after sign-off: merge and run the separately reviewed production/R2 publish process.
 
-Until these checks are signed off, keep PR #292 Draft/unmerged and do not publish a production EXE.
+Until these checks are signed off, keep PR #314 Draft/unmerged and do not publish a production EXE.
