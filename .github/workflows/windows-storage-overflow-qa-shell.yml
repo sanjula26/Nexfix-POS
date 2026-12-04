@@ -2,9 +2,11 @@ name: Windows Storage Overflow QA Shell (No Publish)
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, feature/storage-overflow-isolated-20261202]
     paths:
       - 'electron/qa/**'
+      - 'electron/overflow-folder.cjs'
+      - 'tests/overflow-folder.test.cjs'
       - 'tests/storage-qa-profile-runtime-parity.test.cjs'
       - 'vite.config.qa.ts'
       - 'src/lib/storageOverflowEvents.ts'
