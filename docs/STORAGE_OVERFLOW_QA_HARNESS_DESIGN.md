@@ -1,6 +1,6 @@
 # Storage overflow QA harness — design and safety contract
 
-Status: **Partially implemented.** The storage branch now builds an isolated offline QA shell with a distinct app ID, product/executable name, user-data directory, QA-only preload/renderer, sentinel-guarded disposable folder, and production-package exclusion checks. The shell build and ASAR isolation pass CI. However, the full operator-accessible quota-injection workflow and named-phase process-stop/restart harness described below are not yet implemented. Physical Windows acceptance remains NOT RUN.
+Status: **Partially implemented.** The storage branch builds an isolated offline QA shell with a distinct app ID, product/executable name, user-data directory, QA-only preload/renderer, sentinel-guarded disposable folder, and production-package exclusion checks. The shell build and ASAR isolation pass CI. The QA app includes an operator-triggered one-shot synthetic quota-event handoff test: it aborts a transaction in a dedicated QA-only IndexedDB fixture, manually dispatches the shared quota-warning event, and runs the automatic encrypted migration coordinator over fixture data. This does not yet produce a genuine `QuotaExceededError` through Nexfix's actual IndexedDB write path, exercise `POSProvider`'s pause/drain and production adapter activation, or provide named-phase process-stop/restart controls. Physical Windows acceptance remains NOT RUN.
 
 This design specifies the remaining gap between automated synthetic-quota/migration-core tests, the partially implemented isolated QA shell, and the physical Windows acceptance checklist in `STORAGE_OVERFLOW_WINDOWS_ACCEPTANCE.md`.
 
@@ -72,9 +72,9 @@ The before/after cutover cases are especially important: if the primary marker a
 
 ## Current gap and release gate
 
-The current branch has synthetic `QuotaExceededError` unit tests, migration-core dependency-injection tests, and a separately packaged isolated offline QA shell. CI verifies the shell build and QA ASAR boundary. It still does not expose a packaged quota injector or named-phase process-stop/restart controls. The physical acceptance scenarios therefore remain **BLOCKED / NOT RUN**.
+The current branch has synthetic `QuotaExceededError` unit tests, migration-core dependency-injection tests, and a separately packaged isolated offline QA shell. The QA shell's **Run one-shot quota event test** button seeds `app_state`, `sync_queue`, `meta` and `restore_checkpoint` in the dedicated QA IndexedDB fixture, aborts a fixture transaction, manually dispatches the shared quota-warning event, invokes `runAutomaticPOSOverflowMigration`, and verifies the encrypted payloads and completed journal. This is an event-to-coordinator smoke test, not a genuine quota failure: it does not throw a `QuotaExceededError` from the production `src/lib/db.ts` transaction path, does not use the real POSProvider pause/drain snapshot, and does not switch/verify the production renderer's DB adapter. The packaged QA shell and its ASAR boundary are checked in CI, but physical Windows execution remains **NOT RUN**.
 
-Remaining implementation: add the quota injector only to the QA shell and scope it to a sentinel-validated disposable profile; then add one-shot named interruption/restart controls and tests for journal/primary-marker disagreement. Do not merge PR #314 or publish an EXE/R2 release until the separate Windows acceptance checklist is completed and signed off.
+The following are still missing: (1) a QA-only transaction-boundary failure injector that exercises the actual IndexedDB write-failure contract without touching production data, and (2) one-shot named interruption/restart controls with tests for journal/primary-marker disagreement. Do not merge PR #314 or publish an EXE/R2 release until the separate Windows acceptance checklist is completed and signed off.
 
 
 ## Existing Windows workflows are not the offline QA harness
