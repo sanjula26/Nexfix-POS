@@ -2,13 +2,16 @@ import { useEffect, useMemo, useState } from 'react';
 import { ChevronDown, Store, Check, Loader2, AlertCircle } from 'lucide-react';
 import { usePOS } from '../lib/store';
 import { buildSeed } from '../lib/seed';
-import { idbSaveState, idbListQueue } from '../lib/db';
-import { getCloudShopId, setCloudShopId } from '../lib/cloudSync';
+import { idbSaveState, idbSaveStateIfQueueEmpty, idbListQueue } from '../lib/db';
+import { flushSyncQueue } from '../lib/offline';
+import { ensureCloudShop, getCloudShopId, setCloudShopId } from '../lib/cloudSync';
+import { setCloudActivityScope } from '../lib/cloudActivity';
 import { getMachineIdentity } from '../lib/machine';
 import { supabase, supabaseConfigured } from '../lib/supabase';
 import { runSyncNow } from '../lib/syncManager';
 import type { POSState } from '../lib/types';
 import { hasLocalBusinessData, hasStoredLocalBusinessData } from '../lib/shopBindingSafety';
+import { canHydrateShopSnapshotAfterQueueSync } from '../lib/shopHydrationSafety';
 
 interface ShopOption { id: string; name: string; role: string; }
 
@@ -119,6 +122,7 @@ export default function ShopSwitcher() {
   const [bootstrapping, setBootstrapping] = useState(false);
   const [error, setError] = useState('');
   const [bindingBlocked, setBindingBlocked] = useState(false);
+  const [hydrationWarning, setHydrationWarning] = useState('');
   const activeId = getCloudShopId();
   const unboundLocalData = !activeId && (hasLocalBusinessData(state) || hasStoredLocalBusinessData());
   // A persisted binding that is not in this user's memberships is a hard stop.
@@ -190,10 +194,33 @@ export default function ShopSwitcher() {
   useEffect(() => {
     let cancelled = false;
     if (!user || !activeShop || isShopHydrated(activeShop.id)) return;
-    setBootstrapping(true); setError('');
+    setBootstrapping(true); setError(''); setHydrationWarning('');
     void (async () => {
       try {
         const online = typeof navigator === 'undefined' || navigator.onLine;
+        const pendingBefore = await idbListQueue().catch(() => null);
+        if (!pendingBefore) {
+          throw new Error('Could not inspect this PC’s offline queue. Local data was kept; the Cloud snapshot was not applied.');
+        }
+        if (pendingBefore.length > 0) {
+          if (!online) {
+            throw new Error('This PC has pending offline changes. They are kept locally; connect to the original Cloud shop and retry before loading a remote snapshot.');
+          }
+          const verifiedShop = await ensureCloudShop('Nexfix Shop');
+          if (!verifiedShop.ok || !verifiedShop.shopId || verifiedShop.shopId !== activeShop.id || !verifiedShop.userId) {
+            throw new Error(verifiedShop.error || 'Could not verify the original Cloud shop/user for pending offline changes. Local data was kept.');
+          }
+          await setCloudActivityScope({ shopId: verifiedShop.shopId, userId: verifiedShop.userId });
+          const syncState = await runSyncNow();
+          const flushResult = syncState.status === 'syncing'
+            ? await flushSyncQueue()
+            : { synced: syncState.status === 'synced', conflict: syncState.status === 'conflict' };
+          const pendingAfter = await idbListQueue().catch(() => null);
+          if (!pendingAfter
+            || !canHydrateShopSnapshotAfterQueueSync(pendingBefore.length, pendingAfter.length, flushResult)) {
+            throw new Error('Pending offline changes could not be fully confirmed by the original Cloud shop. Local data was kept and the remote snapshot was not applied. Resolve the Cloud sync issue, then retry.');
+          }
+        }
         let remote: { state: POSState; revision: number } | null = null;
         if (online) {
           await registerDeviceForShop(activeShop.id);
@@ -204,23 +231,30 @@ export default function ShopSwitcher() {
         const cached = remote ? null : readCachedState(activeShop.id);
         if (!remote && !cached) {
           if (!online) throw new Error('This shop is not cached on this device yet. Connect once to prepare it for offline use.');
+          const saved = await idbSaveStateIfQueueEmpty(state);
+          if (!saved) throw new Error('New local offline work appeared during shop preparation. Local data was kept; retry after sync.');
           writeCachedState(activeShop.id, state);
           writeActiveStoreState(state);
-          await idbSaveState(state);
           try { localStorage.setItem(REVISION_KEY, '0'); } catch { /* ignore */ }
         } else {
           const next = preserveLocalAuthentication(state, remote?.state || cached || buildSeed());
+          const saved = await idbSaveStateIfQueueEmpty(next);
+          if (!saved) throw new Error('New local offline work appeared during shop preparation. Local data was kept; the remote snapshot was not applied.');
           try { localStorage.setItem(REVISION_KEY, String(remote?.revision ?? 0)); } catch { /* ignore */ }
           writeCachedState(activeShop.id, next);
           writeActiveStoreState(next);
-          const saved = await idbSaveState(next);
-          if (!saved) throw new Error('Could not prepare the selected shop locally.');
         }
+        setHydrationWarning('');
         markShopHydrated(activeShop.id);
         if (!cancelled && (remote || cached)) { window.location.reload(); return; }
         if (!cancelled) setBootstrapping(false);
       } catch (err) {
-        if (!cancelled) { setError(err instanceof Error ? err.message : 'Could not prepare the active shop'); setBootstrapping(false); }
+        if (!cancelled) {
+          const message = err instanceof Error ? err.message : 'Could not prepare the active shop';
+          setError(message);
+          setHydrationWarning(message);
+          setBootstrapping(false);
+        }
       }
     })();
     return () => { cancelled = true; };
@@ -290,6 +324,11 @@ export default function ShopSwitcher() {
   return (
     <>
       {bootstrapping && <div className="fixed inset-0 z-[200] grid place-items-center bg-slate-950/80 backdrop-blur-sm"><div className="w-[min(92vw,380px)] rounded-2xl border border-white/10 bg-slate-900 px-6 py-7 text-center shadow-2xl"><Loader2 size={28} className="mx-auto mb-3 animate-spin text-violet-400" /><div className="text-sm font-semibold text-white">Preparing {activeShop.name}</div><div className="mt-1 text-xs text-slate-400">Loading this shop's data securely…</div>{error && <div className="mt-4 flex gap-2 rounded-xl bg-rose-500/10 border border-rose-400/20 px-3 py-2 text-left text-xs text-rose-200"><AlertCircle size={14} className="shrink-0 mt-0.5" />{error}</div>}</div></div>}
+      {hydrationWarning && !bootstrapping && <div role="alert" className="fixed top-3 left-3 z-[110] w-[min(92vw,460px)] rounded-2xl border border-amber-500/30 bg-panel p-4 shadow-2xl">
+        <div className="flex items-start gap-2 text-sm font-semibold text-ink"><AlertCircle size={17} className="mt-0.5 shrink-0 text-amber-500" />Cloud shop preparation paused to protect local data</div>
+        <p className="mt-2 text-xs text-faint">{hydrationWarning}</p>
+        <button type="button" onClick={() => window.location.reload()} className="mt-3 rounded-lg border border-line bg-raised px-3 py-2 text-xs font-semibold text-ink">Retry after sync</button>
+      </div>}
       {shops.length > 1 && !bootstrapping && <div className="fixed top-3 right-3 z-[100]"><button type="button" onClick={() => { setOpen(value => !value); setError(''); }} disabled={busy} className="flex items-center gap-2 rounded-xl border border-line bg-panel/95 px-3 py-2 shadow-lg backdrop-blur text-sm font-semibold text-ink hover:bg-raised disabled:opacity-70" title="Switch active shop">{busy ? <Loader2 size={15} className="animate-spin text-violet-500" /> : <Store size={15} className="text-violet-500" />}<span className="max-w-[180px] truncate">{activeShop.name}</span><ChevronDown size={14} className={`transition-transform ${open ? 'rotate-180' : ''}`} /></button>{open && !busy && <div className="mt-2 w-72 rounded-2xl border border-line bg-panel shadow-2xl p-2"><div className="px-3 py-2 text-[10px] font-bold uppercase tracking-[0.14em] text-faint">Active shop</div>{shops.map(shop => <button key={shop.id} type="button" onClick={() => void switchShop(shop)} className="w-full flex items-center gap-3 rounded-xl px-3 py-2.5 text-left hover:bg-raised transition-colors"><span className="w-8 h-8 rounded-lg bg-violet-500/10 flex items-center justify-center shrink-0"><Store size={15} className="text-violet-500" /></span><span className="min-w-0 flex-1"><span className="block truncate text-sm font-semibold text-ink">{shop.name}</span><span className="block text-[10px] uppercase tracking-wider text-faint">{shop.role}</span></span>{shop.id === activeShop.id && <Check size={16} className="text-emerald-500 shrink-0" />}</button>)}{error && <div className="mt-2 flex gap-2 rounded-xl bg-rose-50 border border-rose-200 px-3 py-2 text-xs text-rose-700"><AlertCircle size={14} className="shrink-0 mt-0.5" />{error}</div>}</div>}</div>}
     </>
   );

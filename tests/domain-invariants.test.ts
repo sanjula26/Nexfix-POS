@@ -5,6 +5,7 @@ import type { POSState } from '../src/lib/types.ts';
 import type { QueueOp } from '../src/lib/db.ts';
 import { cloudRecordScopeKey, getCloudRecordSyncIssue, getCloudRecordSyncStatus, getPendingCloudRecordKeys, hasCloudRecordScope, isCloudRecordReplayScopeValid, resetCloudRecordSyncSnapshotForScope, type CloudRecordSyncSnapshot } from '../src/lib/cloudRecordSync.ts';
 import { canAutoBindCloudShop, hasStoredLocalBusinessDataFromEntries } from '../src/lib/shopBindingSafety.ts';
+import { canHydrateShopSnapshotAfterQueueSync } from '../src/lib/shopHydrationSafety.ts';
 import { clearUpdaterCredentialsForRecovery, isUpdaterAuthorizationError } from '../src/lib/updaterErrors.ts';
 import { hasValidCustomerCreditPayment } from '../src/lib/creditPaymentBackupValidation.ts';
 import { buildCreditSettlementSyncFingerprint } from '../src/lib/creditSettlementSyncFingerprint.ts';
@@ -1089,6 +1090,28 @@ test('first Cloud shop binding requires an empty queue and a clean local POS see
   assert.ok(shopSwitcherSource.includes('if (!setCloudShopId(resolved))'));
   assert.ok(shopSwitcherSource.includes('hasLocalBusinessData(state) || hasStoredLocalBusinessData()'),
     'ShopSwitcher must consider legacy localStorage data before automatic first binding');
+});
+
+test('remote shop hydration is allowed only after all existing offline queue work is confirmed', () => {
+  assert.equal(canHydrateShopSnapshotAfterQueueSync(0, 0), true);
+  assert.equal(canHydrateShopSnapshotAfterQueueSync(2, 0), false);
+  assert.equal(canHydrateShopSnapshotAfterQueueSync(2, 1, { synced: true, conflict: false }), false);
+  assert.equal(canHydrateShopSnapshotAfterQueueSync(2, 0, { synced: false, conflict: false }), false);
+  assert.equal(canHydrateShopSnapshotAfterQueueSync(2, 0, { synced: true, conflict: true }), false);
+  assert.equal(canHydrateShopSnapshotAfterQueueSync(2, 0, { synced: true, conflict: false, blockedQueueScope: true }), false);
+  assert.equal(canHydrateShopSnapshotAfterQueueSync(2, 0, { synced: true, conflict: false, pendingTransactions: true }), false);
+  assert.equal(canHydrateShopSnapshotAfterQueueSync(2, 0, { synced: true, conflict: false }), true);
+  assert.equal(canHydrateShopSnapshotAfterQueueSync(-1, 0, { synced: true, conflict: false }), false);
+
+  const shopSwitcher = readFileSync(new URL('../src/components/ShopSwitcher.tsx', import.meta.url), 'utf8');
+  const hydrationGuard = shopSwitcher.indexOf('const pendingBefore = await idbListQueue().catch(() => null)');
+  const remoteDownload = shopSwitcher.indexOf('downloadShopSnapshot(activeShop.id)');
+  assert.ok(hydrationGuard >= 0 && remoteDownload > hydrationGuard,
+    'durable offline queue must be inspected before a remote snapshot is downloaded');
+  assert.ok(shopSwitcher.includes('await setCloudActivityScope({ shopId: verifiedShop.shopId, userId: verifiedShop.userId })'));
+  assert.ok(shopSwitcher.includes('? await flushSyncQueue()'), 'an already-running sync must be awaited before hydration continues');
+  assert.ok(shopSwitcher.includes('canHydrateShopSnapshotAfterQueueSync(pendingBefore.length, pendingAfter.length, flushResult)'));
+  assert.ok(shopSwitcher.includes('Local data was kept and the remote snapshot was not applied.'));
 });
 
 test('per-record Cloud receipts use the authenticated shop membership user, not a stale UI scope', () => {
