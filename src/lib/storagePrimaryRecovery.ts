@@ -132,6 +132,9 @@ export async function verifyAndActivatePrimaryProfile(
   if (journal.phase === 'ready_to_cutover') {
     journal = await dependencies.transitionToFolderPrimary();
   }
+  if (journal.profileId !== status.profileId) {
+    throw new Error('The primary POS migration journal changed profile identity during recovery.');
+  }
   if (journal.phase !== 'folder_primary') {
     throw new Error('The encrypted POS profile did not complete its primary-storage cutover.');
   }
