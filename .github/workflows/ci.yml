@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
-    branches: [main, feature/local-pos-data-profile-20261122, feature/storage-overflow-isolated-20261202, feature/storage-settings-management-20261203]
+    branches: [main, feature/local-pos-data-profile-20261122, feature/storage-overflow-isolated-20261202, feature/storage-settings-management-20261203, qa/storage-real-indexeddb-quota-injection-20261204]
   workflow_dispatch:
 
 permissions:
