@@ -104,7 +104,7 @@ test('packaged Electron restart harness kills and relaunches the isolated QA app
   assert.match(qaMain, /process\.env\.RUNNER_TEMP/);
   assert.match(qaMain, /qa-user-data/);
   assert.match(qaMain, /folder-parent/);
-  assert.match(qaMain, /process\.exit/);
+  assert.match(qaMain, /app\.exit/);
 });
 
 test('QA builder and Vite config package only reviewed isolated QA and profile runtime assets', () => {
