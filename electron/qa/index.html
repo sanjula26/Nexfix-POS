@@ -30,7 +30,7 @@
     <button id="inject-quota" type="button" disabled>Run one-shot real-path quota test</button>
     <p id="result" role="status" aria-live="polite">No QA folder selected.</p>
     <code id="folder-path"></code>
-    <div class="notice">The encrypted-profile test uses the reviewed production profile/session and OS-unlock modules against disposable QA data. The one-shot QA injector throws a controlled QuotaExceededError at the real POS IndexedDB app_state transaction boundary inside this isolated app. Before writing the encrypted migration journal, this QA app also commits a local migration_pending pointer in its separate QA user-data directory. On restart, QA must remain blocked until the four encrypted data domains and journal reach a verified cutover phase. No disk is filled and no production user-data is accessed. Named-phase process interruption/restart is still not implemented.</div>
+    <div class="notice">The encrypted-profile test uses the reviewed production profile/session and OS-unlock modules against disposable QA data. The one-shot QA injector throws a controlled QuotaExceededError at the real POS IndexedDB app_state transaction boundary inside this isolated app. Before writing the encrypted migration journal, the QA app commits a local migration_pending pointer in its separate QA user-data directory. On restart, the QA app must remain blocked until the four encrypted data domains and migration journal reach a verified cutover phase. No disk is filled and no production user-data is accessed. A separate packaged-process interruption/restart run is still pending.</div>
   </main>
   <script type="module" src="./renderer.ts"></script>
 </body>
