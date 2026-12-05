@@ -105,17 +105,39 @@ function createOverflowFolderManager(options = {}) {
     const directory = pathApi.dirname(configPath);
     fsApi.mkdirSync(directory, { recursive: true });
     const temporaryPath = configPath + '.' + crypto.randomBytes(8).toString('hex') + '.tmp';
+    let descriptor;
     try {
-      fsApi.writeFileSync(temporaryPath, JSON.stringify({
+      const payload = JSON.stringify({
         version: CONFIG_VERSION,
         folderPath: config.folderPath,
         storageMode: config.storageMode || 'indexeddb',
         profileDirectoryName: ['migration_pending', 'folder_primary'].includes(config.storageMode) ? config.profileDirectoryName : null,
         profileId: ['migration_pending', 'folder_primary'].includes(config.storageMode) ? config.profileId : null,
-      }), { encoding: 'utf8', flag: 'wx', mode: 0o600 });
+      });
+      descriptor = fsApi.openSync(temporaryPath, 'wx', 0o600);
+      fsApi.writeFileSync(descriptor, payload, 'utf8');
+      fsApi.fsyncSync(descriptor);
+      fsApi.closeSync(descriptor);
+      descriptor = undefined;
       try { fsApi.chmodSync(temporaryPath, 0o600); } catch {}
       fsApi.renameSync(temporaryPath, configPath);
+      // Best effort: flush the containing directory entry after the atomic
+      // rename. Some Windows filesystems do not permit opening directories.
+      let directoryDescriptor;
+      try {
+        directoryDescriptor = fsApi.openSync(directory, 'r');
+        fsApi.fsyncSync(directoryDescriptor);
+      } catch {
+        // File contents were fsync'ed above; directory fsync is platform-dependent.
+      } finally {
+        if (directoryDescriptor !== undefined) {
+          try { fsApi.closeSync(directoryDescriptor); } catch {}
+        }
+      }
     } finally {
+      if (descriptor !== undefined) {
+        try { fsApi.closeSync(descriptor); } catch {}
+      }
       try { fsApi.unlinkSync(temporaryPath); } catch {}
     }
   }
