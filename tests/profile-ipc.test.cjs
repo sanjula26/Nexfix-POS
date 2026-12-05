@@ -385,7 +385,7 @@ test('persists the local migration-pending pointer and encrypted journal across 
   const parentRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'nexfix-pending-pointer-restart-'));
   t.after(() => fs.rmSync(parentRoot, { recursive: true, force: true }));
   const phases = ['snapshotting', 'copying', 'verifying', 'ready_to_cutover'];
-  const childScript = String.raw\`
+  const childScript = String.raw`
     'use strict';
     const { createOverflowFolderManager } = require('./electron/overflow-folder.cjs');
     const { registerPOSProfileIpc } = require('./electron/profile-ipc.cjs');
@@ -503,7 +503,7 @@ test('persists the local migration-pending pointer and encrypted journal across 
       process.stderr.write(error instanceof Error ? error.stack : String(error));
       process.exitCode = 1;
     });
-  \`;
+  `;
 
   const terminateAfterPendingAndJournal = (root, userData, phase) => new Promise((resolve, reject) => {
     const child = spawn(process.execPath, ['-e', childScript, root, userData, phase, 'seed'], {
