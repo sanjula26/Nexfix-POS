@@ -38,6 +38,7 @@ function setup(t, useConfiguredRoot = false, configuredAvailable = true) {
     ipcMain, dialog, BrowserWindow, safeStorage: safeStorage(),
     isTrustedRenderer: () => trusted, platform: 'linux',
     getConfiguredStorageRoot: useConfiguredRoot ? () => ({ ok: true, configured: true, available: configuredAvailable, folderPath: root }) : undefined,
+    markOverflowFolderMigrationPending: (directory, profileId) => ({ ok: true, available: true, storageMode: 'migration_pending', profileId, profileDirectory: directory }),
     markOverflowFolderPrimary: (directory, profileId) => ({ ok: true, available: true, storageMode: 'folder_primary', profileId, profileDirectory: directory }),
     markOverflowFolderIndexedDBPrimary: () => ({ ok: true, storageMode: 'indexeddb' }),
   });
