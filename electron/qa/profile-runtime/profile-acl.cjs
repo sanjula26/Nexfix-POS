@@ -243,7 +243,29 @@ async function applyWindowsProfileAcl(profileDirectory, userSid, options = {}) {
 
   const commands = buildWindowsAclCommands(canonical, userSid);
   const runCommand = options.runCommand || runWindowsCommand;
+  const verifyAcl = options.verifyAcl || verifyWindowsProfileAcl;
+  const commandsApplied = [];
   for (const command of commands) {
+    if (command.name === 'set-profile-owner') {
+      // A newly-created profile and all files inside it are already owned by
+      // the current Windows user. Re-running icacls /setowner recursively is
+      // unnecessary in that case and can fail on non-elevated Windows tokens.
+      // Only skip the ownership command when the strict verifier confirms the
+      // current user already owns every entry and the ACLs are otherwise exact.
+      let ownershipAlreadyCompliant = false;
+      try {
+        await verifyAcl(canonical, userSid, { runCommand });
+        ownershipAlreadyCompliant = true;
+      } catch {
+        // Existing/copy-restored profiles with a different owner still take
+        // the original explicit /setowner path. If that command is not
+        // permitted, the operation remains fail-closed.
+      }
+      if (ownershipAlreadyCompliant) {
+        commandsApplied.push('owner-already-current');
+        continue;
+      }
+    }
     await runCommand(command.executable, command.args, {
       windowsHide: true,
       timeout: 60000,
@@ -257,16 +279,17 @@ async function applyWindowsProfileAcl(profileDirectory, userSid, options = {}) {
           })
         : process.env,
     });
+    commandsApplied.push(command.name);
   }
 
   assertNoReparsePoints(canonical, fsApi, pathApi);
-  const verification = await (options.verifyAcl || verifyWindowsProfileAcl)(canonical, userSid, { runCommand });
+  const verification = await verifyAcl(canonical, userSid, { runCommand });
   return {
     ok: true,
     directory: canonical,
     userSid,
     systemSid: SYSTEM_SID,
-    commandsApplied: commands.map((command) => command.name),
+    commandsApplied,
     checkedEntries: verification.checkedEntries,
   };
 }
