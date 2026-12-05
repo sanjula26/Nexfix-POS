@@ -420,7 +420,10 @@ function createOverflowFolderManager(options = {}) {
     const current = readConfig();
     if (!current?.folderPath) throw new Error('The POS storage folder pointer is unavailable; refusing an unsafe rollback.');
     if (current.storageMode === 'indexeddb') return getPreference();
-    if (!['folder_primary', 'migration_pending'].includes(current.storageMode) || current.profileId !== profileId) {
+    if (current.storageMode === 'migration_pending') {
+      throw new Error('POS migration has started; refusing to reopen the older IndexedDB copy.');
+    }
+    if (current.storageMode !== 'folder_primary' || current.profileId !== profileId) {
       throw new Error('The POS profile pointer changed; refusing an unsafe rollback.');
     }
     const root = validateFolder(current.folderPath, { fsApi, pathApi });
