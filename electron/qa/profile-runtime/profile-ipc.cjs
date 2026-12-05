@@ -193,20 +193,20 @@ function registerPOSProfileIpc(options) {
 
   register('pos-profile:migration:begin', () => {
     const active = profileSession.requireActive();
-    const existing = readMigrationJournal();
-    if (existing?.phase === 'folder_primary') {
-      throw new Error('This POS profile is already the primary storage. Do not restart an IndexedDB migration.');
-    }
     if (typeof options.markOverflowFolderMigrationPending !== 'function') {
       throw new Error('This desktop build cannot persist the POS migration-pending safety marker.');
     }
-    // Commit a local userData fail-closed marker before writing the encrypted
-    // journal. If the process exits or the external drive disappears at any
-    // point after this line, startup must not open a potentially stale IndexedDB.
+    // Commit a local userData fail-closed marker before reading or writing the
+    // encrypted journal. Even if the external drive disappears immediately
+    // afterwards, startup must not open a potentially stale IndexedDB copy.
     const pending = options.markOverflowFolderMigrationPending(active.directory, active.profileId);
     if (!pending || pending.ok !== true || pending.available !== true ||
         pending.storageMode !== 'migration_pending' || pending.profileId !== active.profileId) {
       throw new Error(pending?.error || 'The local POS migration-pending marker could not be committed.');
+    }
+    const existing = readMigrationJournal();
+    if (existing?.phase === 'folder_primary') {
+      throw new Error('This POS profile is already the primary storage. Do not restart an IndexedDB migration.');
     }
     const journal = createMigrationJournal(active.profileId);
     return { ok: true, journal: writeMigrationJournal(journal) };
