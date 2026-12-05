@@ -7,6 +7,7 @@ const test = require('node:test');
 
 const root = path.join(__dirname, '..');
 const qaMain = fs.readFileSync(path.join(root, 'electron/qa/main.cjs'), 'utf8');
+const qaRestartHarness = fs.readFileSync(path.join(root, 'scripts/test-storage-qa-packaged-restart.cjs'), 'utf8');
 const qaPreload = fs.readFileSync(path.join(root, 'electron/qa/preload.cjs'), 'utf8');
 const qaHtml = fs.readFileSync(path.join(root, 'electron/qa/index.html'), 'utf8');
 const qaRenderer = fs.readFileSync(path.join(root, 'electron/qa/renderer.ts'), 'utf8');
@@ -38,6 +39,11 @@ test('QA main process keeps isolated identity, sentinel checks and trusted produ
   assert.match(qaMain, /verifyQaFolderSentinel/);
   assert.match(qaMain, /event\?\.sender === mainWindow\.webContents/);
   assert.match(qaMain, /prepareQaFolder/);
+  assert.match(qaMain, /--nexfix-qa-process-restart=/);
+  assert.match(qaMain, /RUNNER_TEMP/);
+  assert.match(qaMain, /executeJavaScript/);
+  assert.match(qaMain, /seed-ready\.json/);
+  assert.match(qaMain, /resume-result\.json/);
   assert.match(qaMain, /dist', 'index\.html/);
   assert.doesNotMatch(withoutComments(qaMain), /electron-updater|supabase|fetch\s*\(/i);
 });
@@ -89,6 +95,18 @@ test('QA renderer uses production encrypted-profile APIs before one-shot isolate
   assert.doesNotMatch(qaRenderer, /require\s*\(|process\.|ipcRenderer|fetch\s*\(|supabase|electron-updater/i);
 });
 
+test('packaged Electron restart harness kills and relaunches the isolated QA app at durable migration phases', () => {
+  assert.match(qaRestartHarness, /Nexfix-Packaged-QA-Restart-/);
+  assert.match(qaRestartHarness, /taskkill\.exe/);
+  assert.match(qaRestartHarness, /seed-ready\.json/);
+  assert.match(qaRestartHarness, /resume-result\.json/);
+  assert.match(qaRestartHarness, /snapshotting.*copying.*verifying.*ready_to_cutover.*folder_primary/);
+  assert.match(qaMain, /process\.env\.RUNNER_TEMP/);
+  assert.match(qaMain, /qa-user-data/);
+  assert.match(qaMain, /folder-parent/);
+  assert.match(qaMain, /process\.exit/);
+});
+
 test('QA builder and Vite config package only reviewed isolated QA and profile runtime assets', () => {
   assert.match(qaBuilder, /'profile-runtime\/\*\*\/\*'/);
   assert.match(qaBuilder, /'dist\/\*\*\/\*'/);
@@ -101,5 +119,6 @@ test('QA Windows workflow builds renderer and isolated package without cloud con
   assert.match(workflow, /storage-qa-profile-runtime-parity\.test\.cjs/);
   assert.match(workflow, /--projectDir "\$env:GITHUB_WORKSPACE\/electron\/qa"/);
   assert.match(workflow, /verify:qa:asar/);
+  assert.match(workflow, /test-storage-qa-packaged-restart\.cjs/);
   assert.doesNotMatch(workflow, /upload-artifact|VITE_SUPABASE|SUPABASE_URL|R2|wrangler/i);
 });
