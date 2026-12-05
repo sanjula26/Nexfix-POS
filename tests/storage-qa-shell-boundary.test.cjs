@@ -7,7 +7,7 @@ const test = require('node:test');
 
 const root = path.join(__dirname, '..');
 const qaMain = fs.readFileSync(path.join(root, 'electron/qa/main.cjs'), 'utf8');
-const qaRestartHarness = fs.readFileSync(path.join(root, 'scripts/test-storage-qa-packaged-restart.cjs'), 'utf8');
+const qaRestartHarness = fs.readFileSync(path.join(root, 'scripts/run-storage-qa-packaged-restart.cjs'), 'utf8');
 const qaPreload = fs.readFileSync(path.join(root, 'electron/qa/preload.cjs'), 'utf8');
 const qaHtml = fs.readFileSync(path.join(root, 'electron/qa/index.html'), 'utf8');
 const qaRenderer = fs.readFileSync(path.join(root, 'electron/qa/renderer.ts'), 'utf8');
