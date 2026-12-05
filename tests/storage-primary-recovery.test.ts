@@ -163,6 +163,19 @@ test('blocks a missing journal instead of falling back to IndexedDB', async () =
   assert.equal(h.activations, 0);
 });
 
+test('does not activate the adapter when durable folder-primary transition fails', async () => {
+  const h = harness({ phase: 'ready_to_cutover' });
+  h.dependencies.transitionToFolderPrimary = async () => {
+    throw new Error('injected durable cutover failure');
+  };
+  await assert.rejects(
+    verifyAndActivatePrimaryProfile({ profileId }, directory, h.dependencies),
+    /injected durable cutover failure/,
+  );
+  assert.equal(h.transitions, 0);
+  assert.equal(h.activations, 0);
+});
+
 test('blocks a profile-id mismatch in the durable journal', async () => {
   const journal = await makeJournal();
   const h = harness({ journal: { ...journal, profileId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' } });
