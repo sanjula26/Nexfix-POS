@@ -26,14 +26,16 @@ function findPackagedQaExecutable(input) {
 }
 
 function spawnFixture(executable, root, mode, phase) {
-  const child = spawn(executable, [
-    '--nexfix-qa-process-restart=' + mode,
-    '--nexfix-qa-process-phase=' + phase,
-    '--nexfix-qa-process-root=' + root,
-  ], {
+  const child = spawn(executable, [], {
     cwd: path.dirname(executable),
     windowsHide: true,
     stdio: ['ignore', 'pipe', 'pipe'],
+    env: {
+      ...process.env,
+      NEXFIX_QA_PROCESS_RESTART: mode,
+      NEXFIX_QA_PROCESS_PHASE: phase,
+      NEXFIX_QA_PROCESS_ROOT: root,
+    },
   });
   let stdout = '';
   let stderr = '';
