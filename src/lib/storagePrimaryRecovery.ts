@@ -19,6 +19,7 @@ export type PrimaryProfileRecoveryDependencies = {
   getProfileStatus: () => Promise<PrimaryProfileSessionStatus>;
   getJournal: () => Promise<DesktopPOSMigrationJournal | null>;
   readPayload: (purpose: DesktopPOSMigrationPurpose) => Promise<string | null>;
+  transitionToReadyToCutover: () => Promise<DesktopPOSMigrationJournal>;
   transitionToFolderPrimary: () => Promise<DesktopPOSMigrationJournal>;
   activatePrimary: () => void;
 };
@@ -89,7 +90,10 @@ export async function verifyAndActivatePrimaryProfile(
   if (!journal || journal.profileId !== status.profileId) {
     throw new Error('The primary POS profile has no matching migration journal.');
   }
-  if (journal.phase !== 'ready_to_cutover' && journal.phase !== 'folder_primary') {
+  const fullyVerifiedDuringVerifying = journal.phase === 'verifying' &&
+    PRIMARY_PROFILE_PURPOSES.every(purpose => journal!.entries[purpose]?.status === 'verified');
+  if (journal.phase !== 'ready_to_cutover' && journal.phase !== 'folder_primary' &&
+      !fullyVerifiedDuringVerifying) {
     throw new Error('The primary POS migration was interrupted before all data was verified. Do not use an older IndexedDB copy.');
   }
 
@@ -129,6 +133,12 @@ export async function verifyAndActivatePrimaryProfile(
     }
   }
 
+  if (journal.phase === 'verifying') {
+    journal = await dependencies.transitionToReadyToCutover();
+    if (journal.profileId !== status.profileId || journal.phase !== 'ready_to_cutover') {
+      throw new Error('The encrypted POS verification phase could not be durably completed.');
+    }
+  }
   if (journal.phase === 'ready_to_cutover') {
     journal = await dependencies.transitionToFolderPrimary();
   }
