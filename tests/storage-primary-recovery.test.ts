@@ -87,8 +87,9 @@ function harness(options: {
       transitions += 1;
       const current = await journalPromise;
       if (!current) throw new Error('No migration journal.');
-      journalPromise = Promise.resolve({ ...current, phase: 'folder_primary' });
-      return journalPromise;
+      const updated: DesktopPOSMigrationJournal = { ...current, phase: 'folder_primary' };
+      journalPromise = Promise.resolve(updated);
+      return updated;
     },
     activatePrimary: () => { activations += 1; },
   };
