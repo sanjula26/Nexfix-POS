@@ -34,7 +34,6 @@ test('QA main process keeps isolated identity, sentinel checks and trusted produ
   assert.match(qaMain, /registerPOSProfileIpc/);
   assert.match(qaMain, /getConfiguredStorageRoot: getFolderPreference/);
   assert.match(qaMain, /markOverflowFolderMigrationPending/);
-  assert.match(qaMain, /markOverflowFolderMigrationPending/);
   assert.match(qaMain, /markOverflowFolderPrimary/);
   assert.match(qaMain, /verifyQaFolderSentinel/);
   assert.match(qaMain, /event\?\.sender === mainWindow\.webContents/);
@@ -57,7 +56,6 @@ test('QA preload exposes only the profile/storage bridge and QA folder action', 
   assert.match(executable, /writePOSProfileData/);
   assert.match(executable, /isDesktop: true/);
   assert.doesNotMatch(executable, /unlockPOSProfileWithPassphrase|unlockPOSProfileWithRecoveryKey|changePOSProfilePassphrase|resetPOSProfilePassphrase|choosePOSStorageRoot/);
-  assert.match(executable, /beginPOSStorageMigration/);
   assert.match(executable, /beginPOSStorageMigration/);
   assert.match(executable, /recordPOSMigrationVerification/);
   assert.match(executable, /chooseFolder:\s*\(\)\s*=>\s*ipcRenderer\.invoke/);
