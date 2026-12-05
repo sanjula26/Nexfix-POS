@@ -52,7 +52,13 @@ async function waitForJson(filePath, processHandle, errorPath, label) {
       const failure = JSON.parse(fs.readFileSync(errorPath, 'utf8'));
       throw new Error(label + ': ' + (failure.error || 'packaged QA child reported a failure'));
     }
-    if (fs.existsSync(filePath)) return JSON.parse(fs.readFileSync(filePath, 'utf8'));
+    if (fs.existsSync(filePath)) {
+      const value = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+      if (value && value.ok === false) {
+        throw new Error(label + ': ' + (value.error || 'packaged QA fixture failed'));
+      }
+      return value;
+    }
     if (processHandle.child.exitCode !== null || processHandle.child.signalCode !== null) {
       const output = processHandle.getOutput();
       throw new Error(label + ': packaged QA process exited early (' +
