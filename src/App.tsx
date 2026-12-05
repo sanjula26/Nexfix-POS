@@ -450,6 +450,12 @@ type OverflowFolderStatus = {
 };
 
 async function verifyAndActivatePrimaryProfile(status: OverflowFolderStatus, directory: string): Promise<void> {
+  if (status.storageMode === 'migration_pending') {
+    const journal = await getDesktopPOSMigrationJournal();
+    if (!journal || (journal.phase !== 'verifying' && journal.phase !== 'ready_to_cutover')) {
+      throw new Error('The interrupted POS migration has an incomplete journal. Do not use the older IndexedDB copy; restore a verified encrypted profile or backup before continuing.');
+    }
+  }
   await verifyPrimaryProfileRecovery(status, directory, {
     getProfileStatus: getDesktopPOSProfileStatus,
     getJournal: getDesktopPOSMigrationJournal,
