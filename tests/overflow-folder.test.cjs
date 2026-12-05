@@ -90,6 +90,116 @@ test('selected overflow folder preference persists across manager instances', as
   }
 });
 
+test('migration-pending pointer is persisted locally before migration and survives app restart without writing the primary marker', async () => {
+  const root = temporaryDirectory();
+  const userData = path.join(root, 'user-data');
+  const selected = path.join(root, 'shop-data');
+  fs.mkdirSync(selected);
+  const app = { getPath: () => userData };
+  const BrowserWindow = { getAllWindows: () => [] };
+  const dialog = { showOpenDialog: async () => ({ canceled: false, filePaths: [selected] }) };
+  try {
+    const manager = createOverflowFolderManager({ app, dialog, BrowserWindow });
+    await manager.chooseFolder();
+    const profile = createManagedProfileDirectory(selected, 'Nexfix POS Data', {
+      profileId: require('node:crypto').randomUUID(),
+      label: 'NexFix Pending Migration',
+    });
+
+    const pending = manager.markMigrationPending(profile.directory, profile.manifest.profileId);
+    assert.equal(pending.ok, true);
+    assert.equal(pending.storageMode, 'migration_pending');
+    assert.equal(pending.profileId, profile.manifest.profileId);
+    assert.equal(pending.profileDirectory, profile.directory);
+    assert.equal(fs.existsSync(path.join(selected, PRIMARY_MARKER_FILE)), false);
+
+    const saved = JSON.parse(fs.readFileSync(manager.configPath, 'utf8'));
+    assert.equal(saved.storageMode, 'migration_pending');
+    assert.equal(saved.profileDirectoryName, 'Nexfix POS Data');
+    assert.equal(saved.profileId, profile.manifest.profileId);
+
+    const restarted = createOverflowFolderManager({ app, dialog, BrowserWindow });
+    const recovered = restarted.getPreference();
+    assert.equal(recovered.storageMode, 'migration_pending');
+    assert.equal(recovered.available, true);
+    assert.equal(recovered.profileDirectory, profile.directory);
+    assert.equal(fs.existsSync(path.join(selected, PRIMARY_MARKER_FILE)), false);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('migration-pending mode stays fail-closed when the drive disappears and only reconnects the same encrypted profile', async () => {
+  const root = temporaryDirectory();
+  const userData = path.join(root, 'user-data');
+  const selected = path.join(root, 'shop-data');
+  const replacement = path.join(root, 'replacement-drive');
+  const wrong = path.join(root, 'wrong-drive');
+  fs.mkdirSync(selected);
+  fs.mkdirSync(replacement);
+  fs.mkdirSync(wrong);
+  let nextSelection = selected;
+  const app = { getPath: () => userData };
+  const BrowserWindow = { getAllWindows: () => [] };
+  const dialog = { showOpenDialog: async () => ({ canceled: false, filePaths: [nextSelection] }) };
+  try {
+    const manager = createOverflowFolderManager({ app, dialog, BrowserWindow });
+    await manager.chooseFolder();
+    const profile = createManagedProfileDirectory(selected, 'Nexfix POS Data', {
+      profileId: require('node:crypto').randomUUID(),
+      label: 'NexFix Pending Migration',
+    });
+    manager.markMigrationPending(profile.directory, profile.manifest.profileId);
+
+    fs.rmSync(selected, { recursive: true, force: true });
+    const disconnected = manager.getPreference();
+    assert.equal(disconnected.storageMode, 'migration_pending');
+    assert.equal(disconnected.available, false);
+    assert.equal(disconnected.profileId, profile.manifest.profileId);
+
+    nextSelection = wrong;
+    await assert.rejects(manager.chooseFolder(), /does not contain the configured primary POS profile/);
+    assert.equal(manager.getPreference().storageMode, 'migration_pending');
+
+    fs.cpSync(profile.directory, path.join(replacement, 'Nexfix POS Data'), { recursive: true });
+    nextSelection = replacement;
+    const reconnected = await manager.chooseFolder();
+    assert.equal(reconnected.storageMode, 'migration_pending');
+    assert.equal(reconnected.available, true);
+    assert.equal(reconnected.profileId, profile.manifest.profileId);
+    assert.equal(reconnected.folderPath, fs.realpathSync(replacement));
+    assert.equal(fs.existsSync(path.join(replacement, PRIMARY_MARKER_FILE)), false);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('verified cutover can finish from migration-pending mode and writes the durable primary marker', async () => {
+  const root = temporaryDirectory();
+  const userData = path.join(root, 'user-data');
+  const selected = path.join(root, 'shop-data');
+  fs.mkdirSync(selected);
+  const app = { getPath: () => userData };
+  const BrowserWindow = { getAllWindows: () => [] };
+  const dialog = { showOpenDialog: async () => ({ canceled: false, filePaths: [selected] }) };
+  try {
+    const manager = createOverflowFolderManager({ app, dialog, BrowserWindow });
+    await manager.chooseFolder();
+    const profile = createManagedProfileDirectory(selected, 'Nexfix POS Data', {
+      profileId: require('node:crypto').randomUUID(),
+      label: 'NexFix Pending Migration',
+    });
+    manager.markMigrationPending(profile.directory, profile.manifest.profileId);
+
+    const primary = manager.markPrimary(profile.directory, profile.manifest.profileId);
+    assert.equal(primary.storageMode, 'folder_primary');
+    assert.equal(primary.profileId, profile.manifest.profileId);
+    assert.equal(fs.existsSync(path.join(selected, PRIMARY_MARKER_FILE)), true);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('verified profile cutover persists folder-primary mode and can safely roll back before release', async () => {
   const root = temporaryDirectory();
   const userData = path.join(root, 'user-data');
