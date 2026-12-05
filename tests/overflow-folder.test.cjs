@@ -112,6 +112,10 @@ test('migration-pending pointer is persisted locally before migration and surviv
     assert.equal(pending.profileId, profile.manifest.profileId);
     assert.equal(pending.profileDirectory, profile.directory);
     assert.equal(fs.existsSync(path.join(selected, PRIMARY_MARKER_FILE)), false);
+    assert.throws(
+      () => manager.markIndexedDBPrimary(profile.manifest.profileId),
+      /migration has started; refusing to reopen/,
+    );
 
     const saved = JSON.parse(fs.readFileSync(manager.configPath, 'utf8'));
     assert.equal(saved.storageMode, 'migration_pending');
