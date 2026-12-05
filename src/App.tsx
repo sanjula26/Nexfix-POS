@@ -834,6 +834,12 @@ function DesktopOverflowFolderSetup({ children }: { children: ReactNode }) {
                 : 'Nexfix has stopped POS instead of opening an older IndexedDB copy. Reconnect the original folder or restore the verified profile before continuing.'}
             </p>
             <p role="alert" className="mt-4 rounded-lg bg-red-50 p-3 text-sm text-red-700 dark:bg-red-400/10 dark:text-red-200">{primaryStorageError}</p>
+            {interruptedMigration && (
+              <button type="button" onClick={() => void chooseFolder()} disabled={choosing || !desktopApi?.choosePOSOverflowFolder}
+                className="mt-5 flex w-full items-center justify-center gap-2 rounded-xl border border-red-300 px-4 py-3 text-sm font-extrabold text-red-700 disabled:opacity-60 dark:border-red-300/30 dark:text-red-200">
+                {choosing ? 'Checking original folder…' : 'Reconnect / recheck original storage'}
+              </button>
+            )}
           </div>
         </div>
       );
