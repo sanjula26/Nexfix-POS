@@ -20,13 +20,13 @@ function isPathInside(parent, candidate) {
 }
 
 function readQaProcessRestartFixture() {
-  const modeArgument = process.argv.find(value => value.startsWith('--nexfix-qa-process-restart='));
-  if (!modeArgument) return null;
-  const mode = modeArgument.slice('--nexfix-qa-process-restart='.length);
-  const phaseArgument = process.argv.find(value => value.startsWith('--nexfix-qa-process-phase='));
-  const rootArgument = process.argv.find(value => value.startsWith('--nexfix-qa-process-root='));
-  const phase = phaseArgument?.slice('--nexfix-qa-process-phase='.length);
-  const requestedRoot = rootArgument?.slice('--nexfix-qa-process-root='.length);
+  // These opt-in environment variables are supplied only by the Windows CI
+  // harness. Requiring RUNNER_TEMP below prevents the fixture from redirecting
+  // the QA app userData to an arbitrary or production location.
+  const mode = process.env.NEXFIX_QA_PROCESS_RESTART;
+  if (!mode) return null;
+  const phase = process.env.NEXFIX_QA_PROCESS_PHASE;
+  const requestedRoot = process.env.NEXFIX_QA_PROCESS_ROOT;
   if (!['seed', 'resume'].includes(mode) || !QA_RESTART_PHASES.has(phase) ||
       typeof requestedRoot !== 'string' || !requestedRoot.trim() ||
       !process.env.RUNNER_TEMP) {
