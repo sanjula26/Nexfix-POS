@@ -155,6 +155,7 @@ function registerQaStorageIpc() {
     safeStorage,
     isTrustedRenderer: isTrustedQaRenderer,
     getConfiguredStorageRoot: getFolderPreference,
+    markOverflowFolderMigrationPending: (directory, profileId) => overflowFolderManager.markMigrationPending(directory, profileId),
     markOverflowFolderPrimary: (directory, profileId) => overflowFolderManager.markPrimary(directory, profileId),
     markOverflowFolderIndexedDBPrimary: (profileId) => overflowFolderManager.markIndexedDBPrimary(profileId),
   });
