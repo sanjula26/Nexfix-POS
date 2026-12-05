@@ -143,7 +143,11 @@ async function runPhase(executable, tempRoot, phase) {
     if (resumeProcess && resumeProcess.child.exitCode === null && resumeProcess.child.signalCode === null) {
       try { await killProcessTree(resumeProcess); } catch {}
     }
-    fs.rmSync(root, { recursive: true, force: true });
+    // Do not recursively delete the encrypted POS fixture here. The production
+    // profile ACL intentionally removes inherited permissions and restricts
+    // access to the test user + SYSTEM. Hosted GitHub runners discard the whole
+    // RUNNER_TEMP tree when the job ends, so leaving this unique disposable root
+    // until runner teardown is safer than weakening ACLs for test cleanup.
   }
 }
 
