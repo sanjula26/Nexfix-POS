@@ -443,7 +443,7 @@ test('IPC refuses arbitrary paths and does not permit multiple active profiles',
 });
 
 
-test('reopening an interrupted pre-cutover profile starts a fresh journal from the IndexedDB source', async (t) => {
+test('reopening an interrupted pre-cutover profile preserves its journal and refuses a fresh IndexedDB migration', async (t) => {
   const purposes = ['app_state', 'sync_queue', 'meta', 'restore_checkpoint'];
   const details = { revision: 1, bytes: 12, sha256: 'a'.repeat(64) };
 
@@ -493,10 +493,12 @@ test('reopening an interrupted pre-cutover profile starts a fresh journal from t
       safeStorage: safeStorage(),
       isTrustedRenderer: () => true,
       platform: 'linux',
+      markOverflowFolderMigrationPending: (directory, profileId) => ({
+        ok: true, available: true, storageMode: 'migration_pending', profileId, profileDirectory: directory,
+      }),
       markOverflowFolderPrimary: (directory, profileId) => ({
         ok: true, available: true, storageMode: 'folder_primary', profileId, profileDirectory: directory,
       }),
-      markOverflowFolderIndexedDBPrimary: () => ({ ok: true, storageMode: 'indexeddb' }),
     });
     const event = { sender: { mainFrame: {} }, senderFrame: {} };
     const callAfterRestart = (channel, payload) => handlers.get(channel)(event, payload);
@@ -511,12 +513,15 @@ test('reopening an interrupted pre-cutover profile starts a fresh journal from t
     });
     assert.equal(unlocked.ok, true, interruptedPhase);
 
+    const beforeRetry = await callAfterRestart('pos-profile:migration:status');
+    assert.equal(beforeRetry.ok, true, interruptedPhase);
+    assert.equal(beforeRetry.journal.phase, interruptedPhase);
+
     const retried = await callAfterRestart('pos-profile:migration:begin');
-    assert.equal(retried.ok, true, interruptedPhase);
-    assert.equal(retried.journal.phase, 'snapshotting', interruptedPhase);
-    for (const purpose of purposes) {
-      assert.deepEqual(retried.journal.entries[purpose], { status: 'pending' }, interruptedPhase + ':' + purpose);
-    }
+    assert.equal(retried.ok, false, interruptedPhase);
+    assert.match(retried.error, /interrupted POS migration journal already exists/, interruptedPhase);
+    const afterRejectedRetry = await callAfterRestart('pos-profile:migration:status');
+    assert.deepEqual(afterRejectedRetry.journal, beforeRetry.journal, interruptedPhase + ': no old journal data may be overwritten');
     restartedApi.clearSelections();
   }
 });
@@ -547,10 +552,12 @@ test('persists interrupted migration journal across independent process exit and
       },
       isTrustedRenderer: () => true,
       platform: 'linux',
+      markOverflowFolderMigrationPending: (directory, profileId) => ({
+        ok: true, available: true, storageMode: 'migration_pending', profileId, profileDirectory: directory,
+      }),
       markOverflowFolderPrimary: (directory, profileId) => ({
         ok: true, available: true, storageMode: 'folder_primary', profileId, profileDirectory: directory,
       }),
-      markOverflowFolderIndexedDBPrimary: () => ({ ok: true, storageMode: 'indexeddb' }),
     });
     const event = { sender: { mainFrame: {} }, senderFrame: {} };
     const call = (channel, payload) => handlers.get(channel)(event, payload);
@@ -612,17 +619,16 @@ test('persists interrupted migration journal across independent process exit and
         throw new Error('The interrupted migration phase was not persisted across process exit.');
       }
       const retried = await call('pos-profile:migration:begin');
-      if (!retried.ok || retried.journal.phase !== 'snapshotting') {
-        throw new Error('Interrupted migration did not restart from the IndexedDB source.');
+      if (retried.ok || !/interrupted POS migration journal already exists/.test(retried.error || '')) {
+        throw new Error('Interrupted migration must not restart from the older IndexedDB source.');
       }
-      for (const purpose of purposes) {
-        if (retried.journal.entries[purpose].status !== 'pending') {
-          throw new Error('Interrupted migration retained an unverified copy for ' + purpose);
-        }
+      const stillPersisted = await call('pos-profile:migration:status');
+      if (!stillPersisted.ok || stillPersisted.journal?.phase !== phase) {
+        throw new Error('The interrupted migration journal changed after a rejected restart attempt.');
       }
       process.stdout.write(JSON.stringify({
-        phase: retried.journal.phase,
-        pendingEntries: Object.keys(retried.journal.entries).filter(key => retried.journal.entries[key].status === 'pending').length,
+        phase: stillPersisted.journal.phase,
+        beginRejected: true,
       }));
       api.clearSelections();
     }
@@ -688,6 +694,6 @@ test('persists interrupted migration journal across independent process exit and
     // A separate Node process now rediscovers the encrypted profile from disk
     // after forced termination and resumes migration from the IndexedDB source.
     const resumed = runChild('resume');
-    assert.deepEqual(resumed, { phase: 'snapshotting', pendingEntries: 4 }, phase + ': relaunch recovery');
+    assert.deepEqual(resumed, { phase, beginRejected: true }, phase + ': relaunch must preserve interrupted migration journal');
   }
 });
