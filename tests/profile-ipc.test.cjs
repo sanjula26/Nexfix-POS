@@ -34,17 +34,32 @@ function setup(t, useConfiguredRoot = false, configuredAvailable = true) {
   } };
   const BrowserWindow = { getAllWindows: () => [] };
   let trusted = true;
+  let migrationPendingResult = null;
+  let primaryResult = null;
+  let rollbackCalls = 0;
+  const migrationPendingCalls = [];
   const api = registerPOSProfileIpc({
     ipcMain, dialog, BrowserWindow, safeStorage: safeStorage(),
     isTrustedRenderer: () => trusted, platform: 'linux',
     getConfiguredStorageRoot: useConfiguredRoot ? () => ({ ok: true, configured: true, available: configuredAvailable, folderPath: root }) : undefined,
-    markOverflowFolderMigrationPending: (directory, profileId) => ({ ok: true, available: true, storageMode: 'migration_pending', profileId, profileDirectory: directory }),
-    markOverflowFolderPrimary: (directory, profileId) => ({ ok: true, available: true, storageMode: 'folder_primary', profileId, profileDirectory: directory }),
-    markOverflowFolderIndexedDBPrimary: () => ({ ok: true, storageMode: 'indexeddb' }),
+    markOverflowFolderMigrationPending: (directory, profileId) => {
+      migrationPendingCalls.push({ directory, profileId });
+      return migrationPendingResult || { ok: true, available: true, storageMode: 'migration_pending', profileId, profileDirectory: directory };
+    },
+    markOverflowFolderPrimary: (directory, profileId) =>
+      primaryResult || { ok: true, available: true, storageMode: 'folder_primary', profileId, profileDirectory: directory },
+    markOverflowFolderIndexedDBPrimary: () => { rollbackCalls += 1; return { ok: true, storageMode: 'indexeddb' }; },
   });
   const event = { sender: { mainFrame: {} }, senderFrame: {} };
   const call = (channel, payload) => handlers.get(channel)(event, payload);
-  return { root, handlers, api, call, setTrusted: value => { trusted = value; }, dialogCalls: () => dialogCalls };
+  return {
+    root, handlers, api, call, migrationPendingCalls,
+    setTrusted: value => { trusted = value; },
+    setMigrationPendingResult: value => { migrationPendingResult = value; },
+    setPrimaryResult: value => { primaryResult = value; },
+    get rollbackCalls() { return rollbackCalls; },
+    dialogCalls: () => dialogCalls,
+  };
 }
 
 test('new POS profile is not persisted until recovery-key acknowledgement and passphrase verification', async (t) => {
@@ -265,6 +280,60 @@ test('trusted IPC supports choose, discover, create, encrypted read/write, lock 
   assert.equal((await ctx.call('pos-profile:status')).unlocked, true);
 });
 
+test('migration begin refuses to write the encrypted journal unless the local pending pointer is committed', async (t) => {
+  const ctx = setup(t);
+  await ctx.call('pos-profile:choose-storage-root');
+  const created = await ctx.call('pos-profile:create', {
+    storageRoot: ctx.root,
+    directoryName: 'Pending Marker Required',
+    label: 'NexFix Pending Marker Shop',
+    passphrase: 'Nexfix-IPC-Lock-2026',
+  });
+  ctx.setMigrationPendingResult({
+    ok: true,
+    available: true,
+    storageMode: 'indexeddb',
+    profileId: created.profile.profileId,
+  });
+
+  const started = await ctx.call('pos-profile:migration:begin');
+  assert.equal(started.ok, false);
+  assert.match(started.error, /local POS migration-pending marker/);
+  assert.equal((await ctx.call('pos-profile:migration:status')).journal, null);
+  assert.equal(ctx.migrationPendingCalls.length, 1);
+});
+
+test('cutover failure never rolls a partially migrated POS profile back to IndexedDB', async (t) => {
+  const ctx = setup(t);
+  await ctx.call('pos-profile:choose-storage-root');
+  const created = await ctx.call('pos-profile:create', {
+    storageRoot: ctx.root,
+    directoryName: 'No Stale Rollback',
+    label: 'NexFix No Stale Rollback',
+    passphrase: 'Nexfix-IPC-Lock-2026',
+  });
+  const started = await ctx.call('pos-profile:migration:begin');
+  assert.equal(started.ok, true);
+
+  await ctx.call('pos-profile:migration:transition', { nextPhase: 'copying' });
+  const purposes = ['app_state', 'sync_queue', 'meta', 'restore_checkpoint'];
+  const details = { revision: 1, bytes: 12, sha256: 'a'.repeat(64) };
+  for (const purpose of purposes) await ctx.call('pos-profile:migration:record-copy', { purpose, details });
+  await ctx.call('pos-profile:migration:transition', { nextPhase: 'verifying' });
+  for (const purpose of purposes) await ctx.call('pos-profile:migration:record-verification', { purpose, details });
+  const ready = await ctx.call('pos-profile:migration:transition', { nextPhase: 'ready_to_cutover' });
+  assert.equal(ready.journal.phase, 'ready_to_cutover');
+
+  ctx.setPrimaryResult({ ok: false, available: false, storageMode: 'migration_pending', error: 'injected marker write failure' });
+  const failed = await ctx.call('pos-profile:migration:transition', { nextPhase: 'folder_primary' });
+  assert.equal(failed.ok, false);
+  assert.equal(failed.code, 'ERR_POS_STORAGE_CUTOVER_UNCERTAIN');
+  assert.equal(ctx.rollbackCalls, 0);
+  const journal = await ctx.call('pos-profile:migration:status');
+  assert.equal(journal.journal.phase, 'ready_to_cutover');
+  assert.equal(ctx.migrationPendingCalls.length, 1);
+});
+
 test('migration journal IPC enforces copy, verification and cutover ordering', async (t) => {
   const ctx = setup(t);
   await ctx.call('pos-profile:choose-storage-root');
@@ -279,6 +348,10 @@ test('migration journal IPC enforces copy, verification and cutover ordering', a
   const started = await ctx.call('pos-profile:migration:begin');
   assert.equal(started.ok, true);
   assert.equal(started.journal.phase, 'snapshotting');
+  assert.deepEqual(ctx.migrationPendingCalls, [{
+    directory: created.profile.directory,
+    profileId: created.profile.profileId,
+  }], 'the local fail-closed pointer must be committed before the encrypted journal begins');
   const invalidCutover = await ctx.call('pos-profile:migration:transition', { nextPhase: 'folder_primary' });
   assert.equal(invalidCutover.ok, false);
 
