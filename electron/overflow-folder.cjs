@@ -86,12 +86,12 @@ function createOverflowFolderManager(options = {}) {
       };
     }
     const storageMode = saved.storageMode;
-    if (storageMode !== 'indexeddb' && storageMode !== 'folder_primary') {
+    if (!['indexeddb', 'migration_pending', 'folder_primary'].includes(storageMode)) {
       throw new Error('The saved POS storage mode is invalid; storage startup must be repaired.');
     }
     const profileDirectoryName = saved.profileDirectoryName ?? null;
     const profileId = saved.profileId ?? null;
-    if (storageMode === 'folder_primary' &&
+    if (['migration_pending', 'folder_primary'].includes(storageMode) &&
         (typeof profileDirectoryName !== 'string' || !profileDirectoryName ||
          pathApi.isAbsolute(profileDirectoryName) || profileDirectoryName === '.' ||
          profileDirectoryName === '..' || profileDirectoryName.includes(pathApi.sep) ||
@@ -110,8 +110,8 @@ function createOverflowFolderManager(options = {}) {
         version: CONFIG_VERSION,
         folderPath: config.folderPath,
         storageMode: config.storageMode || 'indexeddb',
-        profileDirectoryName: config.storageMode === 'folder_primary' ? config.profileDirectoryName : null,
-        profileId: config.storageMode === 'folder_primary' ? config.profileId : null,
+        profileDirectoryName: ['migration_pending', 'folder_primary'].includes(config.storageMode) ? config.profileDirectoryName : null,
+        profileId: ['migration_pending', 'folder_primary'].includes(config.storageMode) ? config.profileId : null,
       }), { encoding: 'utf8', flag: 'wx', mode: 0o600 });
       try { fsApi.chmodSync(temporaryPath, 0o600); } catch {}
       fsApi.renameSync(temporaryPath, configPath);
@@ -226,7 +226,7 @@ function createOverflowFolderManager(options = {}) {
         ...base,
         available: false,
         folderPath: null,
-        profileDirectory: config.storageMode === 'folder_primary'
+        profileDirectory: ['migration_pending', 'folder_primary'].includes(config.storageMode)
           ? pathApi.join(config.folderPath, config.profileDirectoryName)
           : null,
         error: error instanceof Error ? error.message : 'The saved overflow folder is unavailable.',
@@ -240,6 +240,13 @@ function createOverflowFolderManager(options = {}) {
         }
         const profileDirectory = assertPrimaryProfileAtRoot(canonical, config.profileDirectoryName, config.profileId);
         if (!marker) writePrimaryMarker(canonical, config.profileDirectoryName, config.profileId);
+        return { ...base, available: true, folderPath: canonical, profileDirectory };
+      }
+      if (config.storageMode === 'migration_pending') {
+        if (marker) {
+          throw new Error('The migration-pending pointer conflicts with an existing primary marker. POS startup is blocked until storage is reconciled.');
+        }
+        const profileDirectory = assertPrimaryProfileAtRoot(canonical, config.profileDirectoryName, config.profileId);
         return { ...base, available: true, folderPath: canonical, profileDirectory };
       }
       if (marker) {
@@ -260,10 +267,10 @@ function createOverflowFolderManager(options = {}) {
     } catch (error) {
       return {
         ...base,
-        storageMode: config.storageMode === 'folder_primary' ? 'folder_primary' : 'unknown',
+        storageMode: ['migration_pending', 'folder_primary'].includes(config.storageMode) ? config.storageMode : 'unknown',
         available: false,
         folderPath: null,
-        profileDirectory: config.storageMode === 'folder_primary'
+        profileDirectory: ['migration_pending', 'folder_primary'].includes(config.storageMode)
           ? pathApi.join(config.folderPath, config.profileDirectoryName)
           : null,
         error: error instanceof Error ? error.message : 'The saved POS storage pointer could not be verified.',
@@ -275,8 +282,8 @@ function createOverflowFolderManager(options = {}) {
     const current = readConfig();
     const window = BrowserWindow.getAllWindows()[0];
     const result = await dialog.showOpenDialog(window || undefined, {
-      title: current?.storageMode === 'folder_primary'
-        ? 'Reconnect the existing Nexfix POS primary storage folder'
+      title: ['migration_pending', 'folder_primary'].includes(current?.storageMode)
+        ? 'Reconnect the original Nexfix POS storage folder'
         : 'Choose Nexfix POS overflow storage folder',
       buttonLabel: 'Use this folder',
       properties: ['openDirectory', 'createDirectory'],
@@ -286,16 +293,21 @@ function createOverflowFolderManager(options = {}) {
     }
     const folderPath = validateFolder(result.filePaths[0], { fsApi, pathApi });
     const marker = readPrimaryMarker(folderPath);
-    if (current?.storageMode === 'folder_primary' || marker) {
-      const profileDirectoryName = current?.storageMode === 'folder_primary'
+    if (['migration_pending', 'folder_primary'].includes(current?.storageMode) || marker) {
+      const profileDirectoryName = ['migration_pending', 'folder_primary'].includes(current?.storageMode)
         ? current.profileDirectoryName
         : marker.profileDirectoryName;
-      const profileId = current?.storageMode === 'folder_primary'
+      const profileId = ['migration_pending', 'folder_primary'].includes(current?.storageMode)
         ? current.profileId
         : marker.profileId;
       assertPrimaryProfileAtRoot(folderPath, profileDirectoryName, profileId);
-      if (!marker) writePrimaryMarker(folderPath, profileDirectoryName, profileId);
-      saveConfig({ folderPath, storageMode: 'folder_primary', profileDirectoryName, profileId });
+      if (current?.storageMode === 'migration_pending') {
+        if (marker) throw new Error('The migration-pending folder unexpectedly contains a primary marker. POS remains blocked.');
+        saveConfig({ folderPath, storageMode: 'migration_pending', profileDirectoryName, profileId });
+      } else {
+        if (!marker) writePrimaryMarker(folderPath, profileDirectoryName, profileId);
+        saveConfig({ folderPath, storageMode: 'folder_primary', profileDirectoryName, profileId });
+      }
     } else {
       saveConfig({ folderPath, storageMode: 'indexeddb' });
     }
@@ -305,8 +317,10 @@ function createOverflowFolderManager(options = {}) {
   function markPrimary(profileDirectory, profileId) {
     const current = readConfig();
     if (!current?.folderPath) throw new Error('Choose the POS overflow folder before marking it primary.');
-    if (current.storageMode === 'folder_primary' && current.profileId !== profileId) {
-      throw new Error('A different POS profile is already the primary storage.');
+    if (['migration_pending', 'folder_primary'].includes(current.storageMode) &&
+        (current.profileId !== profileId ||
+         (current.profileDirectoryName && pathApi.basename(profileDirectory) !== current.profileDirectoryName))) {
+      throw new Error('A different POS profile is already configured for storage migration.');
     }
     const root = validateFolder(current.folderPath, { fsApi, pathApi });
     const stat = fsApi.lstatSync(profileDirectory);
@@ -339,24 +353,68 @@ function createOverflowFolderManager(options = {}) {
     return getPreference();
   }
 
+  function markMigrationPending(profileDirectory, profileId) {
+    const current = readConfig();
+    if (!current?.folderPath) throw new Error('Choose the POS overflow folder before starting storage migration.');
+    if (current.storageMode === 'folder_primary') {
+      throw new Error('The encrypted folder is already the primary POS storage.');
+    }
+    if (current.storageMode === 'migration_pending' &&
+        (current.profileId !== profileId || pathApi.basename(profileDirectory) !== current.profileDirectoryName)) {
+      throw new Error('A different POS profile already has a pending storage migration.');
+    }
+    if (current.storageMode !== 'indexeddb' && current.storageMode !== 'migration_pending') {
+      throw new Error('The POS storage pointer is not safe for migration.');
+    }
+    const root = validateFolder(current.folderPath, { fsApi, pathApi });
+    const stat = fsApi.lstatSync(profileDirectory);
+    if (!stat.isDirectory() || stat.isSymbolicLink()) {
+      throw new Error('The POS profile directory is not a normal folder.');
+    }
+    const canonicalProfileDirectory = fsApi.realpathSync(profileDirectory);
+    const relative = pathApi.relative(root, canonicalProfileDirectory);
+    if (!relative || relative.startsWith('..') || pathApi.isAbsolute(relative) ||
+        relative.includes(pathApi.sep)) {
+      throw new Error('The pending POS profile must be a direct child of the selected overflow folder.');
+    }
+    const manifest = readProfileManifest(canonicalProfileDirectory);
+    if (manifest.profileId !== profileId) {
+      throw new Error('The POS profile identity does not match the pending storage profile.');
+    }
+    const marker = readPrimaryMarker(root);
+    if (marker) {
+      throw new Error('A primary POS marker already exists; refusing to begin a second migration.');
+    }
+    saveConfig({
+      folderPath: root,
+      storageMode: 'migration_pending',
+      profileDirectoryName: relative,
+      profileId,
+    });
+    return getPreference();
+  }
+
   function markIndexedDBPrimary(profileId) {
     const current = readConfig();
     if (!current?.folderPath) throw new Error('The POS storage folder pointer is unavailable; refusing an unsafe rollback.');
     if (current.storageMode === 'indexeddb') return getPreference();
-    if (current.storageMode !== 'folder_primary' || current.profileId !== profileId) {
-      throw new Error('The primary POS profile pointer changed; refusing an unsafe rollback.');
+    if (!['folder_primary', 'migration_pending'].includes(current.storageMode) || current.profileId !== profileId) {
+      throw new Error('The POS profile pointer changed; refusing an unsafe rollback.');
     }
     const root = validateFolder(current.folderPath, { fsApi, pathApi });
     const marker = readPrimaryMarker(root);
     if (marker && marker.profileId !== profileId) {
       throw new Error('The primary POS marker changed; refusing an unsafe rollback.');
     }
+    if (current.storageMode === 'migration_pending' && marker) {
+      throw new Error('The pending POS storage folder unexpectedly contains a primary marker; refusing an unsafe rollback.');
+    }
     saveConfig({ folderPath: root, storageMode: 'indexeddb' });
     if (marker) removePrimaryMarker(root, profileId);
     return getPreference();
   }
 
-  return { getPreference, chooseFolder, markPrimary, markIndexedDBPrimary, configPath };
+  return { getPreference, chooseFolder, markPrimary, markMigrationPending, markIndexedDBPrimary, configPath };
 }
 
 function registerOverflowFolderIpc(options = {}) {
