@@ -83,6 +83,13 @@ function harness(options: {
       reads.push(purpose);
       return source[purpose] ?? null;
     },
+    transitionToReadyToCutover: async () => {
+      const current = await journalPromise;
+      if (!current) throw new Error('No migration journal.');
+      const updated: DesktopPOSMigrationJournal = { ...current, phase: 'ready_to_cutover' };
+      journalPromise = Promise.resolve(updated);
+      return updated;
+    },
     transitionToFolderPrimary: async () => {
       transitions += 1;
       const current = await journalPromise;
@@ -107,6 +114,33 @@ test('restart from a committed folder marker and ready_to_cutover journal verifi
   assert.deepEqual(h.reads, purposes);
   assert.equal(h.transitions, 1);
   assert.equal(h.activations, 1);
+});
+
+test('restart from verifying when all four domains were durably verified completes cutover before adapter activation', async () => {
+  const h = harness({ phase: 'verifying' });
+  await verifyAndActivatePrimaryProfile({ profileId }, directory, h.dependencies);
+  assert.deepEqual(h.reads, purposes);
+  assert.equal(h.transitions, 1);
+  assert.equal(h.activations, 1);
+});
+
+test('does not resume a verifying journal when even one domain is not verified', async () => {
+  const journal = await makeJournal('verifying');
+  const incomplete = {
+    ...journal,
+    entries: {
+      ...journal.entries,
+      restore_checkpoint: { ...journal.entries.restore_checkpoint, status: 'copied' as const },
+    },
+  };
+  const h = harness({ journal: incomplete });
+  await assert.rejects(
+    verifyAndActivatePrimaryProfile({ profileId }, directory, h.dependencies),
+    /interrupted before all data was verified/,
+  );
+  assert.deepEqual(h.reads, []);
+  assert.equal(h.transitions, 0);
+  assert.equal(h.activations, 0);
 });
 
 test('restart after folder_primary journal commit re-verifies files and activates adapter without a second cutover', async () => {
