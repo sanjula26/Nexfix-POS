@@ -162,9 +162,11 @@ async function refreshFolderStatus(): Promise<void> {
       } else {
         profileButton.disabled = true;
         injectButton.disabled = true;
-        result.textContent = 'This QA folder is already marked primary. Do not inject another quota event.';
+        result.textContent = folder.storageMode === 'migration_pending'
+          ? 'A previous QA migration is pending recovery. Do not inject another quota event; reconnect and restart the QA shell before continuing.'
+          : 'This QA folder is already marked primary. Do not inject another quota event.';
       }
-    } else if (folder.storageMode === 'folder_primary') {
+    } else if (folder.storageMode === 'folder_primary' || folder.storageMode === 'migration_pending') {
       chooseButton.disabled = folder.available === true;
       profileButton.disabled = true;
       injectButton.disabled = true;
