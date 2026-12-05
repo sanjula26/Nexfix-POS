@@ -154,7 +154,11 @@ function createQaDialogAdapter() {
   return {
     showOpenDialog: async (parent, options = {}) => {
       if (qaProcessRestartFixture && qaProcessRestartFixture.mode === 'seed') {
-        return { canceled: false, filePaths: [qaProcessRestartFixture.folderParent] };
+        const prepared = await prepareQaFolder({
+          selectedPath: qaProcessRestartFixture.folderParent,
+          protectedRoots: protectedStorageRoots(),
+        });
+        return { canceled: false, filePaths: [prepared.folderPath] };
       }
       const selection = await dialog.showOpenDialog(parent || undefined, {
         ...options,
