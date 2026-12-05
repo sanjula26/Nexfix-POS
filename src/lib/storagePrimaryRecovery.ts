@@ -72,7 +72,8 @@ async function sha256Hex(value: string): Promise<string> {
  * This is the startup/restart gate: the renderer must not activate the folder-backed
  * POS adapter until the unlocked profile matches the configured pointer, all four
  * encrypted payloads match their verified journal metadata and schemas, and the
- * durable journal is in (or can safely advance from) ready_to_cutover.
+ * durable journal is in folder_primary/ready_to_cutover or is in verifying with
+ * all four domains durably verified.
  */
 export async function verifyAndActivatePrimaryProfile(
   status: PrimaryProfileFolderStatus,
