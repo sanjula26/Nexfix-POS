@@ -1,10 +1,19 @@
 import { runAutomaticPOSOverflowMigration } from '../../src/lib/storageOverflowAutoMigration.ts';
+import { migrateIndexedDBToEncryptedPOSFolder } from '../../src/lib/storageOverflowMigration.ts';
 import {
-  runEncryptedPOSFolderMigration,
-  type MigrationDependencies,
-} from '../../src/lib/storageOverflowMigrationCore.ts';
+  idbClearQueue,
+  idbClearRestoreCheckpoint,
+  idbEnqueueDetailed,
+  idbGetMetaDetailed,
+  idbInspectExistingState,
+  idbListQueue,
+  idbLoadRestoreCheckpoint,
+  idbSaveRestoreCheckpointDetailed,
+  idbSaveStateDetailed,
+  idbSetMetaDetailed,
+} from '../../src/lib/db.ts';
+import type { POSState } from '../../src/lib/types.ts';
 import {
-  beginDesktopPOSStorageMigration,
   createDesktopPOSProfile,
   discoverDesktopPOSProfiles,
   getConfiguredPOSOverflowFolder,
@@ -12,16 +21,10 @@ import {
   getDesktopPOSProfileStatus,
   lockDesktopPOSProfile,
   readDesktopProfilePayload,
-  recordDesktopPOSMigrationCopy,
-  recordDesktopPOSMigrationVerification,
-  transitionDesktopPOSStorageMigration,
   unlockDesktopPOSProfileWithOS,
   writeDesktopProfilePayload,
 } from '../../src/lib/desktopProfileStorage.ts';
-import {
-  dispatchStorageQuotaWarning,
-  subscribeToStorageQuotaWarnings,
-} from '../../src/lib/storageOverflowEvents.ts';
+import { subscribeToStorageQuotaWarnings } from '../../src/lib/storageOverflowEvents.ts';
 
 const chooseButton = document.getElementById('choose-folder') as HTMLButtonElement;
 const profileButton = document.getElementById('create-profile') as HTMLButtonElement;
@@ -29,17 +32,20 @@ const injectButton = document.getElementById('inject-quota') as HTMLButtonElemen
 const result = document.getElementById('result') as HTMLParagraphElement;
 const folderPathElement = document.getElementById('folder-path') as HTMLElement;
 
-const QA_DATABASE = 'nexfix_storage_qa_fixture_v1';
+const POS_DATABASE = 'nexfix_pos_db';
+const POS_STATE_STORE = 'app_state';
 let selectedFolder: string | null = null;
 let profileReady = false;
 let injectionUsed = false;
 let quotaEventReceived = false;
+let migrationCompleted = false;
+let latestStateForMigration: POSState | null = null;
 let migrationPromise: Promise<void> | null = null;
 
 subscribeToStorageQuotaWarnings(window, detail => {
   if (detail.reason !== 'quota_exceeded' || migrationPromise) return;
   quotaEventReceived = true;
-  result.textContent = 'Quota warning received. Starting the real automatic encrypted-folder migration coordinator…';
+  result.textContent = 'Real IndexedDB write failure detected. Starting the automatic encrypted-folder migration coordinator…';
   migrationPromise = runAutomaticPOSOverflowMigration({
     getFolder: getConfiguredPOSOverflowFolder,
     discoverProfiles: async root => {
@@ -48,13 +54,24 @@ subscribeToStorageQuotaWarnings(window, detail => {
     },
     getProfileStatus: getDesktopPOSProfileStatus,
     unlockWithOS: unlockDesktopPOSProfileWithOS,
-    migrate: async () => { await migrateQaFixtureToEncryptedFolder(); },
+    migrate: async () => {
+      const latestState = latestStateForMigration;
+      if (!latestState) throw new Error('The QA in-memory latest-state fixture is missing.');
+      await migrateIndexedDBToEncryptedPOSFolder(async () => ({
+        latestState,
+        stateSaved: false,
+        queueSaved: false,
+        failureKind: 'quota_exceeded',
+        release: () => undefined,
+      }));
+    },
   }).then(async outcome => {
     if (outcome.status === 'migrated') {
-      result.textContent = 'PASS: automatic migration completed for profile ' + outcome.profileId + '. All four encrypted domains were read back and verified; IndexedDB fixture remains intact.';
+      migrationCompleted = true;
+      result.textContent = 'PASS: production IndexedDB failure handling triggered automatic migration. All four encrypted domains were verified and the folder-backed database adapter is active.';
       await refreshFolderStatus();
     } else if (outcome.status === 'unlock_required') {
-      result.textContent = 'BLOCKED: Windows OS unlock is unavailable. Manual passphrase/recovery-key unlock is required for ' + outcome.profileDirectory + '.';
+      result.textContent = 'BLOCKED: Windows OS unlock is unavailable. Manual profile unlock is required for ' + outcome.profileDirectory + '.';
     } else {
       throw new Error('The automatic encrypted-folder migration did not complete.');
     }
@@ -64,98 +81,65 @@ subscribeToStorageQuotaWarnings(window, detail => {
   });
 });
 
-function openQaDatabase(): Promise<IDBDatabase> {
+function injectOneShotQuotaFailure(latestState: POSState): Promise<void> {
+  return (async () => {
+    const originalTransaction = IDBDatabase.prototype.transaction;
+    let injected = false;
+    IDBDatabase.prototype.transaction = function (...args: Parameters<IDBDatabase['transaction']>) {
+      const names = Array.isArray(args[0]) ? args[0] : [args[0]];
+      if (!injected && args[1] === 'readwrite' && names.some(name => String(name) === POS_STATE_STORE)) {
+        injected = true;
+        throw new DOMException('Controlled QA-only quota failure; no disk space is consumed.', 'QuotaExceededError');
+      }
+      return originalTransaction.apply(this, args);
+    } as IDBDatabase['transaction'];
+
+    try {
+      const write = await idbSaveStateDetailed(latestState);
+      if (!injected) throw new Error('The one-shot QA injector did not reach the POS app_state transaction.');
+      if (write.ok) throw new Error('The injected QA app_state write unexpectedly committed.');
+      if (write.error.kind !== 'quota_exceeded') {
+        throw new Error('The POS IndexedDB layer did not classify the injected failure as quota_exceeded.');
+      }
+    } finally {
+      IDBDatabase.prototype.transaction = originalTransaction;
+    }
+  })();
+}
+
+function readLegacyIndexedDBState(): Promise<unknown> {
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open(QA_DATABASE, 1);
+    const request = indexedDB.open(POS_DATABASE);
     request.onupgradeneeded = () => {
+      try { request.transaction?.abort(); } catch { /* reject through request.onerror */ }
+    };
+    request.onerror = () => reject(request.error || new Error('Could not reopen the original QA IndexedDB database.'));
+    request.onsuccess = () => {
       const database = request.result;
-      if (!database.objectStoreNames.contains('records')) {
-        database.createObjectStore('records', { keyPath: 'id' });
+      if (!database.objectStoreNames.contains(POS_STATE_STORE)) {
+        database.close();
+        reject(new Error('The original QA IndexedDB state store is missing.'));
+        return;
       }
+      let value: unknown = null;
+      const transaction = database.transaction(POS_STATE_STORE, 'readonly');
+      const rowRequest = transaction.objectStore(POS_STATE_STORE).get('main');
+      rowRequest.onsuccess = () => { value = rowRequest.result?.value ?? null; };
+      rowRequest.onerror = () => reject(rowRequest.error || new Error('Could not read the preserved QA IndexedDB state.'));
+      transaction.oncomplete = () => {
+        database.close();
+        resolve(value);
+      };
+      transaction.onerror = () => {
+        database.close();
+        reject(transaction.error || new Error('Could not verify the preserved QA IndexedDB state.'));
+      };
+      transaction.onabort = () => {
+        database.close();
+        reject(transaction.error || new Error('The preserved QA IndexedDB read was aborted.'));
+      };
     };
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error || new Error('Could not open the disposable QA IndexedDB database.'));
   });
-}
-
-function writeBaseline(database: IDBDatabase, runId: string): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const transaction = database.transaction('records', 'readwrite');
-    transaction.objectStore('records').put({ id: 'baseline:' + runId, value: 'QA-only baseline record' });
-    transaction.oncomplete = () => resolve();
-    transaction.onerror = () => reject(transaction.error || new Error('QA baseline write failed.'));
-    transaction.onabort = () => reject(transaction.error || new Error('QA baseline transaction was aborted.'));
-  });
-}
-
-function injectOneShotQuotaFailure(database: IDBDatabase, runId: string): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const transaction = database.transaction('records', 'readwrite');
-    transaction.objectStore('records').put({ id: 'aborted:' + runId, value: 'This write must not commit.' });
-    const injectedError = new DOMException('Controlled QA quota injection; no disk space is consumed.', 'QuotaExceededError');
-    transaction.addEventListener('abort', () => {
-      if (injectedError.name === 'QuotaExceededError') {
-        dispatchStorageQuotaWarning(window, { reason: 'quota_exceeded' });
-      }
-      resolve();
-    }, { once: true });
-    transaction.addEventListener('complete', () => {
-      reject(new Error('The injected QA transaction unexpectedly committed.'));
-    }, { once: true });
-    transaction.abort();
-  });
-}
-
-function readQaRecord(database: IDBDatabase, id: string): Promise<unknown> {
-  return new Promise((resolve, reject) => {
-    const transaction = database.transaction('records', 'readonly');
-    const request = transaction.objectStore('records').get(id);
-    request.onsuccess = () => resolve(request.result?.value ?? null);
-    request.onerror = () => reject(request.error || new Error('Could not read the disposable QA fixture.'));
-  });
-}
-
-async function migrateQaFixtureToEncryptedFolder(): Promise<void> {
-  const database = await openQaDatabase();
-  try {
-    const latestState = await readQaRecord(database, 'app_state');
-    if (!latestState || typeof latestState !== 'object') throw new Error('The QA app-state fixture is missing.');
-    const snapshot = {
-      queue: await readQaRecord(database, 'sync_queue'),
-      meta: await readQaRecord(database, 'meta'),
-      restoreCheckpoint: await readQaRecord(database, 'restore_checkpoint'),
-    };
-    const dependencies: MigrationDependencies<{ phase: string }, typeof snapshot, unknown> = {
-      getProfileStatus: getDesktopPOSProfileStatus,
-      pauseStorageMaintenance: async () => ({
-        latestState,
-        stateSaved: false,
-        queueSaved: false,
-        release: () => undefined,
-      }),
-      readSnapshot: async () => snapshot,
-      buildPayloads: (current, state, queueSaved) => ({
-        app_state: state,
-        sync_queue: current?.queue ?? [],
-        meta: current?.meta ?? null,
-        restore_checkpoint: current?.restoreCheckpoint ?? null,
-      }),
-      getJournal: getDesktopPOSMigrationJournal,
-      begin: beginDesktopPOSStorageMigration,
-      transition: transitionDesktopPOSStorageMigration,
-      recordCopy: recordDesktopPOSMigrationCopy,
-      recordVerification: recordDesktopPOSMigrationVerification,
-      writePayload: writeDesktopProfilePayload,
-      readPayload: readDesktopProfilePayload,
-      // The trusted migration:folder_primary IPC transition commits the QA
-      // folder marker and encrypted journal atomically before this callback.
-      setFolderPrimary: () => undefined,
-      onCutoverUncertain: message => { result.textContent = message; },
-    };
-    await runEncryptedPOSFolderMigration(dependencies);
-  } finally {
-    database.close();
-  }
 }
 
 function createEphemeralPassphrase(): string {
@@ -272,8 +256,8 @@ profileButton.addEventListener('click', async () => {
     await unlockDesktopPOSProfileWithOS(profileDirectory);
     const osUnlockedRead = await readDesktopProfilePayload('app_state');
     if (osUnlockedRead !== sample) throw new Error('Windows OS unlock did not restore the encrypted QA profile payload.');
-    // Keep the disposable QA profile unlocked so the quota event can exercise
-    // the same OS-unlocked automatic migration path used by the desktop app.
+    // Keep the disposable QA profile unlocked so the transaction-boundary
+    // quota failure can exercise the real IndexedDB error classifier and event.
     profileReady = true;
     injectButton.disabled = false;
     result.textContent = 'PASS: encrypted profile round-trip and Windows OS unlock verified for QA profile ' + profileId + '. Recovery key was not displayed or saved.';
@@ -290,49 +274,77 @@ injectButton.addEventListener('click', async () => {
   injectionUsed = true;
   injectButton.disabled = true;
   const runId = crypto.randomUUID();
-  result.textContent = 'Running one-shot synthetic quota test in the isolated QA database…';
+  result.textContent = 'Preparing the QA POS IndexedDB data domains and injecting one transaction-boundary quota failure…';
 
-  let database: IDBDatabase | null = null;
   try {
-    database = await openQaDatabase();
-    await writeBaseline(database, runId);
-    await new Promise<void>((resolve, reject) => {
-      const transaction = database!.transaction('records', 'readwrite');
-      const store = transaction.objectStore('records');
-      store.put({ id: 'app_state', value: { products: [], users: [], sales: [{ id: 'QA-SALE-' + runId, total: 1250 }], customers: [{ id: 'QA-CUSTOMER-001', balance: 0 }] } });
-      store.put({ id: 'sync_queue', value: [{ id: 'QA-QUEUE-' + runId, ts: new Date().toISOString(), type: 'sale_create', payload: JSON.stringify({ saleId: 'QA-SALE-' + runId }) }] });
-      store.put({ id: 'meta', value: { autoBackupHours: 6, backupCount: 1, lastBackupAt: 'QA-' + runId } });
-      store.put({ id: 'restore_checkpoint', value: null });
-      transaction.oncomplete = () => resolve();
-      transaction.onerror = () => reject(transaction.error || new Error('Could not seed QA migration domains.'));
-      transaction.onabort = () => reject(transaction.error || new Error('QA migration fixture seed was aborted.'));
-    });
-    await injectOneShotQuotaFailure(database, runId);
-    if (!quotaEventReceived || !migrationPromise) throw new Error('The shared quota-warning event did not start migration.');
-    await migrationPromise;
+    await idbClearQueue();
+    await idbClearRestoreCheckpoint();
 
-    // Match the production startup gate's four-domain schema checks after
-    // cutover, so this QA run catches fixture drift before a profile is reused.
-    const migratedState = JSON.parse((await readDesktopProfilePayload('app_state')) || 'null');
-    if (!migratedState || !Array.isArray(migratedState.products) ||
-        !Array.isArray(migratedState.users) || !Array.isArray(migratedState.sales)) {
-      throw new Error('The encrypted QA app-state payload does not match the production startup schema.');
+    const baselineState = {
+      products: [],
+      users: [],
+      sales: [],
+      customers: [],
+    } as unknown as POSState;
+    const latestState = {
+      ...baselineState,
+      sales: [{ id: 'QA-SALE-' + runId, total: 1250, billNo: 'QA-' + runId }],
+    } as unknown as POSState;
+    const checkpoint = {
+      ...baselineState,
+      sales: [{ id: 'QA-CHECKPOINT-' + runId, total: 500 }],
+    } as unknown as POSState;
+
+    const baselineSaved = await idbSaveStateDetailed(baselineState);
+    if (!baselineSaved.ok) throw new Error('Could not seed the QA IndexedDB baseline state: ' + baselineSaved.error.message);
+    const checkpointSaved = await idbSaveRestoreCheckpointDetailed(checkpoint);
+    if (!checkpointSaved.ok) throw new Error('Could not seed the QA restore checkpoint: ' + checkpointSaved.error.message);
+    const queueSaved = await idbEnqueueDetailed({
+      type: 'sale_create',
+      id: 'qa-queue-' + runId,
+      ts: new Date().toISOString(),
+      payload: JSON.stringify({ saleId: 'QA-SALE-' + runId }),
+    });
+    if (!queueSaved.ok) throw new Error('Could not seed the QA offline queue: ' + queueSaved.error.message);
+    const metaSaved = await idbSetMetaDetailed({
+      autoBackupHours: 6,
+      backupCount: 1,
+      lastManualBackupAt: 'QA-' + runId,
+    });
+    if (!metaSaved.ok) throw new Error('Could not seed the QA backup metadata: ' + metaSaved.error.message);
+
+    latestStateForMigration = latestState;
+    await injectOneShotQuotaFailure(latestState);
+    if (!quotaEventReceived || !migrationPromise) {
+      throw new Error('The real IndexedDB error classifier did not dispatch the shared quota-warning event.');
     }
-    const migratedQueue = JSON.parse((await readDesktopProfilePayload('sync_queue')) || 'null');
-    if (!Array.isArray(migratedQueue) || migratedQueue.some(entry =>
-        !entry || typeof entry.id !== 'string' || typeof entry.ts !== 'string' || typeof entry.type !== 'string')) {
-      throw new Error('The encrypted QA offline queue does not match the production QueueOp schema.');
+    await migrationPromise;
+    if (!migrationCompleted) throw new Error('The automatic migration coordinator did not complete.');
+
+    // The production migration adapter must now read the just-migrated
+    // encrypted data, not the old IndexedDB snapshot.
+    const migratedState = await idbInspectExistingState();
+    if (migratedState.status !== 'present' ||
+        JSON.stringify(migratedState.state) !== JSON.stringify(latestState)) {
+      throw new Error(migratedState.status === 'present'
+        ? 'The folder-backed database adapter did not return the latest in-memory POS state.'
+        : 'The folder-backed database adapter could not inspect the migrated POS state: ' +
+          (migratedState.status === 'invalid_state' || migratedState.status === 'unavailable'
+            ? migratedState.reason
+            : migratedState.status));
     }
-    const migratedMeta = JSON.parse((await readDesktopProfilePayload('meta')) || 'null');
-    if (!migratedMeta || !Number.isFinite(migratedMeta.autoBackupHours) ||
-        !Number.isFinite(migratedMeta.backupCount)) {
-      throw new Error('The encrypted QA backup metadata does not match the production startup schema.');
+    const migratedQueue = await idbListQueue();
+    if (!migratedQueue.some(entry => entry.id === 'qa-queue-' + runId) ||
+        !migratedQueue.some(entry => entry.type === 'state_write')) {
+      throw new Error('The encrypted offline queue did not preserve the sale operation and add its recovery state marker.');
     }
-    const migratedCheckpoint = JSON.parse((await readDesktopProfilePayload('restore_checkpoint')) || 'null');
-    if (migratedCheckpoint !== null &&
-        (!Array.isArray(migratedCheckpoint.products) || !Array.isArray(migratedCheckpoint.users) ||
-         !Array.isArray(migratedCheckpoint.sales))) {
-      throw new Error('The encrypted QA restore checkpoint does not match the production startup schema.');
+    const migratedMeta = await idbGetMetaDetailed();
+    if (!migratedMeta.ok || migratedMeta.value.lastManualBackupAt !== 'QA-' + runId) {
+      throw new Error('The folder-backed database adapter did not return the migrated backup metadata.');
+    }
+    const migratedCheckpoint = await idbLoadRestoreCheckpoint();
+    if (!migratedCheckpoint || migratedCheckpoint.sales?.[0]?.id !== 'QA-CHECKPOINT-' + runId) {
+      throw new Error('The folder-backed database adapter did not return the migrated restore checkpoint.');
     }
     const completedJournal = await getDesktopPOSMigrationJournal();
     if (!completedJournal || completedJournal.phase !== 'folder_primary' ||
@@ -340,12 +352,15 @@ injectButton.addEventListener('click', async () => {
       throw new Error('The encrypted QA migration journal is not fully verified and folder-primary.');
     }
 
-    const sourceState = await readQaRecord(database, 'app_state');
-    if (!sourceState || (sourceState as { sales?: unknown[] }).sales?.length !== 1) throw new Error('The IndexedDB source fixture was not preserved after migration.');
+    // Confirm the original IndexedDB row was not cleared or replaced: the
+    // failed write left the pre-migration baseline intact as the source copy.
+    const preservedSource = await readLegacyIndexedDBState();
+    if (!preservedSource || JSON.stringify(preservedSource) !== JSON.stringify(baselineState)) {
+      throw new Error('The original IndexedDB state was changed or removed during encrypted-folder migration.');
+    }
+    result.textContent = 'PASS: a genuine QuotaExceededError from the QA POS IndexedDB write path triggered automatic migration. All four encrypted domains and SHA-256 journal records were verified; the folder-backed adapter returns the latest state, queue, metadata and checkpoint; the original IndexedDB source remains intact.';
   } catch (error) {
     result.textContent = 'QA test failed: ' + (error instanceof Error ? error.message : 'unknown error');
-  } finally {
-    database?.close();
   }
 });
 

@@ -73,10 +73,13 @@ test('QA renderer uses production encrypted-profile APIs before one-shot isolate
   assert.match(qaRenderer, /unlockDesktopPOSProfileWithOS/);
   assert.match(qaRenderer, /writeDesktopProfilePayload/);
   assert.match(qaRenderer, /readDesktopProfilePayload/);
-  assert.match(qaRenderer, /nexfix_storage_qa_fixture_v1/);
+  assert.match(qaRenderer, /idbSaveStateDetailed/);
+  assert.match(qaRenderer, /migrateIndexedDBToEncryptedPOSFolder/);
+  assert.match(qaRenderer, /IDBDatabase\.prototype\.transaction/);
   assert.match(qaRenderer, /new DOMException\([^\n]*QuotaExceededError/);
-  assert.match(qaRenderer, /transaction\.abort\(\)/);
-  assert.match(qaRenderer, /dispatchStorageQuotaWarning\(window/);
+  assert.match(qaRenderer, /write\.error\.kind !== 'quota_exceeded'/);
+  assert.match(qaRenderer, /idbInspectExistingState/);
+  assert.match(qaRenderer, /readLegacyIndexedDBState/);
   assert.match(qaRenderer, /subscribeToStorageQuotaWarnings\(window/);
   assert.match(qaRenderer, /injectionUsed/);
   assert.doesNotMatch(qaRenderer, /require\s*\(|process\.|ipcRenderer|fetch\s*\(|supabase|electron-updater/i);

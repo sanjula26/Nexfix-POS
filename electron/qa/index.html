@@ -27,10 +27,10 @@
     <p>Choose a parent folder used only for disposable QA data. The app creates a new child folder and an exclusive QA sentinel; it never clears or reuses existing folder contents.</p>
     <button id="choose-folder" type="button">Choose disposable QA folder</button>
     <button id="create-profile" type="button" disabled>Verify encrypted QA profile</button>
-    <button id="inject-quota" type="button" disabled>Run one-shot quota event test</button>
+    <button id="inject-quota" type="button" disabled>Run one-shot real-path quota test</button>
     <p id="result" role="status" aria-live="polite">No QA folder selected.</p>
     <code id="folder-path"></code>
-    <div class="notice">The encrypted-profile test uses the reviewed production profile/session and OS-unlock modules against disposable QA data. The one-shot synthetic quota event invokes the automatic migration coordinator and verifies encrypted copy/read-back for all four data domains. It does not fill a disk or test process interruption/restart recovery yet.</div>
+    <div class="notice">The encrypted-profile test uses the reviewed production profile/session and OS-unlock modules against disposable QA data. The one-shot QA injector throws a controlled QuotaExceededError at the real POS IndexedDB app_state transaction boundary inside this isolated app. Nexfix's db.ts error handler dispatches the shared warning event, and the production migration adapter verifies all four encrypted domains before switching the QA database adapter. No disk is filled and no production user-data is accessed. Named-phase process interruption/restart is not implemented yet.</div>
   </main>
   <script type="module" src="./renderer.ts"></script>
 </body>
