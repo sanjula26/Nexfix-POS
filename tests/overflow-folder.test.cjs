@@ -154,6 +154,8 @@ test('migration-pending mode stays fail-closed when the drive disappears and onl
       label: 'NexFix Pending Migration',
     });
     manager.markMigrationPending(profile.directory, profile.manifest.profileId);
+    // Prepare a reconnectable copy before simulating removal of the original drive.
+    fs.cpSync(profile.directory, path.join(replacement, 'Nexfix POS Data'), { recursive: true });
 
     fs.rmSync(selected, { recursive: true, force: true });
     const disconnected = manager.getPreference();
@@ -165,7 +167,6 @@ test('migration-pending mode stays fail-closed when the drive disappears and onl
     await assert.rejects(manager.chooseFolder(), /does not contain the configured primary POS profile/);
     assert.equal(manager.getPreference().storageMode, 'migration_pending');
 
-    fs.cpSync(profile.directory, path.join(replacement, 'Nexfix POS Data'), { recursive: true });
     nextSelection = replacement;
     const reconnected = await manager.chooseFolder();
     assert.equal(reconnected.storageMode, 'migration_pending');
