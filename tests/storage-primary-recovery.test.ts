@@ -63,9 +63,10 @@ function harness(options: {
   source?: Record<DesktopPOSMigrationPurpose, string>;
 } = {}) {
   const source = options.source ?? payloads;
-  let journalPromise = options.journal
-    ? Promise.resolve(options.journal)
-    : makeJournal(options.phase ?? 'ready_to_cutover', source);
+  let journalPromise: Promise<DesktopPOSMigrationJournal | null> =
+    Object.prototype.hasOwnProperty.call(options, 'journal')
+      ? Promise.resolve(options.journal ?? null)
+      : makeJournal(options.phase ?? 'ready_to_cutover', source);
   let transitions = 0;
   let activations = 0;
   const reads: DesktopPOSMigrationPurpose[] = [];
