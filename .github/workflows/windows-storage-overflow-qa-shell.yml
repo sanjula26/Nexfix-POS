@@ -12,6 +12,7 @@ on:
       - 'src/lib/storageOverflowEvents.ts'
       - 'electron-builder.qa.cjs'
       - 'scripts/verify-qa-asar.mjs'
+      - 'scripts/run-storage-qa-packaged-restart.cjs'
       - 'tests/production-package-boundary.test.cjs'
       - 'tests/storage-qa-shell-boundary.test.cjs'
       - 'tests/storage-qa-folder-guard.test.cjs'
@@ -61,3 +62,6 @@ jobs:
 
       - name: Verify QA ASAR contains only isolated shell files
         run: npm run verify:qa:asar -- release-qa/win-unpacked/resources/app.asar
+
+      - name: Verify packaged Electron process restart across migration phases
+        run: node scripts/run-storage-qa-packaged-restart.cjs release-qa/win-unpacked

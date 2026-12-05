@@ -110,11 +110,36 @@ test('ACL hardening runs commands without a shell and verifies every profile ent
   });
   assert.equal(result.ok, true);
   assert.equal(result.checkedEntries, 4);
-  assert.equal(calls.length, 7);
+  assert.equal(calls.length, 6, 'skip recursive owner change when the strict verifier confirms ownership is already compliant');
   assert.ok(calls.every(call => call.options.shell === false));
   assert.equal(calls[4].options.env.NEXFIX_PROFILE_ACL_PATH, PROFILE_PATH);
   assert.equal(calls[4].options.env.NEXFIX_PROFILE_ACL_USER_SID, USER_SID);
   assert.equal(calls[0].options.env, process.env);
+  assert.ok(result.commandsApplied.includes('owner-already-current'));
+  assert.equal(calls.some(call => call.args.includes('/setowner')), false);
+});
+
+test('ACL hardening retains strict set-owner fallback when ownership is not already compliant', async () => {
+  const calls = [];
+  let verifications = 0;
+  const result = await applyWindowsProfileAcl(PROFILE_PATH, USER_SID, {
+    platform: 'win32',
+    fsApi: fakeFs(),
+    runCommand: async (executable, args, options) => {
+      calls.push({ executable, args, options });
+      return { stdout: '' };
+    },
+    verifyAcl: async () => {
+      verifications += 1;
+      if (verifications === 1) throw new Error('profile owner is not the selected Windows user');
+      return { checkedEntries: 4 };
+    },
+  });
+  assert.equal(result.ok, true);
+  assert.equal(verifications, 2);
+  assert.equal(calls.length, 7);
+  assert.ok(calls.some(call => call.args.includes('/setowner')));
+  assert.ok(result.commandsApplied.includes('set-profile-owner'));
 });
 
 test('ACL hardening fails closed if any Windows ACL command fails', async () => {

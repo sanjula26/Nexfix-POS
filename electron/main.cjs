@@ -629,6 +629,7 @@ app.whenReady().then(()=>{
   posProfileIpc = registerPOSProfileIpc({
     ipcMain, dialog, BrowserWindow, safeStorage, isTrustedRenderer,
     getConfiguredStorageRoot: () => overflowFolderManager.getPreference(),
+    markOverflowFolderMigrationPending: (profileDirectory, profileId) => overflowFolderManager.markMigrationPending(profileDirectory, profileId),
     markOverflowFolderPrimary: (profileDirectory, profileId) => overflowFolderManager.markPrimary(profileDirectory, profileId),
     markOverflowFolderIndexedDBPrimary: (profileId) => overflowFolderManager.markIndexedDBPrimary(profileId),
   });

@@ -197,6 +197,20 @@ function registerPOSProfileIpc(options) {
     if (existing?.phase === 'folder_primary') {
       throw new Error('This POS profile is already the primary storage. Do not restart an IndexedDB migration.');
     }
+    if (existing) {
+      throw new Error('An interrupted POS migration journal already exists. Recover the encrypted profile or restore verified data; do not restart from IndexedDB.');
+    }
+    if (typeof options.markOverflowFolderMigrationPending !== 'function') {
+      throw new Error('This desktop build cannot persist the POS migration-pending safety marker.');
+    }
+    // Commit a local userData fail-closed marker before creating the encrypted
+    // journal. Even if the external drive disappears immediately afterwards,
+    // startup must not open a potentially stale IndexedDB copy.
+    const pending = options.markOverflowFolderMigrationPending(active.directory, active.profileId);
+    if (!pending || pending.ok !== true || pending.available !== true ||
+        pending.storageMode !== 'migration_pending' || pending.profileId !== active.profileId) {
+      throw new Error(pending?.error || 'The local POS migration-pending marker could not be committed.');
+    }
     const journal = createMigrationJournal(active.profileId);
     return { ok: true, journal: writeMigrationJournal(journal) };
   });
@@ -207,8 +221,7 @@ function registerPOSProfileIpc(options) {
     const next = transitionMigrationJournal(current, payload?.nextPhase);
     if (payload?.nextPhase === 'folder_primary') {
       const active = profileSession.requireActive();
-      if (typeof options.markOverflowFolderPrimary !== 'function' ||
-          typeof options.markOverflowFolderIndexedDBPrimary !== 'function') {
+      if (typeof options.markOverflowFolderPrimary !== 'function') {
         throw new Error('The selected overflow folder cannot be marked primary in this desktop build.');
       }
       try {
@@ -218,18 +231,13 @@ function registerPOSProfileIpc(options) {
           throw new Error(marked?.error || 'The selected POS folder could not be verified as primary storage.');
         }
         return { ok: true, journal: writeMigrationJournal(next) };
-      } catch (error) {
-        try {
-          const rolledBack = options.markOverflowFolderIndexedDBPrimary(active.profileId);
-          if (!rolledBack || rolledBack.ok !== true || rolledBack.storageMode !== 'indexeddb') {
-            throw new Error('The overflow-folder primary marker could not be rolled back.');
-          }
-        } catch {
-          const uncertain = new Error('POS storage cutover is uncertain. Keep POS closed until the storage pointer is repaired.');
-          uncertain.code = 'ERR_POS_STORAGE_CUTOVER_UNCERTAIN';
-          throw uncertain;
-        }
-        throw error;
+      } catch {
+        // Never roll the local pointer back to IndexedDB after encrypted copies
+        // were verified. The latest state may not have reached the old database;
+        // keep the local pending/primary marker so startup fails closed.
+        const uncertain = new Error('POS storage cutover is uncertain after data migration. Keep POS closed; do not reopen an older IndexedDB copy.');
+        uncertain.code = 'ERR_POS_STORAGE_CUTOVER_UNCERTAIN';
+        throw uncertain;
       }
     }
     return { ok: true, journal: writeMigrationJournal(next) };

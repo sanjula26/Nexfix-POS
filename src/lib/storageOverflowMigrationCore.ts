@@ -55,15 +55,21 @@ export async function runEncryptedPOSFolderMigration<J extends MigrationJournal,
     throw new Error('Unlock the encrypted POS profile before starting storage migration.');
   }
 
-  const lease = await dependencies.pauseStorageMaintenance();
+  // Persist a local migration-pending pointer and the encrypted snapshotting
+  // journal before pausing writers or reading the source snapshot. If the app
+  // exits, or the removable drive disappears during this window, startup must
+  // block rather than open a potentially stale IndexedDB copy.
+  let journal = await dependencies.begin();
+  let lease: MigrationLease<TState> | null = null;
   let releaseOnFinish = true;
   try {
+    const activeLease = await dependencies.pauseStorageMaintenance();
+    lease = activeLease;
     const snapshot = await dependencies.readSnapshot();
-    const payloads = dependencies.buildPayloads(snapshot, lease.latestState, lease.queueSaved);
+    const payloads = dependencies.buildPayloads(snapshot, activeLease.latestState, activeLease.queueSaved);
     const serialized = {} as Record<MigrationPurpose, string>;
     const copied = {} as Record<MigrationPurpose, { revision: number; bytes: number; sha256: string }>;
 
-    let journal = await dependencies.begin();
     await dependencies.transition('copying');
 
     for (const purpose of PURPOSES) {
@@ -119,8 +125,8 @@ export async function runEncryptedPOSFolderMigration<J extends MigrationJournal,
     return {
       profileId: profile.profile.profileId,
       journal,
-      stateSavedToIndexedDB: lease.stateSaved,
-      queueMarkerSavedToIndexedDB: lease.queueSaved,
+      stateSavedToIndexedDB: activeLease.stateSaved,
+      queueMarkerSavedToIndexedDB: activeLease.queueSaved,
     };
   } catch (error) {
     // Until cutover is confirmed, IndexedDB remains authoritative. Record a
@@ -137,6 +143,6 @@ export async function runEncryptedPOSFolderMigration<J extends MigrationJournal,
     }
     throw error;
   } finally {
-    if (releaseOnFinish) lease.release();
+    if (lease && releaseOnFinish) lease.release();
   }
 }

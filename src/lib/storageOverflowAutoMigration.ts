@@ -1,7 +1,7 @@
 export type AutomaticOverflowFolder = {
   ok: boolean;
   available: boolean;
-  storageMode: 'indexeddb' | 'folder_primary' | 'unknown';
+  storageMode: 'indexeddb' | 'migration_pending' | 'folder_primary' | 'unknown';
   folderPath: string | null;
 };
 
@@ -41,6 +41,9 @@ export async function runAutomaticPOSOverflowMigration(
   dependencies: AutomaticOverflowDependencies,
 ): Promise<AutomaticOverflowResult> {
   const folder = await dependencies.getFolder();
+  if (folder.storageMode === 'migration_pending') {
+    throw new Error('A previous POS storage migration is pending recovery. Reconnect the original encrypted profile; do not start a fresh migration from IndexedDB.');
+  }
   if (!folder.ok || !folder.available || folder.storageMode !== 'indexeddb' || !folder.folderPath) {
     throw new Error('The selected POS overflow folder is unavailable. Reconnect it before migration.');
   }

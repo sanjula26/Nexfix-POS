@@ -441,7 +441,7 @@ type OverflowFolderStatus = {
   configured?: boolean;
   available?: boolean;
   folderPath?: string | null;
-  storageMode?: 'indexeddb' | 'folder_primary' | 'unknown';
+  storageMode?: 'indexeddb' | 'migration_pending' | 'folder_primary' | 'unknown';
   profileDirectoryName?: string | null;
   profileId?: string | null;
   profileDirectory?: string | null;
@@ -450,10 +450,17 @@ type OverflowFolderStatus = {
 };
 
 async function verifyAndActivatePrimaryProfile(status: OverflowFolderStatus, directory: string): Promise<void> {
+  if (status.storageMode === 'migration_pending') {
+    const journal = await getDesktopPOSMigrationJournal();
+    if (!journal || (journal.phase !== 'verifying' && journal.phase !== 'ready_to_cutover')) {
+      throw new Error('The interrupted POS migration has an incomplete journal. Do not use the older IndexedDB copy; restore a verified encrypted profile or backup before continuing.');
+    }
+  }
   await verifyPrimaryProfileRecovery(status, directory, {
     getProfileStatus: getDesktopPOSProfileStatus,
     getJournal: getDesktopPOSMigrationJournal,
     readPayload: readDesktopProfilePayload,
+    transitionToReadyToCutover: () => transitionDesktopPOSStorageMigration('ready_to_cutover'),
     transitionToFolderPrimary: () => transitionDesktopPOSStorageMigration('folder_primary'),
     activatePrimary: () => setDesktopProfilePrimary(true),
   });
@@ -589,7 +596,9 @@ function DesktopOverflowFolderSetup({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!folderStatus) return;
-    if (folderStatus.storageMode !== 'folder_primary') {
+    const requiresEncryptedPrimary = folderStatus.storageMode === 'folder_primary' ||
+      folderStatus.storageMode === 'migration_pending';
+    if (!requiresEncryptedPrimary) {
       setDesktopProfilePrimary(false);
       setPrimaryReady(false);
       setPrimaryBooting(false);
@@ -638,7 +647,11 @@ function DesktopOverflowFolderSetup({ children }: { children: ReactNode }) {
         }
       }
       await verifyAndActivatePrimaryProfile(folderStatus, profile.directory);
-      if (active) {
+      if (active && folderStatus.storageMode === 'migration_pending') {
+        // The IPC cutover also changes the local userData pointer to folder_primary.
+        // Reload it so the normal primary-folder boot gate runs against the committed mode.
+        window.dispatchEvent(new CustomEvent('nexfix:storage-primary-committed'));
+      } else if (active) {
         setPrimaryReady(true);
         setPrimaryUnlockRequired(false);
         setUnlockSecret('');
@@ -668,7 +681,11 @@ function DesktopOverflowFolderSetup({ children }: { children: ReactNode }) {
     }
     try {
       await verifyAndActivatePrimaryProfile(folderStatus, primaryDirectory);
-      setPrimaryReady(true);
+      if (folderStatus.storageMode === 'migration_pending') {
+        window.dispatchEvent(new CustomEvent('nexfix:storage-primary-committed'));
+      } else {
+        setPrimaryReady(true);
+      }
       setPrimaryUnlockRequired(false);
       setUnlockSecret('');
       setUnlockError('');
@@ -788,15 +805,19 @@ function DesktopOverflowFolderSetup({ children }: { children: ReactNode }) {
 
   // Never fall back to IndexedDB after the durable config says the folder is
   // primary. The file-backed DB adapter/startup unlock must be ready first.
-  if (folderStatus?.ok && folderStatus.configured && folderStatus.storageMode === 'folder_primary') {
+  if (folderStatus?.ok && folderStatus.configured &&
+      (folderStatus.storageMode === 'folder_primary' || folderStatus.storageMode === 'migration_pending')) {
+    const interruptedMigration = folderStatus.storageMode === 'migration_pending';
     if (!folderStatus.available) {
       return (
         <div className="min-h-screen grid place-items-center bg-[#f5f6fb] p-5 text-[#17133c] dark:bg-[#080d1c] dark:text-white">
           <div className="w-full max-w-xl rounded-2xl border border-red-300 bg-white p-6 shadow-xl dark:border-red-300/20 dark:bg-[#101a2d] sm:p-8">
             <AlertTriangle size={28} className="mb-4 text-red-600" />
-            <h1 className="text-xl font-black">Primary POS storage folder is disconnected</h1>
+            <h1 className="text-xl font-black">{interruptedMigration ? 'POS storage migration is waiting for its original folder' : 'Primary POS storage folder is disconnected'}</h1>
             <p className="mt-3 text-sm leading-6 text-slate-600 dark:text-slate-300">
-              Nexfix has already marked the selected folder as the primary data location. POS is paused to protect your latest sales. Reconnect the original drive, or select a folder containing the same verified POS profile.
+              {interruptedMigration
+                ? 'Nexfix had already started moving POS data into this encrypted folder. POS is blocked because the migration may contain the latest sale data. Reconnect the original drive and profile; do not use an older IndexedDB copy.'
+                : 'Nexfix has already marked the selected folder as the primary data location. POS is paused to protect your latest sales. Reconnect the original drive, or select a folder containing the same verified POS profile.'}
             </p>
             {error && <p role="alert" className="mt-4 rounded-lg bg-red-50 p-3 text-sm text-red-700 dark:bg-red-400/10 dark:text-red-200">{error}</p>}
             <button type="button" onClick={() => void chooseFolder()} disabled={choosing || !desktopApi?.choosePOSOverflowFolder}
@@ -812,11 +833,19 @@ function DesktopOverflowFolderSetup({ children }: { children: ReactNode }) {
         <div className="min-h-screen grid place-items-center bg-[#f5f6fb] p-5 text-[#17133c] dark:bg-[#080d1c] dark:text-white">
           <div className="w-full max-w-xl rounded-2xl border border-red-300 bg-white p-6 shadow-xl dark:border-red-300/20 dark:bg-[#101a2d] sm:p-8">
             <AlertTriangle size={28} className="mb-4 text-red-600" />
-            <h1 className="text-xl font-black">Primary POS storage verification failed</h1>
+            <h1 className="text-xl font-black">{interruptedMigration ? 'Interrupted POS storage migration — recovery required' : 'Primary POS storage verification failed'}</h1>
             <p className="mt-3 text-sm leading-6 text-slate-600 dark:text-slate-300">
-              Nexfix has stopped POS instead of opening an older IndexedDB copy. Reconnect the original folder or restore the verified profile before continuing.
+              {interruptedMigration
+                ? 'Nexfix stopped POS instead of opening a possibly stale IndexedDB copy. The latest in-memory changes may not have reached a verified encrypted file. Do not repeat the last sale, do not clear either storage folder, and do not continue billing until the original profile is reconciled or a verified backup is restored.'
+                : 'Nexfix has stopped POS instead of opening an older IndexedDB copy. Reconnect the original folder or restore the verified profile before continuing.'}
             </p>
             <p role="alert" className="mt-4 rounded-lg bg-red-50 p-3 text-sm text-red-700 dark:bg-red-400/10 dark:text-red-200">{primaryStorageError}</p>
+            {interruptedMigration && (
+              <button type="button" onClick={() => void chooseFolder()} disabled={choosing || !desktopApi?.choosePOSOverflowFolder}
+                className="mt-5 flex w-full items-center justify-center gap-2 rounded-xl border border-red-300 px-4 py-3 text-sm font-extrabold text-red-700 disabled:opacity-60 dark:border-red-300/30 dark:text-red-200">
+                {choosing ? 'Checking original folder…' : 'Reconnect / recheck original storage'}
+              </button>
+            )}
           </div>
         </div>
       );
@@ -1029,6 +1058,7 @@ function StorageOverflowController() {
     setError('');
     try {
       await migrateIndexedDBToEncryptedPOSFolder(pauseStorageMaintenance);
+      window.dispatchEvent(new CustomEvent('nexfix:storage-primary-committed'));
       setRecoveryKey('');
       setPassphrase('');
       setConfirmPassphrase('');
@@ -1040,6 +1070,10 @@ function StorageOverflowController() {
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Encrypted POS storage migration failed.');
       setPhase('error');
+      // The durable local marker now says migration_pending. Reload it so
+      // the parent boot gate blocks all POS screens instead of staying on an
+      // IndexedDB view after an interrupted migration attempt.
+      window.dispatchEvent(new CustomEvent('nexfix:storage-folder-updated'));
       return false;
     } finally {
       setBusy(false);

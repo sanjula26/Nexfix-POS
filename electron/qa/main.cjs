@@ -9,11 +9,64 @@ const { registerPOSProfileIpc } = require('./profile-runtime/profile-ipc.cjs');
 
 const QA_APP_NAME = 'Nexfix POS Storage QA';
 const QA_USER_DATA_DIRECTORY = 'Nexfix POS Storage QA';
+const QA_RESTART_PHASES = new Set([
+  'snapshotting', 'copying', 'verifying', 'ready_to_cutover', 'folder_primary',
+]);
+
+function isPathInside(parent, candidate) {
+  const relative = path.relative(parent, candidate);
+  return Boolean(relative) && relative !== '..' &&
+    !relative.startsWith('..' + path.sep) && !path.isAbsolute(relative);
+}
+
+function readQaProcessRestartFixture() {
+  // These opt-in environment variables are supplied only by the Windows CI
+  // harness. Requiring RUNNER_TEMP below prevents the fixture from redirecting
+  // the QA app userData to an arbitrary or production location.
+  const mode = process.env.NEXFIX_QA_PROCESS_RESTART;
+  if (!mode) return null;
+  const phase = process.env.NEXFIX_QA_PROCESS_PHASE;
+  const requestedRoot = process.env.NEXFIX_QA_PROCESS_ROOT;
+  if (!['seed', 'resume'].includes(mode) || !QA_RESTART_PHASES.has(phase) ||
+      typeof requestedRoot !== 'string' || !requestedRoot.trim() ||
+      !process.env.RUNNER_TEMP) {
+    throw new Error('The packaged QA process-restart fixture arguments are incomplete or invalid.');
+  }
+
+  const runnerTemp = fs.realpathSync(process.env.RUNNER_TEMP);
+  const root = path.resolve(requestedRoot);
+  if (!fs.existsSync(root)) throw new Error('The QA process-restart temp root does not exist.');
+  const stat = fs.lstatSync(root);
+  if (!stat.isDirectory() || stat.isSymbolicLink() ||
+      !isPathInside(runnerTemp, fs.realpathSync(root))) {
+    throw new Error('The QA process-restart root must be a normal child directory of RUNNER_TEMP.');
+  }
+  const canonicalRoot = fs.realpathSync(root);
+  const userData = path.join(canonicalRoot, 'qa-user-data');
+  const folderParent = path.join(canonicalRoot, 'folder-parent');
+  fs.mkdirSync(userData, { recursive: true });
+  fs.mkdirSync(folderParent, { recursive: true });
+
+  return Object.freeze({
+    mode,
+    phase,
+    root: canonicalRoot,
+    userData,
+    folderParent,
+    readyPath: path.join(canonicalRoot, 'seed-ready.json'),
+    resultPath: path.join(canonicalRoot, 'resume-result.json'),
+  });
+}
+
+const qaProcessRestartFixture = readQaProcessRestartFixture();
 
 // Set a dedicated app name and user-data directory before Electron becomes ready.
-// This prevents the QA shell from opening or modifying the production POS profile.
+// The process-restart fixture gets a unique temp userData directory; normal QA
+// runs use the isolated QA app identity. Neither path can point at production data.
 app.setName(QA_APP_NAME);
-app.setPath('userData', path.join(app.getPath('appData'), QA_USER_DATA_DIRECTORY));
+app.setPath('userData', qaProcessRestartFixture
+  ? qaProcessRestartFixture.userData
+  : path.join(app.getPath('appData'), QA_USER_DATA_DIRECTORY));
 
 let mainWindow = null;
 let overflowFolderManager = null;
@@ -100,6 +153,13 @@ function isTrustedQaRenderer(event) {
 function createQaDialogAdapter() {
   return {
     showOpenDialog: async (parent, options = {}) => {
+      if (qaProcessRestartFixture && qaProcessRestartFixture.mode === 'seed') {
+        const prepared = await prepareQaFolder({
+          selectedPath: qaProcessRestartFixture.folderParent,
+          protectedRoots: protectedStorageRoots(),
+        });
+        return { canceled: false, filePaths: [prepared.folderPath] };
+      }
       const selection = await dialog.showOpenDialog(parent || undefined, {
         ...options,
         title: 'Choose a parent folder for disposable Nexfix Storage QA data',
@@ -155,9 +215,153 @@ function registerQaStorageIpc() {
     safeStorage,
     isTrustedRenderer: isTrustedQaRenderer,
     getConfiguredStorageRoot: getFolderPreference,
+    markOverflowFolderMigrationPending: (directory, profileId) => overflowFolderManager.markMigrationPending(directory, profileId),
     markOverflowFolderPrimary: (directory, profileId) => overflowFolderManager.markPrimary(directory, profileId),
     markOverflowFolderIndexedDBPrimary: (profileId) => overflowFolderManager.markIndexedDBPrimary(profileId),
   });
+}
+
+function writeQaFixtureResult(destination, value) {
+  const temporaryPath = destination + '.' + process.pid + '.tmp';
+  let descriptor;
+  try {
+    descriptor = fs.openSync(temporaryPath, 'wx', 0o600);
+    fs.writeFileSync(descriptor, JSON.stringify(value), 'utf8');
+    fs.fsyncSync(descriptor);
+    fs.closeSync(descriptor);
+    descriptor = undefined;
+    fs.renameSync(temporaryPath, destination);
+  } finally {
+    if (descriptor !== undefined) {
+      try { fs.closeSync(descriptor); } catch {}
+    }
+    try { fs.unlinkSync(temporaryPath); } catch {}
+  }
+}
+
+async function runQaProcessRestartFixture(window) {
+  const fixture = qaProcessRestartFixture;
+  if (!fixture || !window || window.isDestroyed()) return;
+  const passphrase = 'Nexfix-QA-Process-Restart-2026';
+  const scriptInput = {
+    mode: fixture.mode,
+    phase: fixture.phase,
+    folderPath: fixture.folderParent,
+    ready: fixture.readyPath,
+    seedResult: null,
+  };
+  if (fixture.mode === 'resume') {
+    const seed = JSON.parse(fs.readFileSync(fixture.readyPath, 'utf8'));
+    if (!seed || seed.ok !== true || seed.phase !== fixture.phase ||
+        typeof seed.folderPath !== 'string' || typeof seed.profileId !== 'string') {
+      throw new Error('The seed process did not leave a valid durable restart checkpoint.');
+    }
+    scriptInput.seedResult = seed;
+  }
+  const embedded = JSON.stringify({ ...scriptInput, passphrase });
+  const output = await window.webContents.executeJavaScript(
+    `(async () => {
+      const fixture = ${embedded};
+      const desktop = window.nexfixDesktop;
+      const qa = window.nexfixStorageQA;
+      const fail = message => { throw new Error(message); };
+      const requireOk = (value, label) => {
+        if (!value || value.ok !== true) fail(label + ': ' + (value?.error || 'operation failed'));
+        return value;
+      };
+      const purposes = ['app_state', 'sync_queue', 'meta', 'restore_checkpoint'];
+      const details = { revision: 1, bytes: 12, sha256: 'a'.repeat(64) };
+
+      if (fixture.mode === 'seed') {
+        const selected = requireOk(await qa.chooseFolder(), 'select disposable QA folder');
+        if (!selected.available || !selected.folderPath) fail('Disposable QA folder was not made available.');
+        const created = requireOk(await desktop.createPOSProfile({
+          storageRoot: selected.folderPath,
+          directoryName: 'Process Restart ' + fixture.phase,
+          label: 'Disposable packaged restart profile',
+          passphrase: fixture.passphrase,
+        }), 'create encrypted QA profile');
+        const started = requireOk(await desktop.beginPOSStorageMigration(), 'begin migration');
+        if (started.journal?.phase !== 'snapshotting') fail('Migration journal did not start in snapshotting phase.');
+
+        if (fixture.phase !== 'snapshotting') {
+          requireOk(await desktop.transitionPOSStorageMigration('copying'), 'enter copying phase');
+          const copyCount = fixture.phase === 'copying' ? 1 : purposes.length;
+          for (const purpose of purposes.slice(0, copyCount)) {
+            requireOk(await desktop.recordPOSMigrationCopy(purpose, details), 'record copy ' + purpose);
+          }
+        }
+        if (fixture.phase === 'verifying' || fixture.phase === 'ready_to_cutover' || fixture.phase === 'folder_primary') {
+          requireOk(await desktop.transitionPOSStorageMigration('verifying'), 'enter verifying phase');
+          const verifiedCount = fixture.phase === 'verifying' ? 1 : purposes.length;
+          for (const purpose of purposes.slice(0, verifiedCount)) {
+            requireOk(await desktop.recordPOSMigrationVerification(purpose, details), 'record verification ' + purpose);
+          }
+        }
+        if (fixture.phase === 'ready_to_cutover' || fixture.phase === 'folder_primary') {
+          requireOk(await desktop.transitionPOSStorageMigration('ready_to_cutover'), 'enter ready_to_cutover phase');
+        }
+        if (fixture.phase === 'folder_primary') {
+          requireOk(await desktop.transitionPOSStorageMigration('folder_primary'), 'commit folder-primary marker');
+        }
+
+        const folder = requireOk(await desktop.getPOSOverflowFolder(), 'read local overflow pointer');
+        const journal = requireOk(await desktop.getPOSMigrationJournal(), 'read encrypted migration journal');
+        const expectedMode = fixture.phase === 'folder_primary' ? 'folder_primary' : 'migration_pending';
+        if (folder.storageMode !== expectedMode || journal.journal?.phase !== fixture.phase) {
+          fail('The local pointer and encrypted journal did not reach the requested crash phase.');
+        }
+        return {
+          ok: true,
+          phase: fixture.phase,
+          folderPath: folder.folderPath,
+          profileId: created.profile.profileId,
+          storageMode: folder.storageMode,
+          journalPhase: journal.journal.phase,
+        };
+      }
+
+      const folder = requireOk(await desktop.getPOSOverflowFolder(), 'read local overflow pointer after relaunch');
+      const expectedMode = fixture.phase === 'folder_primary' ? 'folder_primary' : 'migration_pending';
+      if (!folder.available || folder.storageMode !== expectedMode || !folder.folderPath) {
+        fail('The local storage pointer was not preserved across packaged process restart.');
+      }
+      const profiles = requireOk(await desktop.discoverPOSProfiles(folder.folderPath), 'rediscover encrypted profile');
+      const profile = profiles.available.find(item => item.profileId === fixture.seedResult.profileId);
+      if (!profile) fail('The original encrypted profile was not rediscovered.');
+      requireOk(await desktop.unlockPOSProfileWithOS(profile.directory), 'OS-unlock encrypted QA profile');
+      const journal = requireOk(await desktop.getPOSMigrationJournal(), 'read migration journal after relaunch');
+      if (journal.journal?.phase !== fixture.phase || journal.journal?.profileId !== fixture.seedResult.profileId) {
+        fail('The encrypted migration journal did not survive packaged process restart unchanged.');
+      }
+      const retry = await desktop.beginPOSStorageMigration();
+      if (!retry || retry.ok !== false) fail('Restart unexpectedly started a fresh migration from old IndexedDB state.');
+      const afterRetry = requireOk(await desktop.getPOSMigrationJournal(), 're-read journal after blocked retry');
+      if (JSON.stringify(afterRetry.journal) !== JSON.stringify(journal.journal)) {
+        fail('The blocked retry overwrote the interrupted migration journal.');
+      }
+      const finalFolder = requireOk(await desktop.getPOSOverflowFolder(), 're-read local pointer after blocked retry');
+      if (finalFolder.storageMode !== expectedMode) fail('The blocked retry changed the local storage pointer.');
+      return {
+        ok: true,
+        phase: fixture.phase,
+        localMode: finalFolder.storageMode,
+        journalPreserved: true,
+        freshBeginRejected: true,
+      };
+    })()`,
+    true,
+  );
+
+  if (!output || output.ok !== true) {
+    throw new Error(output?.error || 'Packaged QA process-restart verification returned an invalid result.');
+  }
+  if (fixture.mode === 'seed') {
+    writeQaFixtureResult(fixture.readyPath, output);
+    return;
+  }
+  writeQaFixtureResult(fixture.resultPath, output);
+  app.exit(0);
 }
 
 function createWindow() {
@@ -182,10 +386,23 @@ function createWindow() {
   mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   mainWindow.webContents.on('will-navigate', (event) => event.preventDefault());
   mainWindow.webContents.on('will-attach-webview', (event) => event.preventDefault());
-  mainWindow.once('ready-to-show', () => mainWindow?.show());
+  mainWindow.once('ready-to-show', () => {
+    if (!qaProcessRestartFixture) mainWindow?.show();
+  });
   mainWindow.on('closed', () => { mainWindow = null; });
 
   // Load only the local QA shell. No production renderer or remote URL is used.
+  if (qaProcessRestartFixture) {
+    mainWindow.webContents.once('did-finish-load', () => {
+      void runQaProcessRestartFixture(mainWindow).catch(error => {
+        writeQaFixtureResult(qaProcessRestartFixture.resultPath, {
+          ok: false,
+          error: error instanceof Error ? error.message : 'Packaged QA process-restart fixture failed.',
+        });
+        app.exit(1);
+      });
+    });
+  }
   mainWindow.loadFile(path.join(__dirname, 'dist', 'index.html'));
 }
 
