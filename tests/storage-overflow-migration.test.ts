@@ -89,6 +89,21 @@ test('copies and verifies all four domains before switching folder storage prima
   assert.deepEqual(JSON.parse(h.files.get('app_state')!), { sales: [{ id: 'sale-1', total: 750 }] });
 });
 
+test('does not pause POS writers if the durable migration intent cannot be committed', async () => {
+  const h = harness();
+  h.dependencies.begin = async () => {
+    h.order.push('begin');
+    throw new Error('injected pending-marker or journal-commit failure');
+  };
+  await assert.rejects(
+    runEncryptedPOSFolderMigration(h.dependencies),
+    /pending-marker or journal-commit failure/,
+  );
+  assert.deepEqual(h.order, ['begin']);
+  assert.equal(h.released, 0);
+  assert.equal(h.primary, false);
+});
+
 test('maintenance pause failure leaves a durable blocked-recovery journal and no lease release', async () => {
   const h = harness('pause');
   await assert.rejects(runEncryptedPOSFolderMigration(h.dependencies), /injected maintenance-pause failure/);
