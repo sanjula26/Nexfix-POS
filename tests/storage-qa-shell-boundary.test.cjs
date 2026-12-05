@@ -39,7 +39,7 @@ test('QA main process keeps isolated identity, sentinel checks and trusted produ
   assert.match(qaMain, /verifyQaFolderSentinel/);
   assert.match(qaMain, /event\?\.sender === mainWindow\.webContents/);
   assert.match(qaMain, /prepareQaFolder/);
-  assert.match(qaMain, /--nexfix-qa-process-restart=/);
+  assert.match(qaMain, /NEXFIX_QA_PROCESS_RESTART/);
   assert.match(qaMain, /RUNNER_TEMP/);
   assert.match(qaMain, /executeJavaScript/);
   assert.match(qaMain, /seed-ready\.json/);
