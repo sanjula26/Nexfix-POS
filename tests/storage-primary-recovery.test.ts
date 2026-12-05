@@ -164,6 +164,21 @@ test('blocks a missing journal instead of falling back to IndexedDB', async () =
   assert.equal(h.activations, 0);
 });
 
+test('rejects a folder-primary transition response for a different profile', async () => {
+  const journal = await makeJournal();
+  const h = harness({ journal });
+  h.dependencies.transitionToFolderPrimary = async () => ({
+    ...journal,
+    phase: 'folder_primary',
+    profileId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+  });
+  await assert.rejects(
+    verifyAndActivatePrimaryProfile({ profileId }, directory, h.dependencies),
+    /journal changed profile identity/,
+  );
+  assert.equal(h.activations, 0);
+});
+
 test('does not activate the adapter when durable folder-primary transition fails', async () => {
   const h = harness({ phase: 'ready_to_cutover' });
   h.dependencies.transitionToFolderPrimary = async () => {
