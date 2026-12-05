@@ -117,6 +117,6 @@ test('QA Windows workflow builds renderer and isolated package without cloud con
   assert.match(workflow, /storage-qa-profile-runtime-parity\.test\.cjs/);
   assert.match(workflow, /--projectDir "\$env:GITHUB_WORKSPACE\/electron\/qa"/);
   assert.match(workflow, /verify:qa:asar/);
-  assert.match(workflow, /test-storage-qa-packaged-restart\.cjs/);
+  assert.match(workflow, /run-storage-qa-packaged-restart\.cjs/);
   assert.doesNotMatch(workflow, /upload-artifact|VITE_SUPABASE|SUPABASE_URL|R2|wrangler/i);
 });
