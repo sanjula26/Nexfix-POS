@@ -301,12 +301,20 @@ function createOverflowFolderManager(options = {}) {
   }
 
   async function chooseFolder() {
-    const current = readConfig();
+    let current = null;
+    let configReadError = null;
+    try {
+      current = readConfig();
+    } catch (error) {
+      configReadError = error;
+    }
     const window = BrowserWindow.getAllWindows()[0];
     const result = await dialog.showOpenDialog(window || undefined, {
-      title: ['migration_pending', 'folder_primary'].includes(current?.storageMode)
-        ? 'Reconnect the original Nexfix POS storage folder'
-        : 'Choose Nexfix POS overflow storage folder',
+      title: configReadError
+        ? 'Recover the existing Nexfix POS primary storage folder'
+        : ['migration_pending', 'folder_primary'].includes(current?.storageMode)
+          ? 'Reconnect the original Nexfix POS storage folder'
+          : 'Choose Nexfix POS overflow storage folder',
       buttonLabel: 'Use this folder',
       properties: ['openDirectory', 'createDirectory'],
     });
@@ -315,6 +323,22 @@ function createOverflowFolderManager(options = {}) {
     }
     const folderPath = validateFolder(result.filePaths[0], { fsApi, pathApi });
     const marker = readPrimaryMarker(folderPath);
+    if (configReadError) {
+      // A corrupt local pointer cannot tell us whether IndexedDB or a folder is
+      // authoritative. Recover only when the owner explicitly selects a folder
+      // whose portable marker and encrypted profile manifest agree.
+      if (!marker) {
+        throw new Error('The saved POS storage configuration is damaged. The selected folder has no verified primary-profile marker, so Nexfix cannot safely restore the storage location or switch to IndexedDB. Choose the original encrypted primary folder or contact support.');
+      }
+      assertPrimaryProfileAtRoot(folderPath, marker.profileDirectoryName, marker.profileId);
+      saveConfig({
+        folderPath,
+        storageMode: 'folder_primary',
+        profileDirectoryName: marker.profileDirectoryName,
+        profileId: marker.profileId,
+      });
+      return { ok: true, canceled: false, ...getPreference() };
+    }
     if (['migration_pending', 'folder_primary'].includes(current?.storageMode) || marker) {
       const profileDirectoryName = ['migration_pending', 'folder_primary'].includes(current?.storageMode)
         ? current.profileDirectoryName
