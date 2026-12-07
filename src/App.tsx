@@ -474,7 +474,7 @@ function DesktopOverflowFolderSetup({ children }: { children: ReactNode }) {
       choosePOSOverflowFolder?: () => Promise<OverflowFolderStatus>;
     };
   }).nexfixDesktop, []);
-  const [loading, setLoading] = useState(Boolean(desktopApi?.isDesktop && desktopApi.getPOSOverflowFolder));
+  const [loading, setLoading] = useState(Boolean(desktopApi?.isDesktop));
   const [choosing, setChoosing] = useState(false);
   const [folderStatus, setFolderStatus] = useState<OverflowFolderStatus | null>(null);
   const [error, setError] = useState('');
