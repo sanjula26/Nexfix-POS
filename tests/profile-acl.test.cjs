@@ -112,7 +112,7 @@ test('ACL hardening runs commands without a shell and verifies every profile ent
   });
   assert.equal(result.ok, true);
   assert.equal(result.checkedEntries, 4);
-  assert.equal(calls.length, 6, 'skip recursive owner change when the strict verifier confirms ownership is already compliant');
+  assert.equal(calls.length, 6, 'skip recursive owner change when the owner-only preflight confirms ownership');
   assert.ok(calls.every(call => call.options.shell === false));
   assert.equal(calls[4].options.env.NEXFIX_PROFILE_ACL_PATH, PROFILE_PATH);
   assert.equal(calls[4].options.env.NEXFIX_PROFILE_ACL_USER_SID, USER_SID);
