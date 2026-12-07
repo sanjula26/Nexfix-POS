@@ -253,7 +253,8 @@ async function runQaProcessRestartFixture(window) {
   if (fixture.mode === 'resume') {
     const seed = JSON.parse(fs.readFileSync(fixture.readyPath, 'utf8'));
     if (!seed || seed.ok !== true || seed.phase !== fixture.phase ||
-        typeof seed.folderPath !== 'string' || typeof seed.profileId !== 'string') {
+        typeof seed.folderPath !== 'string' || typeof seed.profileId !== 'string' ||
+        typeof seed.recoveryKey !== 'string' || !seed.recoveryKey) {
       throw new Error('The seed process did not leave a valid durable restart checkpoint.');
     }
     scriptInput.seedResult = seed;
@@ -316,6 +317,7 @@ async function runQaProcessRestartFixture(window) {
           phase: fixture.phase,
           folderPath: folder.folderPath,
           profileId: created.profile.profileId,
+          recoveryKey: created.recoveryKey,
           storageMode: folder.storageMode,
           journalPhase: journal.journal.phase,
         };
@@ -329,7 +331,17 @@ async function runQaProcessRestartFixture(window) {
       const profiles = requireOk(await desktop.discoverPOSProfiles(folder.folderPath), 'rediscover encrypted profile');
       const profile = profiles.available.find(item => item.profileId === fixture.seedResult.profileId);
       if (!profile) fail('The original encrypted profile was not rediscovered.');
-      requireOk(await desktop.unlockPOSProfileWithOS(profile.directory), 'OS-unlock encrypted QA profile');
+      const osUnlock = await desktop.unlockPOSProfileWithOS(profile.directory);
+      let unlockMethod = 'os';
+      let osUnlockError = '';
+      if (!osUnlock || osUnlock.ok !== true) {
+        osUnlockError = osUnlock?.error || 'Windows OS unlock was unavailable after process restart.';
+        requireOk(
+          await desktop.unlockPOSProfileWithRecoveryKey(profile.directory, fixture.seedResult.recoveryKey),
+          'recovery-key unlock after OS unlock was unavailable',
+        );
+        unlockMethod = 'recovery-key';
+      }
       const journal = requireOk(await desktop.getPOSMigrationJournal(), 'read migration journal after relaunch');
       if (journal.journal?.phase !== fixture.phase || journal.journal?.profileId !== fixture.seedResult.profileId) {
         fail('The encrypted migration journal did not survive packaged process restart unchanged.');
@@ -348,6 +360,8 @@ async function runQaProcessRestartFixture(window) {
         localMode: finalFolder.storageMode,
         journalPreserved: true,
         freshBeginRejected: true,
+        unlockMethod,
+        ...(osUnlockError ? { osUnlockError } : {}),
       };
     })()`,
     true,
