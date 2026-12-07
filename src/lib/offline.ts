@@ -216,14 +216,20 @@ export function flushSyncQueue():Promise<{flushed:number;pending:number;synced:b
               unitIdsByProduct[item.productId]=(item.unitIdentifiers || []).map(()=>uid());
             }
           }
+          const receivedAt=new Date().toISOString();
           const localReceive=applyPurchaseReceiveToState(
-            state,parsed.purchaseId,branchId,undefined,new Date().toISOString(),unitIdsByProduct,
+            state,parsed.purchaseId,branchId,undefined,receivedAt,unitIdsByProduct,
           );
           if(!localReceive.ok) break;
           if(!localReceive.alreadyReceived){
             const saved=await idbSaveState(localReceive.state);
             if(!saved) break;
             state=localReceive.state;
+            if(typeof window!=='undefined'){
+              window.dispatchEvent(new CustomEvent('nexfix:grn-local-reconciled',{detail:{
+                purchaseId:parsed.purchaseId,branchId,receivedAt,unitIdsByProduct,
+              }}));
+            }
           }
           acknowledged.push(op.id); flushed++;
           continue;
