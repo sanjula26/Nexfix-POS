@@ -151,6 +151,25 @@ test('resets a forgotten folder-lock passphrase with the portable recovery key',
   original.fill(0);
 });
 
+test('does not persist a replacement OS wrapper until the new wrapper verifies', async (t) => {
+  const directory = temporaryDirectory(t);
+  const oldDevice = makeDeviceSafeStorage('old-windows-install:');
+  const failingDevice = {
+    getSelectedStorageBackend: () => 'dpapi',
+    isEncryptionAvailable: () => true,
+    encryptString: value => Buffer.from('new-windows-install:' + value, 'utf8'),
+    decryptString: () => { throw new Error('DPAPI decrypt unavailable after restart.'); },
+  };
+  const created = await createInitialProfileKeyEnvelope(PROFILE_ID, oldDevice, PASSPHRASE);
+  persistNewProfileKeyEnvelope(directory, created.envelope);
+  const before = readProfileKeyEnvelope(directory, PROFILE_ID);
+  await assert.rejects(
+    rebindProfileDeviceKeyWithRecoveryKey(directory, PROFILE_ID, created.recoveryKey, failingDevice),
+    /DPAPI decrypt unavailable after restart/,
+  );
+  assert.deepEqual(readProfileKeyEnvelope(directory, PROFILE_ID), before);
+});
+
 test('rebinds the device-specific wrapper after Windows reinstall using the recovery key', async (t) => {
   const directory = temporaryDirectory(t);
   const oldDevice = makeDeviceSafeStorage('old-windows-install:');
