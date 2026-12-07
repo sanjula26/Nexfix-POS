@@ -2693,6 +2693,7 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
   }, [state.counters.grn, pushAudit, user, can]);
 
   const updateGRNDraft = useCallback((id: string, patch: Partial<Omit<Purchase, 'id' | 'poNo' | 'date' | 'status'>>): { ok: boolean; error?: string } => {
+    if (purchaseReceiveLockRef.current) return { ok: false, error: 'A GRN receive is in progress. Wait until it finishes before editing this draft.' };
     if (!user || !can('page:purchases')) {
       pushAudit('DENIED', 'GRN', 'Blocked GRN draft update without purchase access');
       return { ok: false, error: 'You do not have permission to manage purchases.' };
@@ -2916,6 +2917,10 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
   }, [state.purchases, state.purchaseReturns, state.products, state.units, state.counters.dn, user, pushAudit, can, setStateWithInventoryLedger]);
 
 const deletePurchase = useCallback((id: string) => {
+    if (purchaseReceiveLockRef.current) {
+      pushAudit('DENIED', 'Purchase', 'Blocked purchase delete while a GRN receive is in progress');
+      return;
+    }
     if (!user || !can('page:purchases') || !can('act:deleteRecords')) {
       pushAudit('DENIED', 'Purchase', 'Blocked purchase delete without required permissions');
       return;
