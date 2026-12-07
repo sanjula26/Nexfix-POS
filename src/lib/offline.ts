@@ -1,6 +1,8 @@
 /** Durable connectivity helpers and local sync queue. */
 import type { InventoryUnit, Product, Purchase } from './types';
-import { idbAcknowledgeQueue, idbEnqueue, idbListQueue, idbLoadState } from './db';
+import { applyPurchaseReceiveToState } from './purchaseReconciliation';
+import { uid } from './utils';
+import { idbAcknowledgeQueue, idbEnqueue, idbListQueue, idbLoadState, idbSaveState } from './db';
 import { getMachineIdentity } from './machine';
 import { completeSaleAtomic, addInventoryUnitsAtomic, deleteInventoryUnitAtomic, adjustBranchStockAtomic, resolveCloudSalesmanId, registerTradeInAtomic, processSaleReturnAtomic, resolveSaleReturnLines, syncStateSnapshot, downloadStateSnapshot, ensureCloudShop, syncNormalizedCatalog, requestSaleReversal, approveSaleReversal, rejectSaleReversal, receivePurchaseAtomic, processRepairDeliveryAtomic } from './cloudSync';
 
@@ -86,7 +88,7 @@ export function flushSyncQueue():Promise<{flushed:number;pending:number;synced:b
     const ops=await idbListQueue();
     let flushed=0;
     const acknowledged:string[]=[];
-    const state=await idbLoadState();
+    let state=await idbLoadState();
 
     for(const op of ops){
       if(op.type==='inventory_unit_delete'){
@@ -198,8 +200,31 @@ export function flushSyncQueue():Promise<{flushed:number;pending:number;synced:b
             const catalog=await syncNormalizedCatalog(catalogState,shop.shopId);
             if(!catalog.ok && catalog.error !== 'Catalog sync requires admin or manager access') break;
           }
-          const result=await receivePurchaseAtomic({shopId:shop.shopId,branchId:parsed.input.purchase.branchId || state?.settings.branchId || 'local-main',deviceId:parsed.input.deviceId,purchaseId:parsed.purchaseId,purchase:parsed.input.purchase});
+          const branchId=parsed.input.purchase.branchId || state?.settings.branchId || 'local-main';
+          const result=await receivePurchaseAtomic({shopId:shop.shopId,branchId,deviceId:parsed.input.deviceId,purchaseId:parsed.purchaseId,purchase:parsed.input.purchase});
           if(!result.ok) break;
+
+          // The cloud commit can succeed while the local debounced state save
+          // has not yet completed (or has failed). Reconcile and durably save
+          // the matching local GRN before acknowledging/removing this queue item.
+          // The cloud RPC is idempotent, so a retry after a local save failure is safe.
+          if(!state) break;
+          const unitIdsByProduct:Record<string,string[]>={};
+          for(const item of parsed.input.purchase.items || []){
+            const product=state.products.find(candidate=>candidate.id===item.productId);
+            if(product?.trackImei || product?.trackSerial){
+              unitIdsByProduct[item.productId]=(item.unitIdentifiers || []).map(()=>uid());
+            }
+          }
+          const localReceive=applyPurchaseReceiveToState(
+            state,parsed.purchaseId,branchId,undefined,new Date().toISOString(),unitIdsByProduct,
+          );
+          if(!localReceive.ok) break;
+          if(!localReceive.alreadyReceived){
+            const saved=await idbSaveState(localReceive.state);
+            if(!saved) break;
+            state=localReceive.state;
+          }
           acknowledged.push(op.id); flushed++;
           continue;
         }catch{break;}
