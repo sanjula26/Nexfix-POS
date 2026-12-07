@@ -165,7 +165,7 @@ test('does not persist a replacement OS wrapper until the new wrapper verifies',
   const before = readProfileKeyEnvelope(directory, PROFILE_ID);
   await assert.rejects(
     rebindProfileDeviceKeyWithRecoveryKey(directory, PROFILE_ID, created.recoveryKey, failingDevice),
-    /DPAPI decrypt unavailable after restart/,
+    /cannot unlock the profile key/,
   );
   assert.deepEqual(readProfileKeyEnvelope(directory, PROFILE_ID), before);
 });
