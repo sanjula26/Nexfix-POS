@@ -348,7 +348,6 @@ function createOverflowFolderManager(options = {}) {
       return { ok: true, canceled: true, ...getPreference() };
     }
     const folderPath = validateFolder(result.filePaths[0], { fsApi, pathApi });
-    assertSafePrimaryFolderRebind(current, folderPath);
     const marker = readPrimaryMarker(folderPath);
     if (configReadError) {
       // A corrupt local pointer cannot tell us whether IndexedDB or a folder is
@@ -374,6 +373,7 @@ function createOverflowFolderManager(options = {}) {
         ? current.profileId
         : marker.profileId;
       assertPrimaryProfileAtRoot(folderPath, profileDirectoryName, profileId);
+      assertSafePrimaryFolderRebind(current, folderPath);
       if (current?.storageMode === 'migration_pending') {
         if (marker) throw new Error('The migration-pending folder unexpectedly contains a primary marker. POS remains blocked.');
         saveConfig({ folderPath, storageMode: 'migration_pending', profileDirectoryName, profileId });
