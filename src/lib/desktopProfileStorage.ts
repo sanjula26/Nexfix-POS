@@ -85,6 +85,8 @@ export type DesktopPOSProfileResult = {
   pendingId?: string;
   profile?: Pick<DesktopPOSProfileSummary, 'directory' | 'profileId' | 'label'>;
   recoveryKey?: string;
+  osRebindPending?: boolean;
+  osRebindError?: string;
   error?: string;
 };
 
