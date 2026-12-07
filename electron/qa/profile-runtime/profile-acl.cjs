@@ -161,7 +161,7 @@ $issues = New-Object System.Collections.Generic.List[string]
 foreach ($item in $items) {
   $ownerSid = (Get-Acl -LiteralPath $item.FullName).Owner
   try { $ownerSid = ([System.Security.Principal.NTAccount]$ownerSid).Translate([System.Security.Principal.SecurityIdentifier]).Value } catch {}
-  if ($ownerSid -ne $userSid) { $issues.Add($item.FullName + ': profile owner is not the selected Windows user') }
+  if ($ownerSid -ne $userSid) { $issues.Add($item.FullName + ': profile owner is ' + $ownerSid + ', expected ' + $userSid) }
 }
 [pscustomobject]@{ ok = ($issues.Count -eq 0); checked = $items.Count; issues = @($issues | Select-Object -First 50) } | ConvertTo-Json -Compress
 `;
@@ -292,6 +292,7 @@ async function applyWindowsProfileAcl(profileDirectory, userSid, options = {}) {
   const verifyAcl = options.verifyAcl || verifyWindowsProfileAcl;
   const verifyOwnership = options.verifyOwnership || verifyWindowsProfileOwnership;
   const commandsApplied = [];
+  let ownershipIssue = '';
   for (const command of commands) {
     if (command.name === 'set-profile-owner') {
       // A newly-created profile and all files inside it are already owned by
@@ -303,29 +304,38 @@ async function applyWindowsProfileAcl(profileDirectory, userSid, options = {}) {
       try {
         await verifyOwnership(canonical, userSid, { runCommand });
         ownershipAlreadyCompliant = true;
-      } catch {
+      } catch (error) {
+        ownershipIssue = error instanceof Error ? error.message : 'Profile ownership verification failed.';
         // Existing/copy-restored profiles with a different owner still take
         // the original explicit /setowner path. If that command is not
-        // permitted, the operation remains fail-closed.
+        // permitted, the operation remains fail-closed with the owner detail.
       }
       if (ownershipAlreadyCompliant) {
         commandsApplied.push('owner-already-current');
         continue;
       }
     }
-    await runCommand(command.executable, command.args, {
-      windowsHide: true,
-      timeout: 60000,
-      maxBuffer: 4 * 1024 * 1024,
-      shell: false,
-      env: command.executable === 'powershell.exe'
+    try {
+      await runCommand(command.executable, command.args, {
+        windowsHide: true,
+        timeout: 60000,
+        maxBuffer: 4 * 1024 * 1024,
+        shell: false,
+        env: command.executable === 'powershell.exe'
         ? buildWindowsPowerShellEnv({
             ...process.env,
             NEXFIX_PROFILE_ACL_PATH: canonical,
             NEXFIX_PROFILE_ACL_USER_SID: userSid,
           })
-        : process.env,
-    });
+          : process.env,
+      });
+    } catch (error) {
+      if (command.name === 'set-profile-owner' && ownershipIssue) {
+        const commandMessage = error instanceof Error ? error.message : 'Windows denied the profile owner update.';
+        throw new Error('POS profile owner repair failed. ' + ownershipIssue + ' ' + commandMessage);
+      }
+      throw error;
+    }
     commandsApplied.push(command.name);
   }
 
