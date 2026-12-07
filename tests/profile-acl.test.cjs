@@ -247,10 +247,18 @@ test('ACL verification rejects unapproved explicit SIDs and all deny entries', (
   assert.match(POWERSHELL_ACL_VERIFY, /required/);
 });
 
+test('ACL verification permits Administrators as owner but keeps explicit access limited to user and SYSTEM', () => {
+  const { POWERSHELL_OWNER_VERIFY, POWERSHELL_ACL_VERIFY } = require('../electron/profile-acl.cjs');
+  assert.match(POWERSHELL_OWNER_VERIFY, /S-1-5-32-544/);
+  assert.match(POWERSHELL_ACL_VERIFY, /S-1-5-32-544/);
+  assert.match(POWERSHELL_ACL_VERIFY, /required = @\(\$userSid, 'S-1-5-18'\)/);
+  assert.match(POWERSHELL_ACL_VERIFY, /unapproved access ACE remains/);
+});
+
 test('ACL verification checks that the selected Windows user remains the owner', () => {
   const { POWERSHELL_ACL_VERIFY } = require('../electron/profile-acl.cjs');
-  assert.match(POWERSHELL_ACL_VERIFY, /profile owner is not the selected Windows user/);
-  assert.match(POWERSHELL_ACL_VERIFY, /\$ownerSid -ne \$userSid/);
+  assert.match(POWERSHELL_ACL_VERIFY, /profile owner is neither the selected Windows user nor BUILTIN/);
+  assert.match(POWERSHELL_ACL_VERIFY, /\$allowedOwners -notcontains \$ownerSid/);
 });
 
 test('real Windows NTFS ACL hardening removes an explicit other-user grant on a disposable folder', {
