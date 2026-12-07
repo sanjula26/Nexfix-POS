@@ -382,6 +382,18 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
   const loginAtRef = useRef(0);
   const stockAdjustmentLockRef = useRef(false);
   const purchaseReceiveLockRef = useRef(false);
+  const pendingPurchaseReceiveCommitRef = useRef<string | null>(null);
+  // Keep the receive lock until React has committed the GRN status transition.
+  // receivePurchase awaits cloud work, but setStateWithInventoryLedger is queued.
+  useEffect(() => {
+    const pendingId = pendingPurchaseReceiveCommitRef.current;
+    if (!pendingId) return;
+    const committedPurchase = state.purchases.find(purchase => purchase.id === pendingId);
+    if (committedPurchase?.status === 'received') {
+      pendingPurchaseReceiveCommitRef.current = null;
+      purchaseReceiveLockRef.current = false;
+    }
+  }, [state.purchases]);
   const purchaseReturnLockRef = useRef(false);
   const supplierPaymentLockRef = useRef(false);
   const customerCreditPaymentLockRef = useRef(false);
@@ -2655,6 +2667,7 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
         return { ok: false, error: 'GRN receive was sent to the cloud/queue, but local reconciliation needs attention: ' + (preflight.error || 'Unable to apply the GRN locally.') };
       }
 
+      pendingPurchaseReceiveCommitRef.current = id;
       setStateWithInventoryLedger('PURCHASE_RECEIVE', s =>
         applyPurchaseReceiveToState(s, id, receiveBranchId, processorName, receivedAt, unitIdsByProduct).state
       );
@@ -2667,7 +2680,11 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
       pushAudit('RECEIVE', 'Purchase', 'Received ' + po.poNo + ' from ' + po.supplierName + ' · recorded IMEI/Serial units' + (cloudEnabled ? ' · cloud-authoritative receive' : ''));
       return { ok: true };
     } finally {
-      purchaseReceiveLockRef.current = false;
+      // Successful local receive remains locked until the committed state is observed
+      // by the effect above. Failed/early-return paths release immediately.
+      if (pendingPurchaseReceiveCommitRef.current !== id) {
+        purchaseReceiveLockRef.current = false;
+      }
     }
   }, [pushAudit, user, can, setStateWithInventoryLedger]);
 
