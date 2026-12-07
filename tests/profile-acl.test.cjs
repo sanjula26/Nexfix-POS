@@ -42,6 +42,9 @@ test('Windows ACL command plan removes inherited access before granting the curr
   assert.match(commands[4].args.at(-1), /Import-Module Microsoft.PowerShell.Security -ErrorAction Stop/);
   assert.doesNotMatch(commands[4].args.at(-1), /Remove-TypeData/);
   assert.match(commands[4].args.at(-1), /RemoveAccessRuleSpecific/);
+  assert.match(commands[4].args.at(-1), /FileSystemAccessRule/);
+  assert.match(commands[4].args.at(-1), /SetAccessRule/);
+  assert.match(commands[4].args.at(-1), /FullControl/);
   assert.match(commands[4].args.at(-1), /Set-Acl/);
   assert.equal(commands.at(-1).name, 'verify-canonical-acls');
   for (const command of commands) {
