@@ -265,16 +265,19 @@ async function runQaProcessRestartFixture(window) {
     if (!profile) throw new Error('The original encrypted profile was not rediscovered after restart.');
     let unlockMethod = 'os';
     let osUnlockError = '';
+    let osRebindPending = false;
     try {
       await profileIpc.session.unlockWithOS(profile.directory);
     } catch (error) {
       osUnlockError = error instanceof Error ? error.message : 'Windows OS unlock was unavailable after restart.';
-      await profileIpc.session.unlockWithRecoveryKey(profile.directory, seed.recoveryKey);
+      const recovery = await profileIpc.session.unlockWithRecoveryKey(profile.directory, seed.recoveryKey);
+      osRebindPending = recovery.osRebindPending === true;
       unlockMethod = 'recovery-key';
     }
     scriptInput.seedResult = { profileId: seed.profileId };
     scriptInput.unlockMethod = unlockMethod;
     scriptInput.osUnlockError = osUnlockError;
+    scriptInput.osRebindPending = osRebindPending;
   }
   const embedded = JSON.stringify({ ...scriptInput, passphrase });
   const output = await window.webContents.executeJavaScript(
@@ -373,6 +376,7 @@ async function runQaProcessRestartFixture(window) {
         journalPreserved: true,
         freshBeginRejected: true,
         unlockMethod,
+        osRebindPending: fixture.osRebindPending === true,
         ...(osUnlockError ? { osUnlockError } : {}),
       };
     })()`,
