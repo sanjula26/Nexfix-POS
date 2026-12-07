@@ -2633,24 +2633,41 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
         await queuePurchaseReceive(po.id, { deviceId: getMachineIdentity().id, purchase: { ...po, branchId: receiveBranchId } });
       }
 
-      let applied = false;
-      let applyError = '';
+      // Validate the latest rendered snapshot after the asynchronous cloud/queue step.
+      // React may defer functional state updaters, so never use side effects inside
+      // the updater to communicate whether it ran.
+      const latestPo = stateRef.current.purchases.find(x => x.id === id);
+      if (!latestPo) {
+        return { ok: false, error: cloudEnabled
+          ? 'GRN receive was sent to the cloud/queue, but the local GRN is missing. Refresh POS and reconcile this GRN before retrying.'
+          : 'GRN draft was not found.' };
+      }
+      if (latestPo.status === 'received') {
+        // A prior successful local reconciliation is already present. Do not add stock twice.
+        return { ok: true };
+      }
+      if (latestPo.status !== 'pending') {
+        return { ok: false, error: 'GRN receive was sent to the cloud/queue, but the local draft changed. Refresh POS and reconcile it before retrying.' };
+      }
+      const latestPlan = buildPurchaseReceivePlan(latestPo, stateRef.current.products);
+      if (!latestPlan.ok || !latestPlan.plan) {
+        return { ok: false, error: 'GRN receive was sent to the cloud/queue, but local reconciliation needs attention: ' + (latestPlan.error || 'GRN validation failed.') };
+      }
+      const latestUnits = validatePurchaseUnitIdentifiers(latestPo, stateRef.current.products, stateRef.current.units || []);
+      if (!latestUnits.ok) {
+        return { ok: false, error: 'GRN receive was sent to the cloud/queue, but local reconciliation needs attention: ' + (latestUnits.error || 'IMEI/Serial validation failed.') };
+      }
+
       setStateWithInventoryLedger('PURCHASE_RECEIVE', s => {
         const currentPo = s.purchases.find(x => x.id === id);
-        if (!currentPo || currentPo.status !== 'pending') {
-          applyError = 'This GRN is no longer a pending draft.';
-          return s;
-        }
+        // Idempotency guard: if another state update already applied this GRN,
+        // leave stock and tracked units untouched.
+        if (!currentPo || currentPo.status !== 'pending') return s;
         const currentPlanResult = buildPurchaseReceivePlan(currentPo, s.products);
-        if (!currentPlanResult.ok || !currentPlanResult.plan) {
-          applyError = currentPlanResult.error || 'GRN validation failed before processing.';
-          return s;
-        }
+        if (!currentPlanResult.ok || !currentPlanResult.plan) return s;
         const currentUnitResult = validatePurchaseUnitIdentifiers(currentPo, s.products, s.units || []);
-        if (!currentUnitResult.ok) {
-          applyError = currentUnitResult.error || 'IMEI/Serial validation failed before processing.';
-          return s;
-        }
+        if (!currentUnitResult.ok) return s;
+
         const now = new Date().toISOString();
         const newUnits: InventoryUnit[] = [];
         const products = s.products.map(p => {
@@ -2671,14 +2688,13 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
           const sellingPrice = purchaseItem?.updateSellingPrice ? purchaseItem.sellingPrice : undefined;
           return { ...p, stock: p.stock + delta, ...(cost !== undefined ? { cost } : {}), ...(sellingPrice !== undefined ? { price: Math.round(sellingPrice * 100) / 100 } : {}) };
         });
-        const next = {
-          ...s, purchases: s.purchases.map(x => x.id === id ? { ...x, branchId: receiveBranchId, status: 'received' as const, ...(processorName ? { processedAt: now, processedBy: processorName } : {}) } : x),
-          products, units: [...newUnits, ...(s.units || [])],
+        return {
+          ...s,
+          purchases: s.purchases.map(x => x.id === id ? { ...x, branchId: receiveBranchId, status: 'received' as const, ...(processorName ? { processedAt: now, processedBy: processorName } : {}) } : x),
+          products,
+          units: [...newUnits, ...(s.units || [])],
         };
-        applied = true;
-        return next;
       });
-      if (!applied) return { ok: false, error: applyError || 'Unable to process this GRN. No stock was changed.' };
       if (cloudEnabled && !online) {
         const branchId = receiveBranchId;
         const deltas: Record<string, number> = {};
