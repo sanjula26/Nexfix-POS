@@ -216,6 +216,32 @@ function createOverflowFolderManager(options = {}) {
     return canonicalProfileDirectory;
   }
 
+  function assertSafePrimaryFolderRebind(current, selectedRoot) {
+    if (!current || !['migration_pending', 'folder_primary'].includes(current.storageMode)) return;
+    let originalStat;
+    try {
+      originalStat = fsApi.lstatSync(current.folderPath);
+    } catch (error) {
+      if (error && (error.code === 'ENOENT' || error.code === 'ENOTDIR')) return;
+      throw new Error('The original POS storage folder cannot be safely checked. Keep POS closed and reconnect the original drive before selecting another folder.');
+    }
+    if (originalStat.isSymbolicLink() || !originalStat.isDirectory()) {
+      throw new Error('The configured original POS storage path is not a normal folder. Keep POS closed and verify the original drive.');
+    }
+    let originalRoot;
+    try {
+      originalRoot = fsApi.realpathSync(current.folderPath);
+    } catch {
+      throw new Error('The original POS storage folder still exists but its location cannot be verified. Reconnect that drive before selecting another folder.');
+    }
+    const sameFolder = process.platform === 'win32'
+      ? originalRoot.toLowerCase() === selectedRoot.toLowerCase()
+      : originalRoot === selectedRoot;
+    if (!sameFolder) {
+      throw new Error('The original primary POS storage folder is still available. Reconnect that exact folder; selecting another copy could open stale shop data. Use a verified storage migration for a deliberate move.');
+    }
+  }
+
   function getPreference() {
     let config;
     try {
@@ -322,6 +348,7 @@ function createOverflowFolderManager(options = {}) {
       return { ok: true, canceled: true, ...getPreference() };
     }
     const folderPath = validateFolder(result.filePaths[0], { fsApi, pathApi });
+    assertSafePrimaryFolderRebind(current, folderPath);
     const marker = readPrimaryMarker(folderPath);
     if (configReadError) {
       // A corrupt local pointer cannot tell us whether IndexedDB or a folder is
