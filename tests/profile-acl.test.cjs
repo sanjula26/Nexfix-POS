@@ -224,7 +224,7 @@ test('ACL verification uses the sanitized Windows PowerShell environment', async
 test('ACL ownership preflight is independent from strict permission verification', async () => {
   const { POWERSHELL_OWNER_VERIFY } = require('../electron/profile-acl.cjs');
   assert.match(POWERSHELL_OWNER_VERIFY, /profile owner is/);
-  assert.match(POWERSHELL_OWNER_VERIFY, /\$ownerSid -ne \$userSid/);
+  assert.match(POWERSHELL_OWNER_VERIFY, /\$allowedOwners -notcontains \$ownerSid/);
   assert.doesNotMatch(POWERSHELL_OWNER_VERIFY, /FileSystemRights/);
   let seen;
   const result = await verifyWindowsProfileOwnership(PROFILE_PATH, USER_SID, {
@@ -255,7 +255,7 @@ test('ACL verification permits Administrators as owner but keeps explicit access
   assert.match(POWERSHELL_ACL_VERIFY, /unapproved access ACE remains/);
 });
 
-test('ACL verification checks that the selected Windows user remains the owner', () => {
+test('ACL verification allows the selected user or Administrators group as owner', () => {
   const { POWERSHELL_ACL_VERIFY } = require('../electron/profile-acl.cjs');
   assert.match(POWERSHELL_ACL_VERIFY, /profile owner is neither the selected Windows user nor BUILTIN/);
   assert.match(POWERSHELL_ACL_VERIFY, /\$allowedOwners -notcontains \$ownerSid/);
