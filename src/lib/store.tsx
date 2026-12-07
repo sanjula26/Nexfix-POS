@@ -15,7 +15,7 @@ import {
 } from './offline';
 import { syncToGoogleDrive, syncShopMetadataToGoogleDrive } from './driveSync';
 import { getMachineIdentity } from './machine';
-import { buildPurchaseReceivePlan, canDeletePurchase, validatePurchaseUnitIdentifiers } from './purchaseReconciliation';
+import { applyPurchaseReceiveToState, buildPurchaseReceivePlan, canDeletePurchase, validatePurchaseUnitIdentifiers } from './purchaseReconciliation';
 import { applyInventoryLedger, type InventoryLedgerOperation } from './inventoryLedger';
 import { allocateCreditPaymentFIFO, getOpenCreditInvoiceBalance, type CustomerCreditPayment } from './customerCredit';
 import { calculateDayEndTotals } from './dayEnd';
@@ -2633,68 +2633,31 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
         await queuePurchaseReceive(po.id, { deviceId: getMachineIdentity().id, purchase: { ...po, branchId: receiveBranchId } });
       }
 
-      // Validate the latest rendered snapshot after the asynchronous cloud/queue step.
-      // React may defer functional state updaters, so never use side effects inside
-      // the updater to communicate whether it ran.
-      const latestPo = stateRef.current.purchases.find(x => x.id === id);
+      // Generate timestamps and tracked-unit IDs before React schedules the updater.
+      // Functional state updaters must be pure and may run later or more than once.
+      const latestState = stateRef.current;
+      const latestPo = latestState.purchases.find(x => x.id === id);
       if (!latestPo) {
-        return { ok: false, error: cloudEnabled
-          ? 'GRN receive was sent to the cloud/queue, but the local GRN is missing. Refresh POS and reconcile this GRN before retrying.'
-          : 'GRN draft was not found.' };
+        return { ok: false, error: 'GRN receive was sent to the cloud/queue, but the local GRN is missing. Refresh POS and reconcile it before retrying.' };
       }
-      if (latestPo.status === 'received') {
-        // A prior successful local reconciliation is already present. Do not add stock twice.
-        return { ok: true };
+      if (latestPo.status === 'received') return { ok: true };
+
+      const receivedAt = new Date().toISOString();
+      const unitIdsByProduct: Record<string, string[]> = {};
+      for (const item of latestPo.items) {
+        const product = latestState.products.find(candidate => candidate.id === item.productId);
+        if (product?.trackImei || product?.trackSerial) {
+          unitIdsByProduct[item.productId] = (item.unitIdentifiers || []).map(() => uid());
+        }
       }
-      if (latestPo.status !== 'pending') {
-        return { ok: false, error: 'GRN receive was sent to the cloud/queue, but the local draft changed. Refresh POS and reconcile it before retrying.' };
-      }
-      const latestPlan = buildPurchaseReceivePlan(latestPo, stateRef.current.products);
-      if (!latestPlan.ok || !latestPlan.plan) {
-        return { ok: false, error: 'GRN receive was sent to the cloud/queue, but local reconciliation needs attention: ' + (latestPlan.error || 'GRN validation failed.') };
-      }
-      const latestUnits = validatePurchaseUnitIdentifiers(latestPo, stateRef.current.products, stateRef.current.units || []);
-      if (!latestUnits.ok) {
-        return { ok: false, error: 'GRN receive was sent to the cloud/queue, but local reconciliation needs attention: ' + (latestUnits.error || 'IMEI/Serial validation failed.') };
+      const preflight = applyPurchaseReceiveToState(latestState, id, receiveBranchId, processorName, receivedAt, unitIdsByProduct);
+      if (!preflight.ok) {
+        return { ok: false, error: 'GRN receive was sent to the cloud/queue, but local reconciliation needs attention: ' + (preflight.error || 'Unable to apply the GRN locally.') };
       }
 
-      setStateWithInventoryLedger('PURCHASE_RECEIVE', s => {
-        const currentPo = s.purchases.find(x => x.id === id);
-        // Idempotency guard: if another state update already applied this GRN,
-        // leave stock and tracked units untouched.
-        if (!currentPo || currentPo.status !== 'pending') return s;
-        const currentPlanResult = buildPurchaseReceivePlan(currentPo, s.products);
-        if (!currentPlanResult.ok || !currentPlanResult.plan) return s;
-        const currentUnitResult = validatePurchaseUnitIdentifiers(currentPo, s.products, s.units || []);
-        if (!currentUnitResult.ok) return s;
-
-        const now = new Date().toISOString();
-        const newUnits: InventoryUnit[] = [];
-        const products = s.products.map(p => {
-          const delta = currentPlanResult.plan!.productStockDelta.get(p.id);
-          if (delta === undefined) return p;
-          const cost = currentPlanResult.plan!.productCost.get(p.id);
-          const trackedQty = currentPlanResult.plan!.trackedUnitCount.get(p.id) || 0;
-          const purchaseItem = currentPo.items.find(item => item.productId === p.id);
-          if (trackedQty > 0 && (p.trackImei || p.trackSerial)) {
-            for (const identifier of purchaseItem?.unitIdentifiers || []) {
-              newUnits.push({
-                id: uid(), productId: p.id, branchId: receiveBranchId, imei: p.trackImei ? identifier.imei?.trim() : undefined,
-                serial: p.trackSerial ? identifier.serial?.trim() : undefined, status: 'in_stock',
-                purchaseId: currentPo.id, cost, expiryDate: purchaseItem?.expiryDate, note: 'From ' + currentPo.poNo, createdAt: now,
-              } as InventoryUnit);
-            }
-          }
-          const sellingPrice = purchaseItem?.updateSellingPrice ? purchaseItem.sellingPrice : undefined;
-          return { ...p, stock: p.stock + delta, ...(cost !== undefined ? { cost } : {}), ...(sellingPrice !== undefined ? { price: Math.round(sellingPrice * 100) / 100 } : {}) };
-        });
-        return {
-          ...s,
-          purchases: s.purchases.map(x => x.id === id ? { ...x, branchId: receiveBranchId, status: 'received' as const, ...(processorName ? { processedAt: now, processedBy: processorName } : {}) } : x),
-          products,
-          units: [...newUnits, ...(s.units || [])],
-        };
-      });
+      setStateWithInventoryLedger('PURCHASE_RECEIVE', s =>
+        applyPurchaseReceiveToState(s, id, receiveBranchId, processorName, receivedAt, unitIdsByProduct).state
+      );
       if (cloudEnabled && !online) {
         const branchId = receiveBranchId;
         const deltas: Record<string, number> = {};
