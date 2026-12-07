@@ -349,12 +349,16 @@ class POSProfileSession {
 
   async unlockWithRecoveryKey(directory, recoveryKey) {
     if (this.active) throw new Error('Lock the currently open POS profile before selecting another profile.');
-    this.assertSafeStorage();
     const manifest = readProfileManifest(directory);
     const envelope = readProfileKeyEnvelope(directory, manifest.profileId);
     const dataKey = unwrapDataKeyWithRecoveryKey(envelope.recoveryWrappedKey, recoveryKey, manifest.profileId);
+    let osRebindError = '';
     try {
-      await rebindProfileDeviceKeyWithRecoveryKey(directory, manifest.profileId, recoveryKey, this.safeStorage);
+      try {
+        await rebindProfileDeviceKeyWithRecoveryKey(directory, manifest.profileId, recoveryKey, this.safeStorage);
+      } catch (error) {
+        osRebindError = error instanceof Error ? error.message.slice(0, 500) : 'Windows OS unlock could not be re-established.';
+      }
       await this.secureDirectory(directory);
       const storage = new EncryptedProfileStorage(directory, manifest.profileId, dataKey);
       dataKey.fill(0);
@@ -364,7 +368,12 @@ class POSProfileSession {
         label: manifest.label,
         storage,
       };
-      return { ok: true, profile: this.getStatus().profile };
+      return {
+        ok: true,
+        profile: this.getStatus().profile,
+        osRebindPending: Boolean(osRebindError),
+        ...(osRebindError ? { osRebindError } : {}),
+      };
     } catch (error) {
       dataKey.fill(0);
       throw error;
