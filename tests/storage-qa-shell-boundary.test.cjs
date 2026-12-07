@@ -7,6 +7,7 @@ const test = require('node:test');
 
 const root = path.join(__dirname, '..');
 const qaMain = fs.readFileSync(path.join(root, 'electron/qa/main.cjs'), 'utf8');
+const qaRestartHarness = fs.readFileSync(path.join(root, 'scripts/run-storage-qa-packaged-restart.cjs'), 'utf8');
 const qaPreload = fs.readFileSync(path.join(root, 'electron/qa/preload.cjs'), 'utf8');
 const qaHtml = fs.readFileSync(path.join(root, 'electron/qa/index.html'), 'utf8');
 const qaRenderer = fs.readFileSync(path.join(root, 'electron/qa/renderer.ts'), 'utf8');
@@ -32,10 +33,16 @@ test('QA main process keeps isolated identity, sentinel checks and trusted produ
   assert.match(qaMain, /createOverflowFolderManager/);
   assert.match(qaMain, /registerPOSProfileIpc/);
   assert.match(qaMain, /getConfiguredStorageRoot: getFolderPreference/);
+  assert.match(qaMain, /markOverflowFolderMigrationPending/);
   assert.match(qaMain, /markOverflowFolderPrimary/);
   assert.match(qaMain, /verifyQaFolderSentinel/);
   assert.match(qaMain, /event\?\.sender === mainWindow\.webContents/);
   assert.match(qaMain, /prepareQaFolder/);
+  assert.match(qaMain, /NEXFIX_QA_PROCESS_RESTART/);
+  assert.match(qaMain, /RUNNER_TEMP/);
+  assert.match(qaMain, /executeJavaScript/);
+  assert.match(qaMain, /seed-ready\.json/);
+  assert.match(qaMain, /resume-result\.json/);
   assert.match(qaMain, /dist', 'index\.html/);
   assert.doesNotMatch(withoutComments(qaMain), /electron-updater|supabase|fetch\s*\(/i);
 });
@@ -49,6 +56,7 @@ test('QA preload exposes only the profile/storage bridge and QA folder action', 
   assert.match(executable, /writePOSProfileData/);
   assert.match(executable, /isDesktop: true/);
   assert.doesNotMatch(executable, /unlockPOSProfileWithPassphrase|unlockPOSProfileWithRecoveryKey|changePOSProfilePassphrase|resetPOSProfilePassphrase|choosePOSStorageRoot/);
+  assert.match(executable, /beginPOSStorageMigration/);
   assert.match(executable, /recordPOSMigrationVerification/);
   assert.match(executable, /chooseFolder:\s*\(\)\s*=>\s*ipcRenderer\.invoke/);
   assert.doesNotMatch(executable, /send\s*\(|fetch\s*\(|supabase|electron-updater|autoUpdater/i);
@@ -85,6 +93,18 @@ test('QA renderer uses production encrypted-profile APIs before one-shot isolate
   assert.doesNotMatch(qaRenderer, /require\s*\(|process\.|ipcRenderer|fetch\s*\(|supabase|electron-updater/i);
 });
 
+test('packaged Electron restart harness kills and relaunches the isolated QA app at durable migration phases', () => {
+  assert.match(qaRestartHarness, /Nexfix-Packaged-QA-Restart-/);
+  assert.match(qaRestartHarness, /taskkill\.exe/);
+  assert.match(qaRestartHarness, /seed-ready\.json/);
+  assert.match(qaRestartHarness, /resume-result\.json/);
+  assert.match(qaRestartHarness, /snapshotting.*copying.*verifying.*ready_to_cutover.*folder_primary/);
+  assert.match(qaMain, /process\.env\.RUNNER_TEMP/);
+  assert.match(qaMain, /qa-user-data/);
+  assert.match(qaMain, /folder-parent/);
+  assert.match(qaMain, /app\.exit/);
+});
+
 test('QA builder and Vite config package only reviewed isolated QA and profile runtime assets', () => {
   assert.match(qaBuilder, /'profile-runtime\/\*\*\/\*'/);
   assert.match(qaBuilder, /'dist\/\*\*\/\*'/);
@@ -97,5 +117,6 @@ test('QA Windows workflow builds renderer and isolated package without cloud con
   assert.match(workflow, /storage-qa-profile-runtime-parity\.test\.cjs/);
   assert.match(workflow, /--projectDir "\$env:GITHUB_WORKSPACE\/electron\/qa"/);
   assert.match(workflow, /verify:qa:asar/);
+  assert.match(workflow, /run-storage-qa-packaged-restart\.cjs/);
   assert.doesNotMatch(workflow, /upload-artifact|VITE_SUPABASE|SUPABASE_URL|R2|wrangler/i);
 });

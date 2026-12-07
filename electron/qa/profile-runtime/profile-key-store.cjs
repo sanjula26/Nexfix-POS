@@ -252,19 +252,17 @@ async function rebindProfileDeviceKeyWithRecoveryKey(profileDirectory, profileId
   const current = readProfileKeyEnvelope(profileDirectory, profileId);
   const dataKey = unwrapDataKeyWithRecoveryKey(current.recoveryWrappedKey, recoveryKey, profileId);
   try {
-    const nextEnvelope = {
-      ...current,
-      osWrappedKey: await wrapDataKeyWithOS(dataKey, profileId, safeStorage),
-      updatedAt: new Date().toISOString(),
-    };
-    const saved = replaceProfileKeyEnvelope(profileDirectory, current, nextEnvelope);
-    const verificationKey = await unwrapDataKeyWithOS(
-      saved.osWrappedKey, profileId, safeStorage,
-    );
+    const osWrappedKey = await wrapDataKeyWithOS(dataKey, profileId, safeStorage);
+    const verificationKey = await unwrapDataKeyWithOS(osWrappedKey, profileId, safeStorage);
     const valid = verificationKey.equals(dataKey);
     verificationKey.fill(0);
     if (!valid) throw new Error('New Windows device key wrapper failed verification.');
-    return saved;
+    const nextEnvelope = {
+      ...current,
+      osWrappedKey,
+      updatedAt: new Date().toISOString(),
+    };
+    return replaceProfileKeyEnvelope(profileDirectory, current, nextEnvelope);
   } finally {
     dataKey.fill(0);
   }
@@ -276,17 +274,17 @@ async function rebindProfileDeviceKeyWithPassphrase(profileDirectory, profileId,
   if (!current.passphraseWrappedKey) throw new Error('This POS profile has no folder-lock passphrase wrapper.');
   const dataKey = await unwrapDataKeyWithPassphrase(current.passphraseWrappedKey, passphrase, profileId);
   try {
-    const nextEnvelope = {
-      ...current,
-      osWrappedKey: await wrapDataKeyWithOS(dataKey, profileId, safeStorage),
-      updatedAt: new Date().toISOString(),
-    };
-    const saved = replaceProfileKeyEnvelope(profileDirectory, current, nextEnvelope);
-    const verificationKey = await unwrapDataKeyWithOS(saved.osWrappedKey, profileId, safeStorage);
+    const osWrappedKey = await wrapDataKeyWithOS(dataKey, profileId, safeStorage);
+    const verificationKey = await unwrapDataKeyWithOS(osWrappedKey, profileId, safeStorage);
     const valid = verificationKey.equals(dataKey);
     verificationKey.fill(0);
     if (!valid) throw new Error('New Windows device key wrapper failed verification.');
-    return saved;
+    const nextEnvelope = {
+      ...current,
+      osWrappedKey,
+      updatedAt: new Date().toISOString(),
+    };
+    return replaceProfileKeyEnvelope(profileDirectory, current, nextEnvelope);
   } finally {
     dataKey.fill(0);
   }

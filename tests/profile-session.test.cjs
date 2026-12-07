@@ -84,6 +84,35 @@ test('unlocks automatically on the same Windows account and falls back to recove
   otherDevice.lock();
 });
 
+test('recovery key still unlocks encrypted data when Windows OS rebind fails', async (t) => {
+  const root = temporaryRoot(t);
+  const original = new POSProfileSession({ safeStorage: safeStorage('windows-original:'), platform: 'linux' });
+  const created = await original.create({
+    storageRoot: root,
+    directoryName: 'Recovery POS',
+    label: 'NexFix Recovery Shop',
+    passphrase: PASSWORD,
+  });
+  original.write('app_state', JSON.stringify({ sales: [{ id: 'recovery-sale' }] }));
+  const originalEnvelope = fs.readFileSync(path.join(created.profile.directory, 'nexfix-key-envelope.json'), 'utf8');
+  original.lock();
+
+  const unavailableOsDecrypt = {
+    isEncryptionAvailable: () => true,
+    getSelectedStorageBackend: () => 'dpapi',
+    encryptString: value => Buffer.from('new-windows:' + value, 'utf8'),
+    decryptString: () => { throw new Error('DPAPI decrypt unavailable after restart.'); },
+  };
+  const recoveredSession = new POSProfileSession({ safeStorage: unavailableOsDecrypt, platform: 'linux' });
+  const recovered = await recoveredSession.unlockWithRecoveryKey(created.profile.directory, created.recoveryKey);
+  assert.equal(recovered.ok, true);
+  assert.equal(recovered.osRebindPending, true);
+  assert.match(recovered.osRebindError, /cannot unlock the profile key/);
+  assert.equal(recoveredSession.read('app_state'), JSON.stringify({ sales: [{ id: 'recovery-sale' }] }));
+  assert.equal(fs.readFileSync(path.join(created.profile.directory, 'nexfix-key-envelope.json'), 'utf8'), originalEnvelope);
+  recoveredSession.lock();
+});
+
 test('rejects a wrong passphrase and allows a profile to be moved to a new Windows installation', async (t) => {
   const root = temporaryRoot(t);
   const first = new POSProfileSession({ safeStorage: safeStorage('windows-old:'), platform: 'linux' });

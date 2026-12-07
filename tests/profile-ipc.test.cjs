@@ -7,6 +7,7 @@ const path = require('node:path');
 const test = require('node:test');
 const { execFileSync, spawn } = require('node:child_process');
 const { registerPOSProfileIpc } = require('../electron/profile-ipc.cjs');
+const { createOverflowFolderManager } = require('../electron/overflow-folder.cjs');
 const { createMigrationJournal } = require('../electron/profile-migration.cjs');
 
 function safeStorage(prefix = 'dpapi:') {
@@ -34,16 +35,32 @@ function setup(t, useConfiguredRoot = false, configuredAvailable = true) {
   } };
   const BrowserWindow = { getAllWindows: () => [] };
   let trusted = true;
+  let migrationPendingResult = null;
+  let primaryResult = null;
+  let rollbackCalls = 0;
+  const migrationPendingCalls = [];
   const api = registerPOSProfileIpc({
     ipcMain, dialog, BrowserWindow, safeStorage: safeStorage(),
     isTrustedRenderer: () => trusted, platform: 'linux',
     getConfiguredStorageRoot: useConfiguredRoot ? () => ({ ok: true, configured: true, available: configuredAvailable, folderPath: root }) : undefined,
-    markOverflowFolderPrimary: (directory, profileId) => ({ ok: true, available: true, storageMode: 'folder_primary', profileId, profileDirectory: directory }),
-    markOverflowFolderIndexedDBPrimary: () => ({ ok: true, storageMode: 'indexeddb' }),
+    markOverflowFolderMigrationPending: (directory, profileId) => {
+      migrationPendingCalls.push({ directory, profileId });
+      return migrationPendingResult || { ok: true, available: true, storageMode: 'migration_pending', profileId, profileDirectory: directory };
+    },
+    markOverflowFolderPrimary: (directory, profileId) =>
+      primaryResult || { ok: true, available: true, storageMode: 'folder_primary', profileId, profileDirectory: directory },
+    markOverflowFolderIndexedDBPrimary: () => { rollbackCalls += 1; return { ok: true, storageMode: 'indexeddb' }; },
   });
   const event = { sender: { mainFrame: {} }, senderFrame: {} };
   const call = (channel, payload) => handlers.get(channel)(event, payload);
-  return { root, handlers, api, call, setTrusted: value => { trusted = value; }, dialogCalls: () => dialogCalls };
+  return {
+    root, handlers, api, call, migrationPendingCalls,
+    setTrusted: value => { trusted = value; },
+    setMigrationPendingResult: value => { migrationPendingResult = value; },
+    setPrimaryResult: value => { primaryResult = value; },
+    get rollbackCalls() { return rollbackCalls; },
+    dialogCalls: () => dialogCalls,
+  };
 }
 
 test('new POS profile is not persisted until recovery-key acknowledgement and passphrase verification', async (t) => {
@@ -264,6 +281,60 @@ test('trusted IPC supports choose, discover, create, encrypted read/write, lock 
   assert.equal((await ctx.call('pos-profile:status')).unlocked, true);
 });
 
+test('migration begin refuses to write the encrypted journal unless the local pending pointer is committed', async (t) => {
+  const ctx = setup(t);
+  await ctx.call('pos-profile:choose-storage-root');
+  const created = await ctx.call('pos-profile:create', {
+    storageRoot: ctx.root,
+    directoryName: 'Pending Marker Required',
+    label: 'NexFix Pending Marker Shop',
+    passphrase: 'Nexfix-IPC-Lock-2026',
+  });
+  ctx.setMigrationPendingResult({
+    ok: true,
+    available: true,
+    storageMode: 'indexeddb',
+    profileId: created.profile.profileId,
+  });
+
+  const started = await ctx.call('pos-profile:migration:begin');
+  assert.equal(started.ok, false);
+  assert.match(started.error, /local POS migration-pending marker/);
+  assert.equal((await ctx.call('pos-profile:migration:status')).journal, null);
+  assert.equal(ctx.migrationPendingCalls.length, 1);
+});
+
+test('cutover failure never rolls a partially migrated POS profile back to IndexedDB', async (t) => {
+  const ctx = setup(t);
+  await ctx.call('pos-profile:choose-storage-root');
+  const created = await ctx.call('pos-profile:create', {
+    storageRoot: ctx.root,
+    directoryName: 'No Stale Rollback',
+    label: 'NexFix No Stale Rollback',
+    passphrase: 'Nexfix-IPC-Lock-2026',
+  });
+  const started = await ctx.call('pos-profile:migration:begin');
+  assert.equal(started.ok, true);
+
+  await ctx.call('pos-profile:migration:transition', { nextPhase: 'copying' });
+  const purposes = ['app_state', 'sync_queue', 'meta', 'restore_checkpoint'];
+  const details = { revision: 1, bytes: 12, sha256: 'a'.repeat(64) };
+  for (const purpose of purposes) await ctx.call('pos-profile:migration:record-copy', { purpose, details });
+  await ctx.call('pos-profile:migration:transition', { nextPhase: 'verifying' });
+  for (const purpose of purposes) await ctx.call('pos-profile:migration:record-verification', { purpose, details });
+  const ready = await ctx.call('pos-profile:migration:transition', { nextPhase: 'ready_to_cutover' });
+  assert.equal(ready.journal.phase, 'ready_to_cutover');
+
+  ctx.setPrimaryResult({ ok: false, available: false, storageMode: 'migration_pending', error: 'injected marker write failure' });
+  const failed = await ctx.call('pos-profile:migration:transition', { nextPhase: 'folder_primary' });
+  assert.equal(failed.ok, false);
+  assert.equal(failed.code, 'ERR_POS_STORAGE_CUTOVER_UNCERTAIN');
+  assert.equal(ctx.rollbackCalls, 0);
+  const journal = await ctx.call('pos-profile:migration:status');
+  assert.equal(journal.journal.phase, 'ready_to_cutover');
+  assert.equal(ctx.migrationPendingCalls.length, 1);
+});
+
 test('migration journal IPC enforces copy, verification and cutover ordering', async (t) => {
   const ctx = setup(t);
   await ctx.call('pos-profile:choose-storage-root');
@@ -278,6 +349,10 @@ test('migration journal IPC enforces copy, verification and cutover ordering', a
   const started = await ctx.call('pos-profile:migration:begin');
   assert.equal(started.ok, true);
   assert.equal(started.journal.phase, 'snapshotting');
+  assert.deepEqual(ctx.migrationPendingCalls, [{
+    directory: created.profile.directory,
+    profileId: created.profile.profileId,
+  }], 'the local fail-closed pointer must be committed before the encrypted journal begins');
   const invalidCutover = await ctx.call('pos-profile:migration:transition', { nextPhase: 'folder_primary' });
   assert.equal(invalidCutover.ok, false);
 
@@ -304,6 +379,187 @@ test('migration journal IPC enforces copy, verification and cutover ordering', a
   const restarted = await ctx.call('pos-profile:migration:begin');
   assert.equal(restarted.ok, false);
   assert.match(restarted.error, /already the primary storage/);
+});
+
+test('persists the local migration-pending pointer and encrypted journal across independent process kill and relaunch', async (t) => {
+  const parentRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'nexfix-pending-pointer-restart-'));
+  t.after(() => fs.rmSync(parentRoot, { recursive: true, force: true }));
+  const phases = ['snapshotting', 'copying', 'verifying', 'ready_to_cutover'];
+  const childScript = String.raw`
+    'use strict';
+    const { createOverflowFolderManager } = require('./electron/overflow-folder.cjs');
+    const { registerPOSProfileIpc } = require('./electron/profile-ipc.cjs');
+    const [root, userData, phase, mode] = process.argv.slice(1);
+    const manager = createOverflowFolderManager({
+      app: { getPath: () => userData },
+      dialog: { showOpenDialog: async () => ({ canceled: false, filePaths: [root] }) },
+      BrowserWindow: { getAllWindows: () => [] },
+    });
+    const handlers = new Map();
+    registerPOSProfileIpc({
+      ipcMain: { handle: (channel, handler) => handlers.set(channel, handler) },
+      dialog: { showOpenDialog: async () => ({ canceled: false, filePaths: [root] }) },
+      BrowserWindow: { getAllWindows: () => [] },
+      safeStorage: {
+        isEncryptionAvailable: () => true,
+        getSelectedStorageBackend: () => 'dpapi',
+        encryptString: value => Buffer.from('dpapi:' + value, 'utf8'),
+        decryptString: value => {
+          const text = Buffer.from(value).toString('utf8');
+          if (!text.startsWith('dpapi:')) throw new Error('wrong device');
+          return text.slice(6);
+        },
+      },
+      isTrustedRenderer: () => true,
+      platform: 'linux',
+      getConfiguredStorageRoot: () => manager.getPreference(),
+      markOverflowFolderMigrationPending: (directory, profileId) => manager.markMigrationPending(directory, profileId),
+      markOverflowFolderPrimary: (directory, profileId) => manager.markPrimary(directory, profileId),
+    });
+    const event = { sender: { mainFrame: {} }, senderFrame: {} };
+    const call = (channel, payload) => handlers.get(channel)(event, payload);
+    const passphrase = 'Nexfix-IPC-Lock-2026';
+    const purposes = ['app_state', 'sync_queue', 'meta', 'restore_checkpoint'];
+    const details = { revision: 1, bytes: 12, sha256: 'a'.repeat(64) };
+    async function run() {
+      if (mode === 'seed') {
+        const chosen = await manager.chooseFolder();
+        if (!chosen.ok || !chosen.available) throw new Error(chosen.error || 'Could not configure the isolated test folder.');
+        const created = await call('pos-profile:create', {
+          storageRoot: root,
+          directoryName: 'Pending Restart ' + phase,
+          label: 'Disposable pending-pointer restart profile',
+          passphrase,
+        });
+        if (!created.ok) throw new Error(created.error);
+        const started = await call('pos-profile:migration:begin');
+        if (!started.ok) throw new Error(started.error);
+
+        const preference = manager.getPreference();
+        if (preference.storageMode !== 'migration_pending' || !preference.available) {
+          throw new Error('The local migration-pending pointer was not persisted before the journal.');
+        }
+
+        if (phase !== 'snapshotting') {
+          const copying = await call('pos-profile:migration:transition', { nextPhase: 'copying' });
+          if (!copying.ok) throw new Error(copying.error);
+          const count = phase === 'copying' ? 1 : purposes.length;
+          for (const purpose of purposes.slice(0, count)) {
+            const copied = await call('pos-profile:migration:record-copy', { purpose, details });
+            if (!copied.ok) throw new Error(copied.error);
+          }
+        }
+        if (phase === 'verifying' || phase === 'ready_to_cutover') {
+          const verifying = await call('pos-profile:migration:transition', { nextPhase: 'verifying' });
+          if (!verifying.ok) throw new Error(verifying.error);
+          const count = phase === 'verifying' ? 1 : purposes.length;
+          for (const purpose of purposes.slice(0, count)) {
+            const verified = await call('pos-profile:migration:record-verification', { purpose, details });
+            if (!verified.ok) throw new Error(verified.error);
+          }
+        }
+        if (phase === 'ready_to_cutover') {
+          const ready = await call('pos-profile:migration:transition', { nextPhase: 'ready_to_cutover' });
+          if (!ready.ok) throw new Error(ready.error);
+        }
+
+        const status = await call('pos-profile:migration:status');
+        if (!status.ok || status.journal.phase !== phase) throw new Error('Migration journal phase was not durably recorded.');
+        process.stdout.write('READY:' + phase + '\\n');
+        setInterval(() => {}, 1000);
+        return;
+      }
+
+      const preference = manager.getPreference();
+      if (preference.storageMode !== 'migration_pending' || !preference.available) {
+        throw new Error('The local migration-pending pointer did not survive process restart.');
+      }
+      const discovered = await call('pos-profile:discover', { storageRoot: root });
+      if (!discovered.ok || discovered.available.length !== 1) throw new Error('The pending encrypted POS profile was not rediscovered.');
+      const unlocked = await call('pos-profile:unlock-passphrase', {
+        directory: discovered.available[0].directory,
+        secret: passphrase,
+      });
+      if (!unlocked.ok) throw new Error(unlocked.error);
+      const persisted = await call('pos-profile:migration:status');
+      if (!persisted.ok || persisted.journal?.phase !== phase) {
+        throw new Error('The encrypted migration journal did not survive process restart.');
+      }
+      const begin = await call('pos-profile:migration:begin');
+      if (begin.ok || !/interrupted POS migration journal already exists/.test(begin.error || '')) {
+        throw new Error('Restart attempted to replace the interrupted migration with an older IndexedDB snapshot.');
+      }
+      const afterRejectedBegin = await call('pos-profile:migration:status');
+      if (!afterRejectedBegin.ok || JSON.stringify(afterRejectedBegin.journal) !== JSON.stringify(persisted.journal)) {
+        throw new Error('The interrupted encrypted migration journal changed after a rejected restart.');
+      }
+      const stillPending = manager.getPreference();
+      if (stillPending.storageMode !== 'migration_pending' || !stillPending.available) {
+        throw new Error('The local migration-pending pointer changed during rejected restart recovery.');
+      }
+      process.stdout.write(JSON.stringify({ phase, localMode: stillPending.storageMode, journalPreserved: true, freshBeginRejected: true }));
+    }
+    run().catch(error => {
+      process.stderr.write(error instanceof Error ? error.stack : String(error));
+      process.exitCode = 1;
+    });
+  `;
+
+  const terminateAfterPendingAndJournal = (root, userData, phase) => new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, ['-e', childScript, root, userData, phase, 'seed'], {
+      cwd: process.cwd(),
+      stdio: ['ignore', 'pipe', 'pipe'],
+      windowsHide: true,
+    });
+    let stdout = '';
+    let stderr = '';
+    let killRequested = false;
+    const timeout = setTimeout(() => {
+      try { child.kill('SIGKILL'); } catch {}
+      reject(new Error(phase + ': timed out waiting for pending pointer and journal. ' + stderr));
+    }, 30000);
+    child.stdout.on('data', chunk => {
+      stdout += chunk.toString('utf8');
+      if (!killRequested && stdout.includes('READY:' + phase + '\\n')) {
+        killRequested = true;
+        child.kill('SIGKILL');
+      }
+    });
+    child.stderr.on('data', chunk => { stderr += chunk.toString('utf8'); });
+    child.once('error', error => {
+      clearTimeout(timeout);
+      reject(error);
+    });
+    child.once('close', () => {
+      clearTimeout(timeout);
+      if (!killRequested) {
+        reject(new Error(phase + ': child exited before the durable restart kill point. ' + stderr));
+        return;
+      }
+      resolve(stdout);
+    });
+  });
+
+  for (const phase of phases) {
+    const root = path.join(parentRoot, phase, 'selected');
+    const userData = path.join(parentRoot, phase, 'user-data');
+    fs.mkdirSync(root, { recursive: true });
+    const output = await terminateAfterPendingAndJournal(root, userData, phase);
+    assert.ok(output.includes('READY:' + phase), phase + ': seed process committed local pending pointer and encrypted journal');
+
+    const resumed = execFileSync(process.execPath, ['-e', childScript, root, userData, phase, 'resume'], {
+      cwd: process.cwd(),
+      encoding: 'utf8',
+      timeout: 30000,
+      windowsHide: true,
+    });
+    assert.deepEqual(JSON.parse(resumed), {
+      phase,
+      localMode: 'migration_pending',
+      journalPreserved: true,
+      freshBeginRejected: true,
+    }, phase + ': local pointer and encrypted journal survive independent process restart');
+  }
 });
 
 test('uses the already-selected overflow folder without opening a second folder chooser', async (t) => {
@@ -369,7 +625,7 @@ test('IPC refuses arbitrary paths and does not permit multiple active profiles',
 });
 
 
-test('reopening an interrupted pre-cutover profile starts a fresh journal from the IndexedDB source', async (t) => {
+test('reopening an interrupted pre-cutover profile preserves its journal and refuses a fresh IndexedDB migration', async (t) => {
   const purposes = ['app_state', 'sync_queue', 'meta', 'restore_checkpoint'];
   const details = { revision: 1, bytes: 12, sha256: 'a'.repeat(64) };
 
@@ -419,10 +675,12 @@ test('reopening an interrupted pre-cutover profile starts a fresh journal from t
       safeStorage: safeStorage(),
       isTrustedRenderer: () => true,
       platform: 'linux',
+      markOverflowFolderMigrationPending: (directory, profileId) => ({
+        ok: true, available: true, storageMode: 'migration_pending', profileId, profileDirectory: directory,
+      }),
       markOverflowFolderPrimary: (directory, profileId) => ({
         ok: true, available: true, storageMode: 'folder_primary', profileId, profileDirectory: directory,
       }),
-      markOverflowFolderIndexedDBPrimary: () => ({ ok: true, storageMode: 'indexeddb' }),
     });
     const event = { sender: { mainFrame: {} }, senderFrame: {} };
     const callAfterRestart = (channel, payload) => handlers.get(channel)(event, payload);
@@ -437,12 +695,15 @@ test('reopening an interrupted pre-cutover profile starts a fresh journal from t
     });
     assert.equal(unlocked.ok, true, interruptedPhase);
 
+    const beforeRetry = await callAfterRestart('pos-profile:migration:status');
+    assert.equal(beforeRetry.ok, true, interruptedPhase);
+    assert.equal(beforeRetry.journal.phase, interruptedPhase);
+
     const retried = await callAfterRestart('pos-profile:migration:begin');
-    assert.equal(retried.ok, true, interruptedPhase);
-    assert.equal(retried.journal.phase, 'snapshotting', interruptedPhase);
-    for (const purpose of purposes) {
-      assert.deepEqual(retried.journal.entries[purpose], { status: 'pending' }, interruptedPhase + ':' + purpose);
-    }
+    assert.equal(retried.ok, false, interruptedPhase);
+    assert.match(retried.error, /interrupted POS migration journal already exists/, interruptedPhase);
+    const afterRejectedRetry = await callAfterRestart('pos-profile:migration:status');
+    assert.deepEqual(afterRejectedRetry.journal, beforeRetry.journal, interruptedPhase + ': no old journal data may be overwritten');
     restartedApi.clearSelections();
   }
 });
@@ -473,10 +734,12 @@ test('persists interrupted migration journal across independent process exit and
       },
       isTrustedRenderer: () => true,
       platform: 'linux',
+      markOverflowFolderMigrationPending: (directory, profileId) => ({
+        ok: true, available: true, storageMode: 'migration_pending', profileId, profileDirectory: directory,
+      }),
       markOverflowFolderPrimary: (directory, profileId) => ({
         ok: true, available: true, storageMode: 'folder_primary', profileId, profileDirectory: directory,
       }),
-      markOverflowFolderIndexedDBPrimary: () => ({ ok: true, storageMode: 'indexeddb' }),
     });
     const event = { sender: { mainFrame: {} }, senderFrame: {} };
     const call = (channel, payload) => handlers.get(channel)(event, payload);
@@ -538,17 +801,16 @@ test('persists interrupted migration journal across independent process exit and
         throw new Error('The interrupted migration phase was not persisted across process exit.');
       }
       const retried = await call('pos-profile:migration:begin');
-      if (!retried.ok || retried.journal.phase !== 'snapshotting') {
-        throw new Error('Interrupted migration did not restart from the IndexedDB source.');
+      if (retried.ok || !/interrupted POS migration journal already exists/.test(retried.error || '')) {
+        throw new Error('Interrupted migration must not restart from the older IndexedDB source.');
       }
-      for (const purpose of purposes) {
-        if (retried.journal.entries[purpose].status !== 'pending') {
-          throw new Error('Interrupted migration retained an unverified copy for ' + purpose);
-        }
+      const stillPersisted = await call('pos-profile:migration:status');
+      if (!stillPersisted.ok || stillPersisted.journal?.phase !== phase) {
+        throw new Error('The interrupted migration journal changed after a rejected restart attempt.');
       }
       process.stdout.write(JSON.stringify({
-        phase: retried.journal.phase,
-        pendingEntries: Object.keys(retried.journal.entries).filter(key => retried.journal.entries[key].status === 'pending').length,
+        phase: stillPersisted.journal.phase,
+        beginRejected: true,
       }));
       api.clearSelections();
     }
@@ -614,6 +876,6 @@ test('persists interrupted migration journal across independent process exit and
     // A separate Node process now rediscovers the encrypted profile from disk
     // after forced termination and resumes migration from the IndexedDB source.
     const resumed = runChild('resume');
-    assert.deepEqual(resumed, { phase: 'snapshotting', pendingEntries: 4 }, phase + ': relaunch recovery');
+    assert.deepEqual(resumed, { phase, beginRejected: true }, phase + ': relaunch must preserve interrupted migration journal');
   }
 });

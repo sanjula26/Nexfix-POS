@@ -15,12 +15,20 @@ function harness(failAt?: string) {
   let released = 0;
   let primary = false;
   let sequence = 0;
-  const lease = { latestState: { sales: [{ id: 'sale-1', total: 750 }] }, stateSaved: false, queueSaved: false, release: () => { released += 1; } };
+  const order: string[] = [];
+  const lease = { latestState: { sales: [{ id: 'sale-1', total: 750 }] }, stateSaved: false, queueSaved: false, release: () => { released += 1; order.push('release'); } };
   const journal = (): Journal => ({ phase, sequence: ++sequence });
   const dependencies: MigrationDependencies<Journal, { queue: unknown[] }> = {
     getProfileStatus: async () => ({ unlocked: true, profile: { profileId: 'profile-123' } }),
-    pauseStorageMaintenance: async () => lease,
-    readSnapshot: async () => ({ queue: [{ id: 'queued-sale' }] }),
+    pauseStorageMaintenance: async () => {
+      order.push('pause');
+      if (activeFailure === 'pause') throw new Error('injected maintenance-pause failure');
+      return lease;
+    },
+    readSnapshot: async () => {
+      order.push('snapshot');
+      return { queue: [{ id: 'queued-sale' }] };
+    },
     buildPayloads: (snapshot, latestState, queueSaved) => ({
       app_state: latestState,
       sync_queue: { queue: snapshot?.queue ?? [], queueSaved },
@@ -28,7 +36,7 @@ function harness(failAt?: string) {
       restore_checkpoint: { checkpointId: 'restore-1' },
     }),
     getJournal: async () => journal(),
-    begin: async () => { phase = 'snapshotting'; return journal(); },
+    begin: async () => { order.push('begin'); phase = 'snapshotting'; return journal(); },
     transition: async next => {
       transitions.push(next);
       if (activeFailure === `transition:${next}`) {
@@ -55,8 +63,17 @@ function harness(failAt?: string) {
       primary = true;
     },
   };
-  return { dependencies, files, copied, verified, transitions, lease, setFailure: (next?: string) => { activeFailure = next; }, get released() { return released; }, get primary() { return primary; }, get phase() { return phase; } };
+  return { dependencies, files, copied, verified, transitions, lease, order, setFailure: (next?: string) => { activeFailure = next; }, get released() { return released; }, get primary() { return primary; }, get phase() { return phase; } };
 }
+
+test('writes durable migration intent before pausing maintenance or reading the source snapshot', async () => {
+  const h = harness();
+  const result = await runEncryptedPOSFolderMigration(h.dependencies);
+  assert.ok(h.order.indexOf('begin') >= 0);
+  assert.ok(h.order.indexOf('pause') > h.order.indexOf('begin'));
+  assert.ok(h.order.indexOf('snapshot') > h.order.indexOf('pause'));
+  assert.equal(result.journal.phase, 'folder_primary');
+});
 
 test('copies and verifies all four domains before switching folder storage primary', async () => {
   const h = harness();
@@ -70,6 +87,30 @@ test('copies and verifies all four domains before switching folder storage prima
   assert.equal(result.stateSavedToIndexedDB, false);
   assert.equal(result.queueMarkerSavedToIndexedDB, false);
   assert.deepEqual(JSON.parse(h.files.get('app_state')!), { sales: [{ id: 'sale-1', total: 750 }] });
+});
+
+test('does not pause POS writers if the durable migration intent cannot be committed', async () => {
+  const h = harness();
+  h.dependencies.begin = async () => {
+    h.order.push('begin');
+    throw new Error('injected pending-marker or journal-commit failure');
+  };
+  await assert.rejects(
+    runEncryptedPOSFolderMigration(h.dependencies),
+    /pending-marker or journal-commit failure/,
+  );
+  assert.deepEqual(h.order, ['begin']);
+  assert.equal(h.released, 0);
+  assert.equal(h.primary, false);
+});
+
+test('maintenance pause failure leaves a durable blocked-recovery journal and no lease release', async () => {
+  const h = harness('pause');
+  await assert.rejects(runEncryptedPOSFolderMigration(h.dependencies), /injected maintenance-pause failure/);
+  assert.deepEqual(h.order.slice(0,2), ['begin','pause']);
+  assert.equal(h.phase, 'blocked_recovery');
+  assert.equal(h.released, 0);
+  assert.equal(h.primary, false);
 });
 
 test('copy failure marks blocked recovery and releases maintenance so IndexedDB can continue', async () => {

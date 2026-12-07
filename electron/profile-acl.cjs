@@ -93,14 +93,14 @@ function buildWindowsAclCommands(profileDirectory, userSid) {
   const broad = BROAD_ACCESS_SIDS.map((sid) => '*' + sid);
   return [
     {
-      name: 'grant-current-user-and-system',
-      executable: 'icacls.exe',
-      args: [target, '/grant:r', '*' + userSid + ':(OI)(CI)F', '*' + SYSTEM_SID + ':(OI)(CI)F', '/T'],
-    },
-    {
       name: 'remove-inherited-permissions',
       executable: 'icacls.exe',
       args: [target, '/inheritance:r', '/T'],
+    },
+    {
+      name: 'grant-current-user-and-system',
+      executable: 'icacls.exe',
+      args: [target, '/grant:r', '*' + userSid + ':(OI)(CI)F', '*' + SYSTEM_SID + ':(OI)(CI)F', '/T'],
     },
     {
       name: 'remove-broad-grants',
@@ -146,9 +146,43 @@ foreach ($item in $items) {
       [void]$acl.RemoveAccessRuleSpecific($rule)
     }
   }
+
+  # Re-add explicit user and SYSTEM rules after inherited ACEs were removed.
+  # Existing files get explicit rules; directories also propagate to children.
+  $inheritance = [System.Security.AccessControl.InheritanceFlags]::None
+  if ($item.PSIsContainer) {
+    $inheritance = [System.Security.AccessControl.InheritanceFlags]::ContainerInherit -bor [System.Security.AccessControl.InheritanceFlags]::ObjectInherit
+  }
+  foreach ($sid in $allowed) {
+    $identity = New-Object -TypeName System.Security.Principal.SecurityIdentifier -ArgumentList $sid
+    $rule = New-Object -TypeName System.Security.AccessControl.FileSystemAccessRule -ArgumentList @(
+      $identity,
+      [System.Security.AccessControl.FileSystemRights]::FullControl,
+      $inheritance,
+      [System.Security.AccessControl.PropagationFlags]::None,
+      [System.Security.AccessControl.AccessControlType]::Allow
+    )
+    $acl.SetAccessRule($rule)
+  }
   Set-Acl -LiteralPath $item.FullName -AclObject $acl
 }
 [pscustomobject]@{ ok = $true; changed = $items.Count } | ConvertTo-Json -Compress
+`;
+
+const POWERSHELL_OWNER_VERIFY = String.raw`
+$ErrorActionPreference = 'Stop'
+Import-Module Microsoft.PowerShell.Security -ErrorAction Stop
+$target = $env:NEXFIX_PROFILE_ACL_PATH
+$userSid = $env:NEXFIX_PROFILE_ACL_USER_SID
+$allowedOwners = @($userSid, 'S-1-5-32-544')
+$items = @((Get-Item -LiteralPath $target -Force)) + @(Get-ChildItem -LiteralPath $target -Force -Recurse -ErrorAction Stop)
+$issues = New-Object System.Collections.Generic.List[string]
+foreach ($item in $items) {
+  $ownerSid = (Get-Acl -LiteralPath $item.FullName).Owner
+  try { $ownerSid = ([System.Security.Principal.NTAccount]$ownerSid).Translate([System.Security.Principal.SecurityIdentifier]).Value } catch {}
+  if ($allowedOwners -notcontains $ownerSid) { $issues.Add($item.FullName + ': profile owner is ' + $ownerSid + ', expected the selected user or BUILTIN\\Administrators') }
+}
+[pscustomobject]@{ ok = ($issues.Count -eq 0); checked = $items.Count; issues = @($issues | Select-Object -First 50) } | ConvertTo-Json -Compress
 `;
 
 const POWERSHELL_ACL_VERIFY = String.raw`
@@ -157,6 +191,7 @@ Import-Module Microsoft.PowerShell.Security -ErrorAction Stop
 $target = $env:NEXFIX_PROFILE_ACL_PATH
 $userSid = $env:NEXFIX_PROFILE_ACL_USER_SID
 $required = @($userSid, 'S-1-5-18')
+$allowedOwners = @($userSid, 'S-1-5-32-544')
 $items = @((Get-Item -LiteralPath $target -Force)) + @(Get-ChildItem -LiteralPath $target -Force -Recurse -ErrorAction Stop)
 $issues = New-Object System.Collections.Generic.List[string]
 $fullControl = [int][System.Security.AccessControl.FileSystemRights]::FullControl
@@ -164,7 +199,7 @@ foreach ($item in $items) {
   $acl = Get-Acl -LiteralPath $item.FullName
   $ownerSid = $acl.Owner
   try { $ownerSid = ([System.Security.Principal.NTAccount]$acl.Owner).Translate([System.Security.Principal.SecurityIdentifier]).Value } catch {}
-  if ($ownerSid -ne $userSid) { $issues.Add($item.FullName + ': profile owner is not the selected Windows user') }
+  if ($allowedOwners -notcontains $ownerSid) { $issues.Add($item.FullName + ': profile owner is neither the selected Windows user nor BUILTIN\\Administrators') }
   $entries = @($acl.Access | ForEach-Object {
     $sid = $_.IdentityReference.Value
     try { $sid = $_.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value } catch {}
@@ -194,6 +229,37 @@ async function runWindowsCommand(executable, args, options = {}) {
     shell: false,
     ...options,
   });
+}
+
+async function verifyWindowsProfileOwnership(profileDirectory, userSid, options = {}) {
+  const runCommand = options.runCommand || runWindowsCommand;
+  const result = await runCommand('powershell.exe', [
+    '-NoProfile',
+    '-NonInteractive',
+    '-Command',
+    POWERSHELL_OWNER_VERIFY,
+  ], {
+    windowsHide: true,
+    timeout: 60000,
+    maxBuffer: 4 * 1024 * 1024,
+    shell: false,
+    env: buildWindowsPowerShellEnv({
+      ...process.env,
+      NEXFIX_PROFILE_ACL_PATH: profileDirectory,
+      NEXFIX_PROFILE_ACL_USER_SID: userSid,
+    }),
+  });
+  let parsed;
+  try {
+    parsed = JSON.parse(String(result.stdout || '').trim());
+  } catch {
+    throw new Error('Windows profile ownership verification returned invalid output.');
+  }
+  if (!parsed || parsed.ok !== true || !Number.isSafeInteger(parsed.checked) || parsed.checked < 1) {
+    const details = Array.isArray(parsed?.issues) ? parsed.issues.slice(0, 5).join('; ') : '';
+    throw new Error('Windows profile ownership could not be verified.' + (details ? ' ' + details : ''));
+  }
+  return { checkedEntries: parsed.checked };
 }
 
 async function verifyWindowsProfileAcl(profileDirectory, userSid, options = {}) {
@@ -243,30 +309,64 @@ async function applyWindowsProfileAcl(profileDirectory, userSid, options = {}) {
 
   const commands = buildWindowsAclCommands(canonical, userSid);
   const runCommand = options.runCommand || runWindowsCommand;
+  const verifyAcl = options.verifyAcl || verifyWindowsProfileAcl;
+  const verifyOwnership = options.verifyOwnership || verifyWindowsProfileOwnership;
+  const commandsApplied = [];
+  let ownershipIssue = '';
   for (const command of commands) {
-    await runCommand(command.executable, command.args, {
-      windowsHide: true,
-      timeout: 60000,
-      maxBuffer: 4 * 1024 * 1024,
-      shell: false,
-      env: command.executable === 'powershell.exe'
+    if (command.name === 'set-profile-owner') {
+      // A newly-created profile and all files inside it are already owned by
+      // the current Windows user. Re-running icacls /setowner recursively is
+      // unnecessary in that case and can fail on non-elevated Windows tokens.
+      // Skip only when the owner-only preflight confirms every entry is already
+      // owned by the current user. The final strict ACL verifier still runs.
+      let ownershipAlreadyCompliant = false;
+      try {
+        await verifyOwnership(canonical, userSid, { runCommand });
+        ownershipAlreadyCompliant = true;
+      } catch (error) {
+        ownershipIssue = error instanceof Error ? error.message : 'Profile ownership verification failed.';
+        // Existing/copy-restored profiles with a different owner still take
+        // the original explicit /setowner path. If that command is not
+        // permitted, the operation remains fail-closed with the owner detail.
+      }
+      if (ownershipAlreadyCompliant) {
+        commandsApplied.push('owner-already-current');
+        continue;
+      }
+    }
+    try {
+      await runCommand(command.executable, command.args, {
+        windowsHide: true,
+        timeout: 60000,
+        maxBuffer: 4 * 1024 * 1024,
+        shell: false,
+        env: command.executable === 'powershell.exe'
         ? buildWindowsPowerShellEnv({
             ...process.env,
             NEXFIX_PROFILE_ACL_PATH: canonical,
             NEXFIX_PROFILE_ACL_USER_SID: userSid,
           })
-        : process.env,
-    });
+          : process.env,
+      });
+    } catch (error) {
+      if (command.name === 'set-profile-owner' && ownershipIssue) {
+        const commandMessage = error instanceof Error ? error.message : 'Windows denied the profile owner update.';
+        throw new Error('POS profile owner repair failed. ' + ownershipIssue + ' ' + commandMessage);
+      }
+      throw error;
+    }
+    commandsApplied.push(command.name);
   }
 
   assertNoReparsePoints(canonical, fsApi, pathApi);
-  const verification = await (options.verifyAcl || verifyWindowsProfileAcl)(canonical, userSid, { runCommand });
+  const verification = await verifyAcl(canonical, userSid, { runCommand });
   return {
     ok: true,
     directory: canonical,
     userSid,
     systemSid: SYSTEM_SID,
-    commandsApplied: commands.map((command) => command.name),
+    commandsApplied,
     checkedEntries: verification.checkedEntries,
   };
 }
@@ -280,7 +380,9 @@ module.exports = {
   buildWindowsAclCommands,
   buildWindowsPowerShellEnv,
   POWERSHELL_RESTRICT_ACL,
+  POWERSHELL_OWNER_VERIFY,
   POWERSHELL_ACL_VERIFY,
+  verifyWindowsProfileOwnership,
   verifyWindowsProfileAcl,
   applyWindowsProfileAcl,
 };

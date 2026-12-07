@@ -11,6 +11,7 @@ const {
   normalizeProfileDirectory,
   applyWindowsProfileAcl,
   verifyWindowsProfileAcl,
+  verifyWindowsProfileOwnership,
   buildWindowsPowerShellEnv,
   isValidWindowsSid,
 } = require('../electron/profile-acl.cjs');
@@ -26,12 +27,13 @@ function fakeFs() {
   };
 }
 
-test('Windows ACL command plan grants the current user and SYSTEM before removing inherited access', () => {
+test('Windows ACL command plan removes inherited access before granting the current user and SYSTEM', () => {
   const commands = buildWindowsAclCommands(PROFILE_PATH, USER_SID);
-  assert.equal(commands[0].name, 'grant-current-user-and-system');
-  assert.ok(commands[0].args.includes('*' + USER_SID + ':(OI)(CI)F'));
-  assert.ok(commands[0].args.includes('*S-1-5-18:(OI)(CI)F'));
-  assert.ok(commands[1].args.includes('/inheritance:r'));
+  assert.equal(commands[0].name, 'remove-inherited-permissions');
+  assert.ok(commands[0].args.includes('/inheritance:r'));
+  assert.equal(commands[1].name, 'grant-current-user-and-system');
+  assert.ok(commands[1].args.includes('*' + USER_SID + ':(OI)(CI)F'));
+  assert.ok(commands[1].args.includes('*S-1-5-18:(OI)(CI)F'));
   assert.ok(commands[2].args.includes('*S-1-1-0'));
   assert.ok(commands[2].args.includes('*S-1-5-32-545'));
   assert.ok(commands[3].args.includes('/remove:d'));
@@ -40,6 +42,9 @@ test('Windows ACL command plan grants the current user and SYSTEM before removin
   assert.match(commands[4].args.at(-1), /Import-Module Microsoft.PowerShell.Security -ErrorAction Stop/);
   assert.doesNotMatch(commands[4].args.at(-1), /Remove-TypeData/);
   assert.match(commands[4].args.at(-1), /RemoveAccessRuleSpecific/);
+  assert.match(commands[4].args.at(-1), /FileSystemAccessRule/);
+  assert.match(commands[4].args.at(-1), /SetAccessRule/);
+  assert.match(commands[4].args.at(-1), /FullControl/);
   assert.match(commands[4].args.at(-1), /Set-Acl/);
   assert.equal(commands.at(-1).name, 'verify-canonical-acls');
   for (const command of commands) {
@@ -101,20 +106,67 @@ test('ACL hardening runs commands without a shell and verifies every profile ent
       calls.push({ executable, args, options });
       return { stdout: '' };
     },
-    verifyAcl: async (directory, sid, options) => {
+    verifyOwnership: async (directory, sid, options) => {
       assert.equal(directory, PROFILE_PATH);
       assert.equal(sid, USER_SID);
       assert.equal(options.runCommand instanceof Function, true);
       return { checkedEntries: 4 };
     },
+    verifyAcl: async () => ({ checkedEntries: 4 }),
   });
   assert.equal(result.ok, true);
   assert.equal(result.checkedEntries, 4);
-  assert.equal(calls.length, 7);
+  assert.equal(calls.length, 6, 'skip recursive owner change when the owner-only preflight confirms ownership');
   assert.ok(calls.every(call => call.options.shell === false));
   assert.equal(calls[4].options.env.NEXFIX_PROFILE_ACL_PATH, PROFILE_PATH);
   assert.equal(calls[4].options.env.NEXFIX_PROFILE_ACL_USER_SID, USER_SID);
   assert.equal(calls[0].options.env, process.env);
+  assert.ok(result.commandsApplied.includes('owner-already-current'));
+  assert.equal(calls.some(call => call.args.includes('/setowner')), false);
+});
+
+test('ACL hardening retains strict set-owner fallback when ownership is not already compliant', async () => {
+  const calls = [];
+  let verifications = 0;
+  const result = await applyWindowsProfileAcl(PROFILE_PATH, USER_SID, {
+    platform: 'win32',
+    fsApi: fakeFs(),
+    runCommand: async (executable, args, options) => {
+      calls.push({ executable, args, options });
+      return { stdout: '' };
+    },
+    verifyOwnership: async () => {
+      verifications += 1;
+      throw new Error('profile owner is not the selected Windows user');
+    },
+    verifyAcl: async () => ({ checkedEntries: 4 }),
+  });
+  assert.equal(result.ok, true);
+  assert.equal(verifications, 1);
+  assert.equal(calls.length, 7);
+  assert.ok(calls.some(call => call.args.includes('/setowner')));
+  assert.ok(result.commandsApplied.includes('set-profile-owner'));
+});
+
+test('ACL owner repair failure reports the exact owner mismatch without weakening permissions', async () => {
+  const commands = [];
+  await assert.rejects(
+    () => applyWindowsProfileAcl(PROFILE_PATH, USER_SID, {
+      platform: 'win32',
+      fsApi: fakeFs(),
+      runCommand: async (_executable, args) => {
+        commands.push(args);
+        if (args.includes('/setowner')) throw new Error('icacls access denied');
+        return { stdout: '' };
+      },
+      verifyOwnership: async () => {
+        throw new Error('Windows profile ownership could not be verified. nested\\nexfix-key-envelope.json: profile owner is S-1-5-18, expected ' + USER_SID);
+      },
+      verifyAcl: async () => ({ checkedEntries: 4 }),
+    }),
+    /profile owner is S-1-5-18.*icacls access denied/,
+  );
+  assert.ok(commands.some(args => args.includes('/setowner')));
 });
 
 test('ACL hardening fails closed if any Windows ACL command fails', async () => {
@@ -173,6 +225,23 @@ test('ACL verification uses the sanitized Windows PowerShell environment', async
   }).PSModulePath);
 });
 
+test('ACL ownership preflight is independent from strict permission verification', async () => {
+  const { POWERSHELL_OWNER_VERIFY } = require('../electron/profile-acl.cjs');
+  assert.match(POWERSHELL_OWNER_VERIFY, /profile owner is/);
+  assert.match(POWERSHELL_OWNER_VERIFY, /\$allowedOwners -notcontains \$ownerSid/);
+  assert.doesNotMatch(POWERSHELL_OWNER_VERIFY, /FileSystemRights/);
+  let seen;
+  const result = await verifyWindowsProfileOwnership(PROFILE_PATH, USER_SID, {
+    runCommand: async (_executable, _args, options) => {
+      seen = options.env;
+      return { stdout: JSON.stringify({ ok: true, checked: 2, issues: [] }) };
+    },
+  });
+  assert.deepEqual(result, { checkedEntries: 2 });
+  assert.equal(seen.NEXFIX_PROFILE_ACL_PATH, PROFILE_PATH);
+  assert.equal(seen.NEXFIX_PROFILE_ACL_USER_SID, USER_SID);
+});
+
 test('ACL verification rejects unapproved explicit SIDs and all deny entries', () => {
   const { POWERSHELL_ACL_VERIFY } = require('../electron/profile-acl.cjs');
   assert.match(POWERSHELL_ACL_VERIFY, /Import-Module Microsoft.PowerShell.Security -ErrorAction Stop/);
@@ -182,10 +251,18 @@ test('ACL verification rejects unapproved explicit SIDs and all deny entries', (
   assert.match(POWERSHELL_ACL_VERIFY, /required/);
 });
 
-test('ACL verification checks that the selected Windows user remains the owner', () => {
+test('ACL verification permits Administrators as owner but keeps explicit access limited to user and SYSTEM', () => {
+  const { POWERSHELL_OWNER_VERIFY, POWERSHELL_ACL_VERIFY } = require('../electron/profile-acl.cjs');
+  assert.match(POWERSHELL_OWNER_VERIFY, /S-1-5-32-544/);
+  assert.match(POWERSHELL_ACL_VERIFY, /S-1-5-32-544/);
+  assert.match(POWERSHELL_ACL_VERIFY, /required = @\(\$userSid, 'S-1-5-18'\)/);
+  assert.match(POWERSHELL_ACL_VERIFY, /unapproved access ACE remains/);
+});
+
+test('ACL verification allows the selected user or Administrators group as owner', () => {
   const { POWERSHELL_ACL_VERIFY } = require('../electron/profile-acl.cjs');
-  assert.match(POWERSHELL_ACL_VERIFY, /profile owner is not the selected Windows user/);
-  assert.match(POWERSHELL_ACL_VERIFY, /\$ownerSid -ne \$userSid/);
+  assert.match(POWERSHELL_ACL_VERIFY, /profile owner is neither the selected Windows user nor BUILTIN/);
+  assert.match(POWERSHELL_ACL_VERIFY, /\$allowedOwners -notcontains \$ownerSid/);
 });
 
 test('real Windows NTFS ACL hardening removes an explicit other-user grant on a disposable folder', {
