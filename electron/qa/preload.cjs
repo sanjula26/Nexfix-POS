@@ -9,7 +9,6 @@ const desktopApi = Object.freeze({
   discoverPOSProfiles: (storageRoot) => ipcRenderer.invoke('pos-profile:discover', { storageRoot }),
   createPOSProfile: (payload) => ipcRenderer.invoke('pos-profile:create', payload),
   unlockPOSProfileWithOS: (directory) => ipcRenderer.invoke('pos-profile:unlock-os', { directory }),
-  unlockPOSProfileWithRecoveryKey: (directory, secret) => ipcRenderer.invoke('pos-profile:unlock-recovery', { directory, secret }),
   getPOSProfileStatus: () => ipcRenderer.invoke('pos-profile:status'),
   lockPOSProfile: () => ipcRenderer.invoke('pos-profile:lock'),
   getPOSMigrationJournal: () => ipcRenderer.invoke('pos-profile:migration:status'),
