@@ -151,7 +151,7 @@ foreach ($item in $items) {
 [pscustomobject]@{ ok = $true; changed = $items.Count } | ConvertTo-Json -Compress
 `;
 
-const POWERSHELL_OWNER_VERIFY = String.raw\`
+const POWERSHELL_OWNER_VERIFY = String.raw`
 $ErrorActionPreference = 'Stop'
 Import-Module Microsoft.PowerShell.Security -ErrorAction Stop
 $target = $env:NEXFIX_PROFILE_ACL_PATH
@@ -164,7 +164,7 @@ foreach ($item in $items) {
   if ($ownerSid -ne $userSid) { $issues.Add($item.FullName + ': profile owner is not the selected Windows user') }
 }
 [pscustomobject]@{ ok = ($issues.Count -eq 0); checked = $items.Count; issues = @($issues | Select-Object -First 50) } | ConvertTo-Json -Compress
-\`;
+`;
 
 const POWERSHELL_ACL_VERIFY = String.raw`
 $ErrorActionPreference = 'Stop'
