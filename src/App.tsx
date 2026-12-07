@@ -560,14 +560,25 @@ function DesktopOverflowFolderSetup({ children }: { children: ReactNode }) {
   }, [folderStatus]);
 
   useEffect(() => {
-    if (!desktopApi?.isDesktop || !desktopApi.getPOSOverflowFolder) return;
+    if (!desktopApi?.isDesktop) return;
+    if (!desktopApi.getPOSOverflowFolder) {
+      const message = 'Nexfix cannot verify its desktop storage service. POS is paused to protect local data. Restart or reinstall the desktop app before continuing.';
+      setFolderStatus({ ok: false, configured: true, available: false, storageMode: 'unknown', error: message });
+      setError(message);
+      setLoading(false);
+      return;
+    }
     let active = true;
     void desktopApi.getPOSOverflowFolder().then(result => {
       if (!active) return;
       setFolderStatus(result);
       if (!result?.ok) setError(result?.error || 'Saved storage folder status could not be checked.');
-    }).catch(() => {
-      if (active) setError('Saved storage folder status could not be checked. Please choose the folder again.');
+    }).catch(cause => {
+      if (!active) return;
+      const detail = cause instanceof Error ? cause.message : '';
+      const message = 'Nexfix could not verify its desktop storage configuration. POS is paused to protect local data. Restart Nexfix and reconnect the original storage folder before continuing.' + (detail ? ' ' + detail.slice(0, 180) : '');
+      setFolderStatus({ ok: false, configured: true, available: false, storageMode: 'unknown', error: message });
+      setError(message);
     }).finally(() => {
       if (active) setLoading(false);
     });
