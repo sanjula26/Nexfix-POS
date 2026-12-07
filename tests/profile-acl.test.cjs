@@ -27,12 +27,13 @@ function fakeFs() {
   };
 }
 
-test('Windows ACL command plan grants the current user and SYSTEM before removing inherited access', () => {
+test('Windows ACL command plan removes inherited access before granting the current user and SYSTEM', () => {
   const commands = buildWindowsAclCommands(PROFILE_PATH, USER_SID);
-  assert.equal(commands[0].name, 'grant-current-user-and-system');
-  assert.ok(commands[0].args.includes('*' + USER_SID + ':(OI)(CI)F'));
-  assert.ok(commands[0].args.includes('*S-1-5-18:(OI)(CI)F'));
-  assert.ok(commands[1].args.includes('/inheritance:r'));
+  assert.equal(commands[0].name, 'remove-inherited-permissions');
+  assert.ok(commands[0].args.includes('/inheritance:r'));
+  assert.equal(commands[1].name, 'grant-current-user-and-system');
+  assert.ok(commands[1].args.includes('*' + USER_SID + ':(OI)(CI)F'));
+  assert.ok(commands[1].args.includes('*S-1-5-18:(OI)(CI)F'));
   assert.ok(commands[2].args.includes('*S-1-1-0'));
   assert.ok(commands[2].args.includes('*S-1-5-32-545'));
   assert.ok(commands[3].args.includes('/remove:d'));
