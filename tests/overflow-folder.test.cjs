@@ -243,7 +243,7 @@ test('verified profile cutover persists folder-primary mode and can safely roll 
   }
 });
 
-test('primary folder can only be rebound to a folder containing the same verified profile', async () => {
+test('primary folder reconnect rejects stale copies while the original exists and accepts the same profile after disconnect', async () => {
   const root = temporaryDirectory();
   const userData = path.join(root, 'user-data');
   const selected = path.join(root, 'shop-data');
@@ -272,6 +272,11 @@ test('primary folder can only be rebound to a folder containing the same verifie
     await assert.rejects(manager.chooseFolder(), /does not contain the configured primary POS profile/);
     assert.equal(manager.getPreference().storageMode, 'folder_primary');
     nextSelection = replacement;
+    await assert.rejects(manager.chooseFolder(), /original primary POS storage folder is still available/);
+    assert.equal(manager.getPreference().folderPath, fs.realpathSync(selected));
+
+    // A different path is accepted only after the original primary location is genuinely unavailable.
+    fs.rmSync(selected, { recursive: true, force: true });
     const reconnected = await manager.chooseFolder();
     assert.equal(reconnected.storageMode, 'folder_primary');
     assert.equal(reconnected.profileId, profile.manifest.profileId);
