@@ -12,6 +12,7 @@ import { usePOS } from '../lib/store';
 import { Badge, Avatar, EmptyState } from '../components/ui';
 import DatePicker from '../components/DatePicker';
 import { fmtRs, fmtNum, dkey, downloadFile, periodRange, inRange, PeriodKey } from '../lib/utils';
+import { buildInventoryIntelligence } from '../lib/inventoryIntelligence';
 
 const PRIMARY: { key: PeriodKey; label: string }[] = [
   { key: 'today', label: 'Today' },
@@ -42,6 +43,7 @@ export default function Reports() {
   const [chartMetric, setChartMetric] = useState<'revenue' | 'profit'>('revenue');
 
   const [from, to] = useMemo(() => periodRange(period, custom), [period, custom]);
+  const inventoryInsights = useMemo(() => buildInventoryIntelligence(state.products, state.sales), [state.products, state.sales]);
   const spanMs = to.getTime() - from.getTime();
 
   const shiftRange = (start: Date, end: Date, months = 0, years = 0): [Date, Date] => {
@@ -562,6 +564,41 @@ export default function Reports() {
             </tbody>
           </table>
         </div>
+      <div className="card p-5 mt-5">
+        <div className="flex flex-wrap items-start justify-between gap-3 mb-4">
+          <div>
+            <h3 className="font-bold text-ink">Inventory Intelligence</h3>
+            <p className="text-xs text-faint mt-1">Current on-hand stock and age since the last retained completed sale</p>
+          </div>
+          <button className="btn btn-outline-emerald bg-surface" onClick={() => {
+            const rows = [
+              ['Product', 'SKU', 'Category', 'Brand', 'Current Stock', 'Unit Cost', 'Stock Cost Value', 'Last Sold At', 'Days Since Last Sale', 'Age Basis'],
+              ...inventoryInsights.rows.map(row => [row.name, row.sku, row.category, row.brand, row.stock, row.unitCost ?? '', row.stockCostValue ?? '', row.lastSoldAt ?? '', row.daysSinceLastSale ?? '', row.ageSource]),
+            ];
+            const csv = rows.map(row => row.map(csvCell).join(',')).join('\n');
+            downloadFile('nexfix-inventory-intelligence.csv', csv, 'text/csv');
+          }}>
+            <Download size={14} /> Export Stock Analysis
+          </button>
+        </div>
+        <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 mb-4">
+          <div className="rounded-xl bg-raised p-3"><div className="text-xs text-faint">Stock Units</div><div className="num text-lg font-extrabold text-ink">{fmtNum(inventoryInsights.stockUnits)}</div></div>
+          <div className="rounded-xl bg-raised p-3"><div className="text-xs text-faint">Stock Cost Value*</div><div className="num text-lg font-extrabold text-ink">{fmtRs(inventoryInsights.valuedStockCost, false)}</div></div>
+          <div className="rounded-xl bg-raised p-3"><div className="text-xs text-faint">No sale ≥ 90 days</div><div className="num text-lg font-extrabold text-ink">{fmtNum(inventoryInsights.deadStock90.length)}</div></div>
+          <div className="rounded-xl bg-raised p-3"><div className="text-xs text-faint">Never sold (known age)</div><div className="num text-lg font-extrabold text-ink">{fmtNum(inventoryInsights.neverSold.length)}</div></div>
+        </div>
+        {inventoryInsights.unvaluedStockItems > 0 && <p className="text-xs text-amber-700 mb-3">{inventoryInsights.unvaluedStockItems} stocked item(s) have missing/invalid cost and are excluded from the stock cost total.</p>}
+        <p className="text-[11px] text-faint mb-3">*Current quantity × current product cost; not a historical valuation. Ageing uses retained completed-sale records and product creation date for never-sold items. Missing older sales can make an item appear older than it is.</p>
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[620px] text-sm">
+            <thead><tr className="text-left text-[10px] uppercase tracking-wider text-faint border-b border-line"><th className="py-2">Product</th><th className="py-2">SKU</th><th className="py-2 text-right">Stock</th><th className="py-2 text-right">Cost Value</th><th className="py-2 text-right">Days Since Sale / Created</th></tr></thead>
+            <tbody>
+              {inventoryInsights.rows.filter(row => row.daysSinceLastSale !== null && row.daysSinceLastSale >= 30).slice(0, 20).map(row => <tr key={row.productId} className="border-b border-line last:border-0"><td className="py-2 font-semibold">{row.name}</td><td className="py-2 text-sub">{row.sku || '—'}</td><td className="py-2 text-right num">{fmtNum(row.stock)}</td><td className="py-2 text-right num">{row.stockCostValue === null ? 'Unvalued' : fmtRs(row.stockCostValue, false)}</td><td className="py-2 text-right num">{row.daysSinceLastSale}d</td></tr>)}
+              {inventoryInsights.rows.filter(row => row.daysSinceLastSale !== null && row.daysSinceLastSale >= 30).length === 0 && <tr><td className="py-5 text-center text-faint" colSpan={5}>No stock ageing beyond 30 days in retained records</td></tr>}
+            </tbody>
+          </table>
+        </div>
+      </div>
       </div>
     </div>
   );
