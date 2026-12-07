@@ -288,11 +288,15 @@ export async function unlockDesktopPOSProfileWithPassphrase(directory: string, s
   if (!result || result.ok !== true) throw new Error(result?.error || 'POS profile passphrase unlock failed.');
 }
 
-export async function unlockDesktopPOSProfileWithRecoveryKey(directory: string, secret: string): Promise<void> {
+export async function unlockDesktopPOSProfileWithRecoveryKey(directory: string, secret: string): Promise<{ osRebindPending: boolean; osRebindError?: string }> {
   const api = requireDesktopProfileApi();
   if (typeof api.unlockPOSProfileWithRecoveryKey !== 'function') throw new Error('POS profile recovery unlock is unavailable.');
   const result = await api.unlockPOSProfileWithRecoveryKey(directory, secret);
   if (!result || result.ok !== true) throw new Error(result?.error || 'POS profile recovery unlock failed.');
+  return {
+    osRebindPending: result.osRebindPending === true,
+    ...(typeof result.osRebindError === 'string' ? { osRebindError: result.osRebindError } : {}),
+  };
 }
 
 export async function getDesktopPOSProfileStatus(): Promise<{ unlocked: boolean; profile?: DesktopPOSProfileSummary }> {
