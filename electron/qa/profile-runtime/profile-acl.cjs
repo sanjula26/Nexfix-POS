@@ -151,6 +151,21 @@ foreach ($item in $items) {
 [pscustomobject]@{ ok = $true; changed = $items.Count } | ConvertTo-Json -Compress
 `;
 
+const POWERSHELL_OWNER_VERIFY = String.raw\`
+$ErrorActionPreference = 'Stop'
+Import-Module Microsoft.PowerShell.Security -ErrorAction Stop
+$target = $env:NEXFIX_PROFILE_ACL_PATH
+$userSid = $env:NEXFIX_PROFILE_ACL_USER_SID
+$items = @((Get-Item -LiteralPath $target -Force)) + @(Get-ChildItem -LiteralPath $target -Force -Recurse -ErrorAction Stop)
+$issues = New-Object System.Collections.Generic.List[string]
+foreach ($item in $items) {
+  $ownerSid = (Get-Acl -LiteralPath $item.FullName).Owner
+  try { $ownerSid = ([System.Security.Principal.NTAccount]$ownerSid).Translate([System.Security.Principal.SecurityIdentifier]).Value } catch {}
+  if ($ownerSid -ne $userSid) { $issues.Add($item.FullName + ': profile owner is not the selected Windows user') }
+}
+[pscustomobject]@{ ok = ($issues.Count -eq 0); checked = $items.Count; issues = @($issues | Select-Object -First 50) } | ConvertTo-Json -Compress
+\`;
+
 const POWERSHELL_ACL_VERIFY = String.raw`
 $ErrorActionPreference = 'Stop'
 Import-Module Microsoft.PowerShell.Security -ErrorAction Stop
@@ -194,6 +209,37 @@ async function runWindowsCommand(executable, args, options = {}) {
     shell: false,
     ...options,
   });
+}
+
+async function verifyWindowsProfileOwnership(profileDirectory, userSid, options = {}) {
+  const runCommand = options.runCommand || runWindowsCommand;
+  const result = await runCommand('powershell.exe', [
+    '-NoProfile',
+    '-NonInteractive',
+    '-Command',
+    POWERSHELL_OWNER_VERIFY,
+  ], {
+    windowsHide: true,
+    timeout: 60000,
+    maxBuffer: 4 * 1024 * 1024,
+    shell: false,
+    env: buildWindowsPowerShellEnv({
+      ...process.env,
+      NEXFIX_PROFILE_ACL_PATH: profileDirectory,
+      NEXFIX_PROFILE_ACL_USER_SID: userSid,
+    }),
+  });
+  let parsed;
+  try {
+    parsed = JSON.parse(String(result.stdout || '').trim());
+  } catch {
+    throw new Error('Windows profile ownership verification returned invalid output.');
+  }
+  if (!parsed || parsed.ok !== true || !Number.isSafeInteger(parsed.checked) || parsed.checked < 1) {
+    const details = Array.isArray(parsed?.issues) ? parsed.issues.slice(0, 5).join('; ') : '';
+    throw new Error('Windows profile ownership could not be verified.' + (details ? ' ' + details : ''));
+  }
+  return { checkedEntries: parsed.checked };
 }
 
 async function verifyWindowsProfileAcl(profileDirectory, userSid, options = {}) {
@@ -244,6 +290,7 @@ async function applyWindowsProfileAcl(profileDirectory, userSid, options = {}) {
   const commands = buildWindowsAclCommands(canonical, userSid);
   const runCommand = options.runCommand || runWindowsCommand;
   const verifyAcl = options.verifyAcl || verifyWindowsProfileAcl;
+  const verifyOwnership = options.verifyOwnership || verifyWindowsProfileOwnership;
   const commandsApplied = [];
   for (const command of commands) {
     if (command.name === 'set-profile-owner') {
@@ -254,7 +301,7 @@ async function applyWindowsProfileAcl(profileDirectory, userSid, options = {}) {
       // current user already owns every entry and the ACLs are otherwise exact.
       let ownershipAlreadyCompliant = false;
       try {
-        await verifyAcl(canonical, userSid, { runCommand });
+        await verifyOwnership(canonical, userSid, { runCommand });
         ownershipAlreadyCompliant = true;
       } catch {
         // Existing/copy-restored profiles with a different owner still take
@@ -303,7 +350,9 @@ module.exports = {
   buildWindowsAclCommands,
   buildWindowsPowerShellEnv,
   POWERSHELL_RESTRICT_ACL,
+  POWERSHELL_OWNER_VERIFY,
   POWERSHELL_ACL_VERIFY,
+  verifyWindowsProfileOwnership,
   verifyWindowsProfileAcl,
   applyWindowsProfileAcl,
 };
