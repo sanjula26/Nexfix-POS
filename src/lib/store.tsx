@@ -584,6 +584,28 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
     setState(prev => applyInventoryLedger(prev, updater(prev), operation, user?.email));
   }, [user?.email]);
 
+  // Offline queue replay may have durably reconciled a GRN after a prior local
+  // save failure. Mirror that exact idempotent transition into the live React state.
+  useEffect(() => {
+    const handleGRNReconciled = (event: Event) => {
+      const detail = (event as CustomEvent<{
+        purchaseId: string;
+        branchId: string;
+        receivedAt: string;
+        unitIdsByProduct: Record<string, string[]>;
+      }>).detail;
+      if (!detail?.purchaseId || !detail.branchId || !detail.receivedAt) return;
+      setStateWithInventoryLedger('PURCHASE_RECEIVE', current =>
+        applyPurchaseReceiveToState(
+          current, detail.purchaseId, detail.branchId, undefined,
+          detail.receivedAt, detail.unitIdsByProduct || {},
+        ).state
+      );
+    };
+    window.addEventListener('nexfix:grn-local-reconciled', handleGRNReconciled);
+    return () => window.removeEventListener('nexfix:grn-local-reconciled', handleGRNReconciled);
+  }, [setStateWithInventoryLedger]);
+
 
   const pushAudit = useCallback((action: string, entity: string, details: string, who?: string) => {
     setState(s => ({
