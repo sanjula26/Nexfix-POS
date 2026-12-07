@@ -205,9 +205,10 @@ export function flushSyncQueue():Promise<{flushed:number;pending:number;synced:b
           if(!result.ok) break;
 
           // The cloud commit can succeed while the local debounced state save
-          // has not yet completed (or has failed). Reconcile and durably save
-          // the matching local GRN before acknowledging/removing this queue item.
-          // The cloud RPC is idempotent, so a retry after a local save failure is safe.
+          // has not yet completed (or has failed). Reload the latest durable state
+          // after the network request, then reconcile and save before queue acknowledgement.
+          // The cloud RPC is idempotent, so a retry after local save failure is safe.
+          state=await idbLoadState();
           if(!state) break;
           const unitIdsByProduct:Record<string,string[]>={};
           for(const item of parsed.input.purchase.items || []){
