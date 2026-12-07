@@ -144,6 +144,27 @@ test('ACL hardening retains strict set-owner fallback when ownership is not alre
   assert.ok(result.commandsApplied.includes('set-profile-owner'));
 });
 
+test('ACL owner repair failure reports the exact owner mismatch without weakening permissions', async () => {
+  const commands = [];
+  await assert.rejects(
+    () => applyWindowsProfileAcl(PROFILE_PATH, USER_SID, {
+      platform: 'win32',
+      fsApi: fakeFs(),
+      runCommand: async (_executable, args) => {
+        commands.push(args);
+        if (args.includes('/setowner')) throw new Error('icacls access denied');
+        return { stdout: '' };
+      },
+      verifyOwnership: async () => {
+        throw new Error('Windows profile ownership could not be verified. nested\\nexfix-key-envelope.json: profile owner is S-1-5-18, expected ' + USER_SID);
+      },
+      verifyAcl: async () => ({ checkedEntries: 4 }),
+    }),
+    /profile owner is S-1-5-18.*icacls access denied/,
+  );
+  assert.ok(commands.some(args => args.includes('/setowner')));
+});
+
 test('ACL hardening fails closed if any Windows ACL command fails', async () => {
   let calls = 0;
   await assert.rejects(
@@ -202,7 +223,7 @@ test('ACL verification uses the sanitized Windows PowerShell environment', async
 
 test('ACL ownership preflight is independent from strict permission verification', async () => {
   const { POWERSHELL_OWNER_VERIFY } = require('../electron/profile-acl.cjs');
-  assert.match(POWERSHELL_OWNER_VERIFY, /profile owner is not the selected Windows user/);
+  assert.match(POWERSHELL_OWNER_VERIFY, /profile owner is/);
   assert.match(POWERSHELL_OWNER_VERIFY, /\$ownerSid -ne \$userSid/);
   assert.doesNotMatch(POWERSHELL_OWNER_VERIFY, /FileSystemRights/);
   let seen;
