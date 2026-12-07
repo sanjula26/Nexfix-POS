@@ -1,6 +1,7 @@
 'use strict';
 
 const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -23,6 +24,26 @@ function findPackagedQaExecutable(input) {
   const match = candidates.find(candidate => fs.existsSync(candidate));
   if (!match) throw new Error('Packaged Nexfix QA executable was not found in ' + location);
   return match;
+}
+
+function flushChromiumSafeStorageState(userDataDirectory) {
+  const localStatePath = path.join(userDataDirectory, 'Local State');
+  if (!fs.existsSync(localStatePath)) {
+    throw new Error('Electron Chromium Local State was not persisted before the forced restart.');
+  }
+  let localState;
+  try {
+    localState = JSON.parse(fs.readFileSync(localStatePath, 'utf8'));
+  } catch {
+    throw new Error('Electron Chromium Local State is not valid JSON before the forced restart.');
+  }
+  const encryptedKey = localState?.os_crypt?.encrypted_key;
+  if (typeof encryptedKey !== 'string' || encryptedKey.length < 16) {
+    throw new Error('Electron Chromium Local State is missing its DPAPI-protected OS encryption key.');
+  }
+  const descriptor = fs.openSync(localStatePath, 'r+');
+  try { fs.fsyncSync(descriptor); } finally { fs.closeSync(descriptor); }
+  return crypto.createHash('sha256').update(encryptedKey, 'utf8').digest('hex');
 }
 
 function spawnFixture(executable, root, mode, phase) {
@@ -101,6 +122,7 @@ async function runPhase(executable, tempRoot, phase) {
   const root = fs.mkdtempSync(path.join(tempRoot, 'Nexfix-Packaged-QA-Restart-'));
   const readyPath = path.join(root, 'seed-ready.json');
   const resultPath = path.join(root, 'resume-result.json');
+  const userDataDirectory = path.join(root, 'qa-user-data');
   let seedProcess = null;
   let resumeProcess = null;
   try {
@@ -116,6 +138,9 @@ async function runPhase(executable, tempRoot, phase) {
     });
     assert.ok(typeof ready.folderPath === 'string' && ready.folderPath.length > 0);
     assert.ok(typeof ready.profileId === 'string' && ready.profileId.length > 0);
+    // Electron safeStorage on Windows uses Chromium OSCrypt. Persist and
+    // flush its DPAPI-wrapped Local State key before simulating a hard crash.
+    const seedSafeStorageKeyHash = flushChromiumSafeStorageState(userDataDirectory);
     await killProcessTree(seedProcess);
 
     resumeProcess = spawnFixture(executable, root, 'resume', phase);
@@ -124,8 +149,18 @@ async function runPhase(executable, tempRoot, phase) {
         // The QA main process writes resume failures beside the test root.
         if (fs.existsSync(resultPath)) throw error;
         const output = resumeProcess.getOutput();
-        throw new Error(error.message + '\n' + output.stderr.slice(-8000) + output.stdout.slice(-2000));
+        let resumeSafeStorageState = 'unavailable';
+        try {
+          const resumeHash = flushChromiumSafeStorageState(userDataDirectory);
+          resumeSafeStorageState = resumeHash === seedSafeStorageKeyHash ? 'same DPAPI key persisted' : 'DPAPI key changed';
+        } catch (stateError) {
+          resumeSafeStorageState = stateError instanceof Error ? stateError.message : 'Local State check failed';
+        }
+        throw new Error(error.message + ' [safeStorage Local State: ' + resumeSafeStorageState + ']\n' +
+          output.stderr.slice(-8000) + output.stdout.slice(-2000));
       });
+    const resumeSafeStorageKeyHash = flushChromiumSafeStorageState(userDataDirectory);
+    assert.equal(resumeSafeStorageKeyHash, seedSafeStorageKeyHash, phase + ': Chromium DPAPI key should persist across restart');
     assert.deepEqual(result, {
       ok: true,
       phase,
