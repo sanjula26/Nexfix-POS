@@ -587,6 +587,7 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
   // Offline queue replay may have durably reconciled a GRN after a prior local
   // save failure. Mirror that exact idempotent transition into the live React state.
   useEffect(() => {
+    if (typeof window === 'undefined') return;
     const handleGRNReconciled = (event: Event) => {
       const detail = (event as CustomEvent<{
         purchaseId: string;
