@@ -111,6 +111,7 @@ async function runPhase(executable, tempRoot, phase) {
       phase,
       folderPath: ready.folderPath,
       profileId: ready.profileId,
+      recoveryKey: ready.recoveryKey,
       storageMode: phase === 'folder_primary' ? 'folder_primary' : 'migration_pending',
       journalPhase: phase,
     });
