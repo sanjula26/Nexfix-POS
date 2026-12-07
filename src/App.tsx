@@ -485,6 +485,7 @@ function DesktopOverflowFolderSetup({ children }: { children: ReactNode }) {
   const [unlockMode, setUnlockMode] = useState<'passphrase' | 'recovery'>('passphrase');
   const [unlockSecret, setUnlockSecret] = useState('');
   const [unlockError, setUnlockError] = useState('');
+  const [recoveryUnlockWarning, setRecoveryUnlockWarning] = useState('');
   const [primaryStorageError, setPrimaryStorageError] = useState('');
   const [profileSetupPhase, setProfileSetupPhase] = useState<'idle' | 'checking' | 'create' | 'recovery' | 'unlock' | 'ready' | 'error'>('idle');
   const [profileSetupDirectory, setProfileSetupDirectory] = useState('');
@@ -668,11 +669,18 @@ function DesktopOverflowFolderSetup({ children }: { children: ReactNode }) {
     if (!primaryDirectory || !folderStatus || !unlockSecret.trim() || primaryBooting) return;
     setPrimaryBooting(true);
     setUnlockError('');
+    setRecoveryUnlockWarning('');
+    let recoveryUnlockWarningMessage = '';
     try {
       if (unlockMode === 'passphrase') {
         await unlockDesktopPOSProfileWithPassphrase(primaryDirectory, unlockSecret);
       } else {
-        await unlockDesktopPOSProfileWithRecoveryKey(primaryDirectory, unlockSecret);
+        const recoveryResult = await unlockDesktopPOSProfileWithRecoveryKey(primaryDirectory, unlockSecret);
+        if (recoveryResult.osRebindPending) {
+          recoveryUnlockWarningMessage = recoveryResult.osRebindError
+            ? 'Recovery Key unlocked the POS data, but Windows sign-in could not be re-established. Keep the Recovery Key safe; you may need it again next time. Details: ' + recoveryResult.osRebindError
+            : 'Recovery Key unlocked the POS data, but Windows sign-in could not be re-established. Keep the Recovery Key safe; you may need it again next time.';
+        }
       }
     } catch (error) {
       setUnlockError(error instanceof Error ? error.message : 'The profile could not be unlocked.');
@@ -689,6 +697,7 @@ function DesktopOverflowFolderSetup({ children }: { children: ReactNode }) {
       setPrimaryUnlockRequired(false);
       setUnlockSecret('');
       setUnlockError('');
+      setRecoveryUnlockWarning(recoveryUnlockWarningMessage);
     } catch (error) {
       setPrimaryStorageError(error instanceof Error ? error.message : 'Primary POS storage verification failed.');
     } finally {
@@ -876,7 +885,16 @@ function DesktopOverflowFolderSetup({ children }: { children: ReactNode }) {
         </div>
       );
     }
-    return <>{children}</>;
+    return (
+      <>
+        {recoveryUnlockWarning && (
+          <div role="status" className="mx-4 mt-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-100">
+            {recoveryUnlockWarning}
+          </div>
+        )}
+        {children}
+      </>
+    );
   }
 
   if (folderStatus?.storageMode === 'unknown' || (folderStatus?.ok === false && folderStatus.configured)) {
