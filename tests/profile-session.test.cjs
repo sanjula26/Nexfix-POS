@@ -107,7 +107,7 @@ test('recovery key still unlocks encrypted data when Windows OS rebind fails', a
   const recovered = await recoveredSession.unlockWithRecoveryKey(created.profile.directory, created.recoveryKey);
   assert.equal(recovered.ok, true);
   assert.equal(recovered.osRebindPending, true);
-  assert.match(recovered.osRebindError, /DPAPI decrypt unavailable after restart/);
+  assert.match(recovered.osRebindError, /cannot unlock the profile key/);
   assert.equal(recoveredSession.read('app_state'), JSON.stringify({ sales: [{ id: 'recovery-sale' }] }));
   assert.equal(fs.readFileSync(path.join(created.profile.directory, 'nexfix-key-envelope.json'), 'utf8'), originalEnvelope);
   recoveredSession.lock();
