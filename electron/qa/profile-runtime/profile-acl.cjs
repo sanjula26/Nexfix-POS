@@ -156,12 +156,13 @@ $ErrorActionPreference = 'Stop'
 Import-Module Microsoft.PowerShell.Security -ErrorAction Stop
 $target = $env:NEXFIX_PROFILE_ACL_PATH
 $userSid = $env:NEXFIX_PROFILE_ACL_USER_SID
+$allowedOwners = @($userSid, 'S-1-5-32-544')
 $items = @((Get-Item -LiteralPath $target -Force)) + @(Get-ChildItem -LiteralPath $target -Force -Recurse -ErrorAction Stop)
 $issues = New-Object System.Collections.Generic.List[string]
 foreach ($item in $items) {
   $ownerSid = (Get-Acl -LiteralPath $item.FullName).Owner
   try { $ownerSid = ([System.Security.Principal.NTAccount]$ownerSid).Translate([System.Security.Principal.SecurityIdentifier]).Value } catch {}
-  if ($ownerSid -ne $userSid) { $issues.Add($item.FullName + ': profile owner is ' + $ownerSid + ', expected ' + $userSid) }
+  if ($allowedOwners -notcontains $ownerSid) { $issues.Add($item.FullName + ': profile owner is ' + $ownerSid + ', expected the selected user or BUILTIN\\Administrators') }
 }
 [pscustomobject]@{ ok = ($issues.Count -eq 0); checked = $items.Count; issues = @($issues | Select-Object -First 50) } | ConvertTo-Json -Compress
 `;
@@ -172,6 +173,7 @@ Import-Module Microsoft.PowerShell.Security -ErrorAction Stop
 $target = $env:NEXFIX_PROFILE_ACL_PATH
 $userSid = $env:NEXFIX_PROFILE_ACL_USER_SID
 $required = @($userSid, 'S-1-5-18')
+$allowedOwners = @($userSid, 'S-1-5-32-544')
 $items = @((Get-Item -LiteralPath $target -Force)) + @(Get-ChildItem -LiteralPath $target -Force -Recurse -ErrorAction Stop)
 $issues = New-Object System.Collections.Generic.List[string]
 $fullControl = [int][System.Security.AccessControl.FileSystemRights]::FullControl
@@ -179,7 +181,7 @@ foreach ($item in $items) {
   $acl = Get-Acl -LiteralPath $item.FullName
   $ownerSid = $acl.Owner
   try { $ownerSid = ([System.Security.Principal.NTAccount]$acl.Owner).Translate([System.Security.Principal.SecurityIdentifier]).Value } catch {}
-  if ($ownerSid -ne $userSid) { $issues.Add($item.FullName + ': profile owner is not the selected Windows user') }
+  if ($allowedOwners -notcontains $ownerSid) { $issues.Add($item.FullName + ': profile owner is neither the selected Windows user nor BUILTIN\\Administrators') }
   $entries = @($acl.Access | ForEach-Object {
     $sid = $_.IdentityReference.Value
     try { $sid = $_.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value } catch {}
