@@ -1,4 +1,4 @@
-import type { InventoryUnit, Product, Purchase } from './types';
+import type { InventoryUnit, Product, Purchase, POSState } from './types';
 
 export interface PurchaseReceivePlan {
   productStockDelta: Map<string, number>;
@@ -108,4 +108,90 @@ export function getPurchaseUnits(units: readonly InventoryUnit[], purchaseId: st
 /** Received purchase orders must not be destructively deleted. */
 export function canDeletePurchase(po: Purchase): boolean {
   return po.status === 'pending';
+}
+
+
+export interface PurchaseReceiveStateResult {
+  ok: boolean;
+  state: POSState;
+  error?: string;
+  alreadyReceived?: boolean;
+}
+
+/**
+ * Pure, idempotent local GRN state transition.
+ * Callers must provide stable unit IDs and a timestamp before scheduling a
+ * React state updater; this function intentionally performs no I/O or mutation.
+ */
+export function applyPurchaseReceiveToState(
+  state: POSState,
+  purchaseId: string,
+  branchId: string,
+  processorName: string | undefined,
+  receivedAt: string,
+  unitIdsByProduct: Readonly<Record<string, readonly string[]>>,
+): PurchaseReceiveStateResult {
+  const purchase = state.purchases.find(item => item.id === purchaseId);
+  if (!purchase) return { ok: false, state, error: 'GRN draft was not found.' };
+  if (purchase.status === 'received') return { ok: true, state, alreadyReceived: true };
+  if (purchase.status !== 'pending') return { ok: false, state, error: 'This GRN is no longer a pending draft.' };
+
+  const planResult = buildPurchaseReceivePlan(purchase, state.products);
+  if (!planResult.ok || !planResult.plan) {
+    return { ok: false, state, error: planResult.error || 'GRN validation failed before processing.' };
+  }
+  const unitResult = validatePurchaseUnitIdentifiers(purchase, state.products, state.units || []);
+  if (!unitResult.ok) return { ok: false, state, error: unitResult.error || 'IMEI/Serial validation failed before processing.' };
+
+  const newUnits: InventoryUnit[] = [];
+  const products = state.products.map(product => {
+    const delta = planResult.plan!.productStockDelta.get(product.id);
+    if (delta === undefined) return product;
+    const cost = planResult.plan!.productCost.get(product.id);
+    const trackedQty = planResult.plan!.trackedUnitCount.get(product.id) || 0;
+    const purchaseItem = purchase.items.find(item => item.productId === product.id);
+    if (trackedQty > 0 && (product.trackImei || product.trackSerial)) {
+      const identifiers = purchaseItem?.unitIdentifiers || [];
+      const stableIds = unitIdsByProduct[product.id] || [];
+      if (stableIds.length !== identifiers.length) return product;
+      for (let index = 0; index < identifiers.length; index++) {
+        const identifier = identifiers[index];
+        newUnits.push({
+          id: stableIds[index], productId: product.id, branchId,
+          imei: product.trackImei ? identifier.imei?.trim() : undefined,
+          serial: product.trackSerial ? identifier.serial?.trim() : undefined,
+          status: 'in_stock', purchaseId: purchase.id, cost,
+          expiryDate: purchaseItem?.expiryDate, note: 'From ' + purchase.poNo, createdAt: receivedAt,
+        } as InventoryUnit);
+      }
+    }
+    const sellingPrice = purchaseItem?.updateSellingPrice ? purchaseItem.sellingPrice : undefined;
+    return {
+      ...product,
+      stock: product.stock + delta,
+      ...(cost !== undefined ? { cost } : {}),
+      ...(sellingPrice !== undefined ? { price: Math.round(sellingPrice * 100) / 100 } : {}),
+    };
+  });
+
+  const hasMissingTrackedIds = purchase.items.some(item => {
+    const product = state.products.find(candidate => candidate.id === item.productId);
+    return !!(product?.trackImei || product?.trackSerial)
+      && (unitIdsByProduct[item.productId] || []).length !== (item.unitIdentifiers || []).length;
+  });
+  if (hasMissingTrackedIds) {
+    return { ok: false, state, error: 'Stable tracked-unit identifiers are missing; GRN was not applied locally.' };
+  }
+
+  return {
+    ok: true,
+    state: {
+      ...state,
+      purchases: state.purchases.map(item => item.id === purchaseId
+        ? { ...item, branchId, status: 'received' as const, ...(processorName ? { processedAt: receivedAt, processedBy: processorName } : {}) }
+        : item),
+      products,
+      units: [...newUnits, ...(state.units || [])],
+    },
+  };
 }
