@@ -474,7 +474,7 @@ function DesktopOverflowFolderSetup({ children }: { children: ReactNode }) {
       choosePOSOverflowFolder?: () => Promise<OverflowFolderStatus>;
     };
   }).nexfixDesktop, []);
-  const [loading, setLoading] = useState(Boolean(desktopApi?.isDesktop && desktopApi.getPOSOverflowFolder));
+  const [loading, setLoading] = useState(Boolean(desktopApi?.isDesktop));
   const [choosing, setChoosing] = useState(false);
   const [folderStatus, setFolderStatus] = useState<OverflowFolderStatus | null>(null);
   const [error, setError] = useState('');
@@ -560,14 +560,25 @@ function DesktopOverflowFolderSetup({ children }: { children: ReactNode }) {
   }, [folderStatus]);
 
   useEffect(() => {
-    if (!desktopApi?.isDesktop || !desktopApi.getPOSOverflowFolder) return;
+    if (!desktopApi?.isDesktop) return;
+    if (!desktopApi.getPOSOverflowFolder) {
+      const message = 'Nexfix cannot verify its desktop storage service. POS is paused to protect local data. Restart or reinstall the desktop app before continuing.';
+      setFolderStatus({ ok: false, configured: true, available: false, storageMode: 'unknown', error: message });
+      setError(message);
+      setLoading(false);
+      return;
+    }
     let active = true;
     void desktopApi.getPOSOverflowFolder().then(result => {
       if (!active) return;
       setFolderStatus(result);
       if (!result?.ok) setError(result?.error || 'Saved storage folder status could not be checked.');
-    }).catch(() => {
-      if (active) setError('Saved storage folder status could not be checked. Please choose the folder again.');
+    }).catch(cause => {
+      if (!active) return;
+      const detail = cause instanceof Error ? cause.message : '';
+      const message = 'Nexfix could not verify its desktop storage configuration. POS is paused to protect local data. Restart Nexfix and reconnect the original storage folder before continuing.' + (detail ? ' ' + detail.slice(0, 180) : '');
+      setFolderStatus({ ok: false, configured: true, available: false, storageMode: 'unknown', error: message });
+      setError(message);
     }).finally(() => {
       if (active) setLoading(false);
     });
@@ -907,6 +918,13 @@ function DesktopOverflowFolderSetup({ children }: { children: ReactNode }) {
             Nexfix cannot safely determine which storage location is primary. POS is paused to avoid opening a stale database copy.
           </p>
           {error && <p role="alert" className="mt-4 rounded-lg bg-red-50 p-3 text-sm text-red-700 dark:bg-red-400/10 dark:text-red-200">{error}</p>}
+          <button type="button" onClick={() => void chooseFolder()} disabled={choosing || !desktopApi?.choosePOSOverflowFolder}
+            className="mt-5 flex w-full items-center justify-center gap-2 rounded-xl bg-red-600 px-4 py-3 text-sm font-extrabold text-white disabled:opacity-60">
+            {choosing ? 'Verifying selected storage folder…' : 'Recover original storage folder'}
+          </button>
+          <p className="mt-3 text-xs leading-5 text-slate-500 dark:text-slate-400">
+            Select the original encrypted POS folder. Nexfix will accept it only when its primary marker and encrypted profile identity match. An unmarked folder is rejected, and POS will not fall back to IndexedDB.
+          </p>
         </div>
       </div>
     );

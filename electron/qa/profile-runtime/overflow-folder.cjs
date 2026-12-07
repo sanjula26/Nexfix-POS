@@ -216,6 +216,32 @@ function createOverflowFolderManager(options = {}) {
     return canonicalProfileDirectory;
   }
 
+  function assertSafePrimaryFolderRebind(current, selectedRoot) {
+    if (!current || !['migration_pending', 'folder_primary'].includes(current.storageMode)) return;
+    let originalStat;
+    try {
+      originalStat = fsApi.lstatSync(current.folderPath);
+    } catch (error) {
+      if (error && (error.code === 'ENOENT' || error.code === 'ENOTDIR')) return;
+      throw new Error('The original POS storage folder cannot be safely checked. Keep POS closed and reconnect the original drive before selecting another folder.');
+    }
+    if (originalStat.isSymbolicLink() || !originalStat.isDirectory()) {
+      throw new Error('The configured original POS storage path is not a normal folder. Keep POS closed and verify the original drive.');
+    }
+    let originalRoot;
+    try {
+      originalRoot = fsApi.realpathSync(current.folderPath);
+    } catch {
+      throw new Error('The original POS storage folder still exists but its location cannot be verified. Reconnect that drive before selecting another folder.');
+    }
+    const sameFolder = process.platform === 'win32'
+      ? originalRoot.toLowerCase() === selectedRoot.toLowerCase()
+      : originalRoot === selectedRoot;
+    if (!sameFolder) {
+      throw new Error('The original primary POS storage folder is still available. Reconnect that exact folder; selecting another copy could open stale shop data. Use a verified storage migration for a deliberate move.');
+    }
+  }
+
   function getPreference() {
     let config;
     try {
@@ -301,12 +327,20 @@ function createOverflowFolderManager(options = {}) {
   }
 
   async function chooseFolder() {
-    const current = readConfig();
+    let current = null;
+    let configReadError = null;
+    try {
+      current = readConfig();
+    } catch (error) {
+      configReadError = error;
+    }
     const window = BrowserWindow.getAllWindows()[0];
     const result = await dialog.showOpenDialog(window || undefined, {
-      title: ['migration_pending', 'folder_primary'].includes(current?.storageMode)
-        ? 'Reconnect the original Nexfix POS storage folder'
-        : 'Choose Nexfix POS overflow storage folder',
+      title: configReadError
+        ? 'Recover the existing Nexfix POS primary storage folder'
+        : ['migration_pending', 'folder_primary'].includes(current?.storageMode)
+          ? 'Reconnect the original Nexfix POS storage folder'
+          : 'Choose Nexfix POS overflow storage folder',
       buttonLabel: 'Use this folder',
       properties: ['openDirectory', 'createDirectory'],
     });
@@ -315,6 +349,22 @@ function createOverflowFolderManager(options = {}) {
     }
     const folderPath = validateFolder(result.filePaths[0], { fsApi, pathApi });
     const marker = readPrimaryMarker(folderPath);
+    if (configReadError) {
+      // A corrupt local pointer cannot tell us whether IndexedDB or a folder is
+      // authoritative. Recover only when the owner explicitly selects a folder
+      // whose portable marker and encrypted profile manifest agree.
+      if (!marker) {
+        throw new Error('The saved POS storage configuration is damaged. The selected folder has no verified primary-profile marker, so Nexfix cannot safely restore the storage location or switch to IndexedDB. Choose the original encrypted primary folder or contact support.');
+      }
+      assertPrimaryProfileAtRoot(folderPath, marker.profileDirectoryName, marker.profileId);
+      saveConfig({
+        folderPath,
+        storageMode: 'folder_primary',
+        profileDirectoryName: marker.profileDirectoryName,
+        profileId: marker.profileId,
+      });
+      return { ok: true, canceled: false, ...getPreference() };
+    }
     if (['migration_pending', 'folder_primary'].includes(current?.storageMode) || marker) {
       const profileDirectoryName = ['migration_pending', 'folder_primary'].includes(current?.storageMode)
         ? current.profileDirectoryName
@@ -323,6 +373,7 @@ function createOverflowFolderManager(options = {}) {
         ? current.profileId
         : marker.profileId;
       assertPrimaryProfileAtRoot(folderPath, profileDirectoryName, profileId);
+      assertSafePrimaryFolderRebind(current, folderPath);
       if (current?.storageMode === 'migration_pending') {
         if (marker) throw new Error('The migration-pending folder unexpectedly contains a primary marker. POS remains blocked.');
         saveConfig({ folderPath, storageMode: 'migration_pending', profileDirectoryName, profileId });

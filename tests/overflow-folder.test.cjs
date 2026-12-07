@@ -243,7 +243,7 @@ test('verified profile cutover persists folder-primary mode and can safely roll 
   }
 });
 
-test('primary folder can only be rebound to a folder containing the same verified profile', async () => {
+test('primary folder reconnect rejects stale copies while the original exists and accepts the same profile after disconnect', async () => {
   const root = temporaryDirectory();
   const userData = path.join(root, 'user-data');
   const selected = path.join(root, 'shop-data');
@@ -272,6 +272,11 @@ test('primary folder can only be rebound to a folder containing the same verifie
     await assert.rejects(manager.chooseFolder(), /does not contain the configured primary POS profile/);
     assert.equal(manager.getPreference().storageMode, 'folder_primary');
     nextSelection = replacement;
+    await assert.rejects(manager.chooseFolder(), /original primary POS storage folder is still available/);
+    assert.equal(manager.getPreference().folderPath, fs.realpathSync(selected));
+
+    // A different path is accepted only after the original primary location is genuinely unavailable.
+    fs.rmSync(selected, { recursive: true, force: true });
     const reconnected = await manager.chooseFolder();
     assert.equal(reconnected.storageMode, 'folder_primary');
     assert.equal(reconnected.profileId, profile.manifest.profileId);
@@ -405,6 +410,62 @@ test('overflow folder IPC rejects untrusted renderer calls and only registers sc
     const chosen = await handlers.get('pos-overflow-folder:choose')({ trusted: true });
     assert.equal(chosen.ok, true);
     assert.equal(manager.getPreference().available, true);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('corrupt local config can be recovered only from a user-selected verified primary marker', async () => {
+  const root = temporaryDirectory();
+  const userData = path.join(root, 'user-data');
+  const selected = path.join(root, 'shop-data');
+  fs.mkdirSync(selected);
+  const app = { getPath: () => userData };
+  const BrowserWindow = { getAllWindows: () => [] };
+  const dialog = { showOpenDialog: async () => ({ canceled: false, filePaths: [selected] }) };
+  const manager = createOverflowFolderManager({ app, dialog, BrowserWindow });
+  try {
+    await manager.chooseFolder();
+    const profile = createManagedProfileDirectory(selected, 'Nexfix POS Data', {
+      profileId: require('node:crypto').randomUUID(),
+      label: 'NexFix POS Storage',
+    });
+    manager.markPrimary(profile.directory, profile.manifest.profileId);
+    fs.writeFileSync(manager.configPath, '{ damaged config', 'utf8');
+
+    const afterCorruption = createOverflowFolderManager({ app, dialog, BrowserWindow });
+    const beforeRecovery = afterCorruption.getPreference();
+    assert.equal(beforeRecovery.ok, false);
+    assert.equal(beforeRecovery.storageMode, 'unknown');
+    const recovered = await afterCorruption.chooseFolder();
+    assert.equal(recovered.ok, true);
+    assert.equal(recovered.storageMode, 'folder_primary');
+    assert.equal(recovered.profileId, profile.manifest.profileId);
+    assert.equal(recovered.folderPath, fs.realpathSync(selected));
+    assert.equal(recovered.available, true);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('corrupt local config without a verified marker fails closed and is not overwritten', async () => {
+  const root = temporaryDirectory();
+  const userData = path.join(root, 'user-data');
+  const selected = path.join(root, 'unmarked-folder');
+  fs.mkdirSync(selected);
+  const app = { getPath: () => userData };
+  const BrowserWindow = { getAllWindows: () => [] };
+  const dialog = { showOpenDialog: async () => ({ canceled: false, filePaths: [selected] }) };
+  const manager = createOverflowFolderManager({ app, dialog, BrowserWindow });
+  try {
+    await manager.chooseFolder();
+    fs.writeFileSync(manager.configPath, '{ damaged config', 'utf8');
+    const damagedBytes = fs.readFileSync(manager.configPath, 'utf8');
+    const afterCorruption = createOverflowFolderManager({ app, dialog, BrowserWindow });
+    await assert.rejects(afterCorruption.chooseFolder(), /cannot safely restore the storage location or switch to IndexedDB/);
+    assert.equal(fs.readFileSync(manager.configPath, 'utf8'), damagedBytes);
+    assert.equal(afterCorruption.getPreference().storageMode, 'unknown');
+    assert.equal(fs.existsSync(path.join(selected, PRIMARY_MARKER_FILE)), false);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

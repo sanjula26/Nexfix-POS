@@ -23,6 +23,39 @@ function safeStorage(prefix = 'dpapi:') {
   };
 }
 
+test('does not restart a blocked migration journal from IndexedDB without verified recovery', async (t) => {
+  const ctx = setup(t);
+  await ctx.call('pos-profile:choose-storage-root');
+  const prepared = await ctx.call('pos-profile:prepare-create', {
+    storageRoot: ctx.root,
+    directoryName: 'Blocked Migration',
+    label: 'NexFix Blocked Migration',
+    passphrase: 'Nexfix-IPC-Lock-2026',
+  });
+  assert.equal(prepared.ok, true);
+
+  const created = await ctx.call('pos-profile:finalize-create', {
+    pendingId: prepared.pendingId,
+    storageRoot: ctx.root,
+    passphrase: 'Nexfix-IPC-Lock-2026',
+    acknowledged: true,
+  });
+  assert.equal(created.ok, true);
+
+  const started = await ctx.call('pos-profile:migration:begin');
+  assert.equal(started.ok, true);
+  const blocked = await ctx.call('pos-profile:migration:transition', { nextPhase: 'blocked_recovery' });
+  assert.equal(blocked.ok, true);
+  assert.equal(blocked.journal.phase, 'blocked_recovery');
+
+  const retry = await ctx.call('pos-profile:migration:begin');
+  assert.equal(retry.ok, false);
+  assert.match(retry.error, /interrupted POS migration journal already exists/);
+  const persisted = await ctx.call('pos-profile:migration:status');
+  assert.equal(persisted.journal.phase, 'blocked_recovery');
+  assert.equal(ctx.migrationPendingCalls.length, 1);
+});
+
 function setup(t, useConfiguredRoot = false, configuredAvailable = true) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'nexfix-profile-ipc-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
