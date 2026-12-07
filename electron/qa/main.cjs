@@ -257,7 +257,24 @@ async function runQaProcessRestartFixture(window) {
         typeof seed.recoveryKey !== 'string' || !seed.recoveryKey) {
       throw new Error('The seed process did not leave a valid durable restart checkpoint.');
     }
-    scriptInput.seedResult = seed;
+    // Keep the disposable recovery secret in the isolated QA main process.
+    // Never expose it through contextBridge or pass it into renderer JavaScript.
+    if (!profileIpc?.session) throw new Error('The isolated QA profile session is unavailable.');
+    const discovered = profileIpc.session.discover(seed.folderPath);
+    const profile = discovered.available.find(item => item.profileId === seed.profileId);
+    if (!profile) throw new Error('The original encrypted profile was not rediscovered after restart.');
+    let unlockMethod = 'os';
+    let osUnlockError = '';
+    try {
+      await profileIpc.session.unlockWithOS(profile.directory);
+    } catch (error) {
+      osUnlockError = error instanceof Error ? error.message : 'Windows OS unlock was unavailable after restart.';
+      await profileIpc.session.unlockWithRecoveryKey(profile.directory, seed.recoveryKey);
+      unlockMethod = 'recovery-key';
+    }
+    scriptInput.seedResult = { profileId: seed.profileId };
+    scriptInput.unlockMethod = unlockMethod;
+    scriptInput.osUnlockError = osUnlockError;
   }
   const embedded = JSON.stringify({ ...scriptInput, passphrase });
   const output = await window.webContents.executeJavaScript(
@@ -331,17 +348,12 @@ async function runQaProcessRestartFixture(window) {
       const profiles = requireOk(await desktop.discoverPOSProfiles(folder.folderPath), 'rediscover encrypted profile');
       const profile = profiles.available.find(item => item.profileId === fixture.seedResult.profileId);
       if (!profile) fail('The original encrypted profile was not rediscovered.');
-      const osUnlock = await desktop.unlockPOSProfileWithOS(profile.directory);
-      let unlockMethod = 'os';
-      let osUnlockError = '';
-      if (!osUnlock || osUnlock.ok !== true) {
-        osUnlockError = osUnlock?.error || 'Windows OS unlock was unavailable after process restart.';
-        requireOk(
-          await desktop.unlockPOSProfileWithRecoveryKey(profile.directory, fixture.seedResult.recoveryKey),
-          'recovery-key unlock after OS unlock was unavailable',
-        );
-        unlockMethod = 'recovery-key';
+      const unlocked = requireOk(await desktop.getPOSProfileStatus(), 'read unlocked profile after relaunch');
+      if (!unlocked.unlocked || unlocked.profile?.profileId !== fixture.seedResult.profileId) {
+        fail('The isolated main process did not unlock the original encrypted profile.');
       }
+      const unlockMethod = fixture.unlockMethod;
+      const osUnlockError = fixture.osUnlockError || '';
       const journal = requireOk(await desktop.getPOSMigrationJournal(), 'read migration journal after relaunch');
       if (journal.journal?.phase !== fixture.phase || journal.journal?.profileId !== fixture.seedResult.profileId) {
         fail('The encrypted migration journal did not survive packaged process restart unchanged.');
