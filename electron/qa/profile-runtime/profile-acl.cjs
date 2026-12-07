@@ -297,8 +297,8 @@ async function applyWindowsProfileAcl(profileDirectory, userSid, options = {}) {
       // A newly-created profile and all files inside it are already owned by
       // the current Windows user. Re-running icacls /setowner recursively is
       // unnecessary in that case and can fail on non-elevated Windows tokens.
-      // Only skip the ownership command when the strict verifier confirms the
-      // current user already owns every entry and the ACLs are otherwise exact.
+      // Skip only when the owner-only preflight confirms every entry is already
+      // owned by the current user. The final strict ACL verifier still runs.
       let ownershipAlreadyCompliant = false;
       try {
         await verifyOwnership(canonical, userSid, { runCommand });
