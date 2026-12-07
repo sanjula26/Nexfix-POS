@@ -907,6 +907,13 @@ function DesktopOverflowFolderSetup({ children }: { children: ReactNode }) {
             Nexfix cannot safely determine which storage location is primary. POS is paused to avoid opening a stale database copy.
           </p>
           {error && <p role="alert" className="mt-4 rounded-lg bg-red-50 p-3 text-sm text-red-700 dark:bg-red-400/10 dark:text-red-200">{error}</p>}
+          <button type="button" onClick={() => void chooseFolder()} disabled={choosing || !desktopApi?.choosePOSOverflowFolder}
+            className="mt-5 flex w-full items-center justify-center gap-2 rounded-xl bg-red-600 px-4 py-3 text-sm font-extrabold text-white disabled:opacity-60">
+            {choosing ? 'Verifying selected storage folder…' : 'Recover original storage folder'}
+          </button>
+          <p className="mt-3 text-xs leading-5 text-slate-500 dark:text-slate-400">
+            Select the original encrypted POS folder. Nexfix will accept it only when its primary marker and encrypted profile identity match. An unmarked folder is rejected, and POS will not fall back to IndexedDB.
+          </p>
         </div>
       </div>
     );
