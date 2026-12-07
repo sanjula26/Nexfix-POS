@@ -22,6 +22,7 @@ import {
   getSupplierOutstanding,
 } from '../src/lib/supplierPayments.ts';
 import { getExpectedBranchQtyForStockAdjustment, validateBranchStockEdit } from '../src/lib/branchStockEditor.ts';
+import { applyPurchaseReceiveToState } from '../src/lib/purchaseReconciliation.ts';
 import {
   applyBranchStockDeltas,
   cacheBranchStock,
@@ -380,6 +381,32 @@ test('inventory ledger state builder records a new sale as a negative stock move
     occurredAt: updated.inventoryTransactions?.[0].occurredAt,
     by: 'Cashier',
   });
+});
+
+test('GRN local receive transition is pure and idempotent', () => {
+  const previous = ledgerState({
+    products: [{
+      id: 'product-1', name: 'Test item', stock: 2, cost: 10, price: 20,
+      trackImei: false, trackSerial: false,
+    }],
+    purchases: [{
+      id: 'purchase-1', poNo: 'GRN-001', status: 'pending',
+      supplierId: 'supplier-1', supplierName: 'Supplier',
+      items: [{ productId: 'product-1', name: 'Test item', qty: 5, cost: 12 }],
+      total: 60,
+    }],
+  });
+
+  const first = applyPurchaseReceiveToState(previous, 'purchase-1', 'branch-1', 'Admin', '2026-12-07T10:00:00.000Z', {});
+  assert.equal(first.ok, true);
+  assert.equal(first.state.products[0].stock, 7);
+  assert.equal(first.state.purchases[0].status, 'received');
+
+  const retry = applyPurchaseReceiveToState(first.state, 'purchase-1', 'branch-1', 'Admin', '2026-12-07T10:00:01.000Z', {});
+  assert.equal(retry.ok, true);
+  assert.equal(retry.alreadyReceived, true);
+  assert.equal(retry.state.products[0].stock, 7);
+  assert.equal(retry.state.purchases[0].status, 'received');
 });
 
 test('inventory ledger state builder records only a pending-to-received purchase transition', () => {
