@@ -11,6 +11,7 @@ const {
   normalizeProfileDirectory,
   applyWindowsProfileAcl,
   verifyWindowsProfileAcl,
+  verifyWindowsProfileOwnership,
   buildWindowsPowerShellEnv,
   isValidWindowsSid,
 } = require('../electron/profile-acl.cjs');
@@ -101,12 +102,13 @@ test('ACL hardening runs commands without a shell and verifies every profile ent
       calls.push({ executable, args, options });
       return { stdout: '' };
     },
-    verifyAcl: async (directory, sid, options) => {
+    verifyOwnership: async (directory, sid, options) => {
       assert.equal(directory, PROFILE_PATH);
       assert.equal(sid, USER_SID);
       assert.equal(options.runCommand instanceof Function, true);
       return { checkedEntries: 4 };
     },
+    verifyAcl: async () => ({ checkedEntries: 4 }),
   });
   assert.equal(result.ok, true);
   assert.equal(result.checkedEntries, 4);
@@ -129,14 +131,14 @@ test('ACL hardening retains strict set-owner fallback when ownership is not alre
       calls.push({ executable, args, options });
       return { stdout: '' };
     },
-    verifyAcl: async () => {
+    verifyOwnership: async () => {
       verifications += 1;
-      if (verifications === 1) throw new Error('profile owner is not the selected Windows user');
-      return { checkedEntries: 4 };
+      throw new Error('profile owner is not the selected Windows user');
     },
+    verifyAcl: async () => ({ checkedEntries: 4 }),
   });
   assert.equal(result.ok, true);
-  assert.equal(verifications, 2);
+  assert.equal(verifications, 1);
   assert.equal(calls.length, 7);
   assert.ok(calls.some(call => call.args.includes('/setowner')));
   assert.ok(result.commandsApplied.includes('set-profile-owner'));
@@ -196,6 +198,23 @@ test('ACL verification uses the sanitized Windows PowerShell environment', async
     NEXFIX_PROFILE_ACL_PATH: PROFILE_PATH,
     NEXFIX_PROFILE_ACL_USER_SID: USER_SID,
   }).PSModulePath);
+});
+
+test('ACL ownership preflight is independent from strict permission verification', async () => {
+  const { POWERSHELL_OWNER_VERIFY } = require('../electron/profile-acl.cjs');
+  assert.match(POWERSHELL_OWNER_VERIFY, /profile owner is not the selected Windows user/);
+  assert.match(POWERSHELL_OWNER_VERIFY, /\$ownerSid -ne \$userSid/);
+  assert.doesNotMatch(POWERSHELL_OWNER_VERIFY, /FileSystemRights/);
+  let seen;
+  const result = await verifyWindowsProfileOwnership(PROFILE_PATH, USER_SID, {
+    runCommand: async (_executable, _args, options) => {
+      seen = options.env;
+      return { stdout: JSON.stringify({ ok: true, checked: 2, issues: [] }) };
+    },
+  });
+  assert.deepEqual(result, { checkedEntries: 2 });
+  assert.equal(seen.NEXFIX_PROFILE_ACL_PATH, PROFILE_PATH);
+  assert.equal(seen.NEXFIX_PROFILE_ACL_USER_SID, USER_SID);
 });
 
 test('ACL verification rejects unapproved explicit SIDs and all deny entries', () => {
