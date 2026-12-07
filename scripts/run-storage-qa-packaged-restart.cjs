@@ -136,6 +136,7 @@ async function runPhase(executable, tempRoot, phase) {
     assert.ok(['os', 'recovery-key'].includes(result.unlockMethod));
     if (result.unlockMethod === 'recovery-key') {
       console.warn(phase + ': hosted Windows OS unlock unavailable; recovery-key fallback succeeded: ' + (result.osUnlockError || 'no detail'));
+      if (result.osRebindPending) console.warn(phase + ': Windows OS wrapper remains pending; encrypted profile data was still unlocked by recovery key.');
     }
     const exit = await waitForExit(resumeProcess, phase + ' resume');
     assert.equal(exit.code, 0, phase + ': resumed QA Electron process should exit cleanly');
