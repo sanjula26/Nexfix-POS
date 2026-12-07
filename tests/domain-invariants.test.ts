@@ -409,6 +409,76 @@ test('GRN local receive transition is pure and idempotent', () => {
   assert.equal(retry.state.purchases[0].status, 'received');
 });
 
+test('tracked GRN receive keeps stable IMEI unit IDs across retries', () => {
+  const previous = ledgerState({
+    products: [{
+      id: 'tracked-product', name: 'Phone', sku: 'PHONE-1', barcode: 'PHONE-1',
+      category: 'Phones', brand: 'Test', cost: 10, price: 20, stock: 1,
+      reorderLevel: 0, trackImei: true, active: true, createdAt: '2026-01-01T00:00:00.000Z',
+    }],
+    purchases: [{
+      id: 'tracked-purchase', poNo: 'GRN-IMEI-001', status: 'pending',
+      supplierId: 'supplier-1', supplierName: 'Supplier',
+      items: [{
+        productId: 'tracked-product', name: 'Phone', qty: 2, cost: 15,
+        unitIdentifiers: [{ imei: 'IMEI-A' }, { imei: 'IMEI-B' }],
+      }],
+      total: 30,
+    }],
+  });
+  const stableIds = { 'tracked-product': ['unit-stable-a', 'unit-stable-b'] };
+  const first = applyPurchaseReceiveToState(
+    previous, 'tracked-purchase', 'branch-1', 'Admin',
+    '2026-12-07T10:00:00.000Z', stableIds,
+  );
+
+  assert.equal(first.ok, true);
+  assert.equal(first.state.products[0].stock, 3);
+  assert.deepEqual(first.state.units.map(unit => ({
+    id: unit.id, imei: unit.imei, branchId: unit.branchId, purchaseId: unit.purchaseId,
+  })), [
+    { id: 'unit-stable-a', imei: 'IMEI-A', branchId: 'branch-1', purchaseId: 'tracked-purchase' },
+    { id: 'unit-stable-b', imei: 'IMEI-B', branchId: 'branch-1', purchaseId: 'tracked-purchase' },
+  ]);
+
+  const retry = applyPurchaseReceiveToState(
+    first.state, 'tracked-purchase', 'branch-1', 'Admin',
+    '2026-12-07T10:00:01.000Z', stableIds,
+  );
+  assert.equal(retry.ok, true);
+  assert.equal(retry.alreadyReceived, true);
+  assert.equal(retry.state.products[0].stock, 3);
+  assert.equal(retry.state.units.length, 2);
+});
+
+test('tracked GRN receive refuses missing stable unit IDs without changing stock', () => {
+  const previous = ledgerState({
+    products: [{
+      id: 'tracked-product', name: 'Phone', sku: 'PHONE-1', barcode: 'PHONE-1',
+      category: 'Phones', brand: 'Test', cost: 10, price: 20, stock: 1,
+      reorderLevel: 0, trackImei: true, active: true, createdAt: '2026-01-01T00:00:00.000Z',
+    }],
+    purchases: [{
+      id: 'tracked-purchase', poNo: 'GRN-IMEI-002', status: 'pending',
+      supplierId: 'supplier-1', supplierName: 'Supplier',
+      items: [{
+        productId: 'tracked-product', name: 'Phone', qty: 1, cost: 15,
+        unitIdentifiers: [{ imei: 'IMEI-C' }],
+      }],
+      total: 15,
+    }],
+  });
+
+  const result = applyPurchaseReceiveToState(
+    previous, 'tracked-purchase', 'branch-1', 'Admin',
+    '2026-12-07T10:00:00.000Z', {},
+  );
+  assert.equal(result.ok, false);
+  assert.equal(result.state.products[0].stock, 1);
+  assert.equal(result.state.purchases[0].status, 'pending');
+  assert.equal(result.state.units.length, 0);
+});
+
 test('inventory ledger state builder records only a pending-to-received purchase transition', () => {
   const previous = ledgerState({
     purchases: [{
