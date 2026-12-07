@@ -146,6 +146,24 @@ foreach ($item in $items) {
       [void]$acl.RemoveAccessRuleSpecific($rule)
     }
   }
+
+  # Re-add explicit user and SYSTEM rules after inherited ACEs were removed.
+  # Existing files get explicit rules; directories also propagate to children.
+  $inheritance = [System.Security.AccessControl.InheritanceFlags]::None
+  if ($item.PSIsContainer) {
+    $inheritance = [System.Security.AccessControl.InheritanceFlags]::ContainerInherit -bor [System.Security.AccessControl.InheritanceFlags]::ObjectInherit
+  }
+  foreach ($sid in $allowed) {
+    $identity = New-Object -TypeName System.Security.Principal.SecurityIdentifier -ArgumentList $sid
+    $rule = New-Object -TypeName System.Security.AccessControl.FileSystemAccessRule -ArgumentList @(
+      $identity,
+      [System.Security.AccessControl.FileSystemRights]::FullControl,
+      $inheritance,
+      [System.Security.AccessControl.PropagationFlags]::None,
+      [System.Security.AccessControl.AccessControlType]::Allow
+    )
+    $acl.SetAccessRule($rule)
+  }
   Set-Acl -LiteralPath $item.FullName -AclObject $acl
 }
 [pscustomobject]@{ ok = $true; changed = $items.Count } | ConvertTo-Json -Compress
