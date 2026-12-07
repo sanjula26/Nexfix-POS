@@ -93,14 +93,14 @@ function buildWindowsAclCommands(profileDirectory, userSid) {
   const broad = BROAD_ACCESS_SIDS.map((sid) => '*' + sid);
   return [
     {
-      name: 'grant-current-user-and-system',
-      executable: 'icacls.exe',
-      args: [target, '/grant:r', '*' + userSid + ':(OI)(CI)F', '*' + SYSTEM_SID + ':(OI)(CI)F', '/T'],
-    },
-    {
       name: 'remove-inherited-permissions',
       executable: 'icacls.exe',
       args: [target, '/inheritance:r', '/T'],
+    },
+    {
+      name: 'grant-current-user-and-system',
+      executable: 'icacls.exe',
+      args: [target, '/grant:r', '*' + userSid + ':(OI)(CI)F', '*' + SYSTEM_SID + ':(OI)(CI)F', '/T'],
     },
     {
       name: 'remove-broad-grants',
