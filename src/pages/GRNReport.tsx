@@ -54,7 +54,7 @@ export default function GRNReport() {
         row.paymentValue.toFixed(2), row.netPayableMovement.toFixed(2),
       ].map(esc).join(',')),
     ];
-    downloadFile(`Supplier-Purchasing-Summary-${dkey(from)}-to-${dkey(to)}.csv`, lines.join('\\n'), 'text/csv');
+    downloadFile(`Supplier-Purchasing-Summary-${dkey(from)}-to-${dkey(to)}.csv`, lines.join('\n'), 'text/csv');
   };
 
   const exportCsv = () => {
