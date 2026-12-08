@@ -22,7 +22,7 @@ import {
   getSupplierOutstanding,
 } from '../src/lib/supplierPayments.ts';
 import { getExpectedBranchQtyForStockAdjustment, validateBranchStockEdit } from '../src/lib/branchStockEditor.ts';
-import { applyPurchaseReceiveToState } from '../src/lib/purchaseReconciliation.ts';
+import { applyPurchaseReceiveToState, getPendingPurchaseReceiveIds } from '../src/lib/purchaseReconciliation.ts';
 import {
   applyBranchStockDeltas,
   cacheBranchStock,
@@ -715,4 +715,30 @@ test('Adjust Stock and Stock Take pass verified online quantities to the store',
   assert.match(inventorySource, /adjustStock\(product\.id, delta, stockTakeReason\.trim\(\) \|\| 'Stock take adjustment', getExpectedBranchQtyForStockAdjustment\(shopId, offline, systemQty\)\)/);
   assert.match(inventorySource, /adjustStock\(stockAdj\.id, parseFloat\(adjDelta\) \|\| 0, adjReason, getExpectedBranchQtyForStockAdjustment\(shopId, offline, stockAdj\.stock\)\)/);
   assert.ok(inventorySource.includes('earlier adjustment(s) were already committed and were not rolled back'));
+});
+
+
+test('GRN recovery queue IDs prevent editing or deleting a draft until reconciliation', () => {
+  const operations = [
+    {
+      id: 'purchase-receive:purchase-1',
+      ts: '2026-12-08T01:00:00.000Z',
+      type: 'purchase_receive',
+      payload: JSON.stringify({ purchaseId: 'purchase-1' }),
+    },
+    {
+      id: 'legacy-queue-entry',
+      ts: '2026-12-08T01:01:00.000Z',
+      type: 'purchase_receive',
+      payload: JSON.stringify({ purchaseId: 'purchase-2' }),
+    },
+    {
+      id: 'sale:sale-1',
+      ts: '2026-12-08T01:02:00.000Z',
+      type: 'sale_create',
+      payload: JSON.stringify({ saleId: 'sale-1' }),
+    },
+  ] as const;
+
+  assert.deepEqual([...getPendingPurchaseReceiveIds(operations)], ['purchase-1', 'purchase-2']);
 });
