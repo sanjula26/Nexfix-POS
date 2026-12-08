@@ -26,6 +26,7 @@ let state = INITIAL;
 let stopConnectivity: (() => void) | null = null;
 let retryTimer: ReturnType<typeof setTimeout> | null = null;
 let syncing = false;
+let syncRequestedWhileRunning = false;
 let retryAttempt = 0;
 const listeners = new Set<(next: SyncManagerState) => void>();
 
@@ -53,7 +54,12 @@ export function subscribeSyncManager(listener: (next: SyncManagerState) => void)
 }
 
 export async function runSyncNow(): Promise<SyncManagerState> {
-  if (syncing) return state;
+  if (syncing) {
+    // Do not lose a new queue request that arrives while a previous flush is
+    // already running; run one more pass after the current pass completes.
+    syncRequestedWhileRunning = true;
+    return state;
+  }
   if (getConnectivity() === 'offline') {
     const pending = await refreshPending();
     publish({ ...state, status: 'offline', pending });
@@ -64,13 +70,19 @@ export async function runSyncNow(): Promise<SyncManagerState> {
   publish({ ...state, status: 'syncing', lastError: null });
   try {
     const result = await flushSyncQueue();
-    retryAttempt = 0;
     if (result.conflict) {
+      retryAttempt = 0;
       publish({ ...state, status: 'conflict', pending: result.pending });
-    } else if (result.synced) {
-      publish({ ...state, status: 'synced', pending: result.pending, lastSyncAt: new Date().toISOString() });
+    } else if (result.synced && result.pending === 0) {
+      retryAttempt = 0;
+      publish({ ...state, status: 'synced', pending: 0, lastSyncAt: new Date().toISOString() });
     } else {
       publish({ ...state, status: 'idle', pending: result.pending });
+      // Some queue operations can remain pending even when the snapshot sync
+      // succeeds. Keep retrying them with bounded exponential backoff instead
+      // of showing a false "synced" state and waiting for another online event.
+      if (result.pending > 0) scheduleRetry();
+      else retryAttempt = 0;
     }
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Unknown sync error';
@@ -78,6 +90,10 @@ export async function runSyncNow(): Promise<SyncManagerState> {
     scheduleRetry();
   } finally {
     syncing = false;
+    if (syncRequestedWhileRunning) {
+      syncRequestedWhileRunning = false;
+      void runSyncNow();
+    }
   }
   return state;
 }
@@ -110,6 +126,7 @@ export function startSyncManager(): () => void {
 export function stopSyncManager(): void {
   stopConnectivity?.();
   stopConnectivity = null;
+  syncRequestedWhileRunning = false;
   if (retryTimer !== null) clearTimeout(retryTimer);
   retryTimer = null;
   retryAttempt = 0;
