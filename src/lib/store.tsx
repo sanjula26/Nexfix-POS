@@ -16,7 +16,7 @@ import {
 } from './offline';
 import { syncToGoogleDrive, syncShopMetadataToGoogleDrive } from './driveSync';
 import { getMachineIdentity } from './machine';
-import { applyPurchaseReceiveToState, buildPurchaseReceivePlan, canDeletePurchase, validatePurchaseUnitIdentifiers } from './purchaseReconciliation';
+import { applyPurchaseReceiveToState, buildPurchaseReceivePlan, canDeletePurchase, getPendingPurchaseReceiveIds, validatePurchaseUnitIdentifiers } from './purchaseReconciliation';
 import { applyInventoryLedger, type InventoryLedgerOperation } from './inventoryLedger';
 import { allocateCreditPaymentFIFO, getOpenCreditInvoiceBalance, type CustomerCreditPayment } from './customerCredit';
 import { calculateDayEndTotals } from './dayEnd';
@@ -456,13 +456,7 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
 
         const meta = await idbGetMeta();
         const queued = await idbListQueue();
-        pendingPurchaseReceiveIdsRef.current = new Set(
-          queued
-            .filter(operation => operation.type === 'purchase_receive')
-            .map(operation => operation.id.startsWith('purchase-receive:')
-              ? operation.id.slice('purchase-receive:'.length)
-              : ''),
-        );
+        pendingPurchaseReceiveIdsRef.current = getPendingPurchaseReceiveIds(queued);
         purchaseReceiveQueueReadyRef.current = true;
         if (!cancelled) {
           setBackupMeta(meta);
