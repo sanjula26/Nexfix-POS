@@ -60,3 +60,40 @@ test('unknown product creation date does not invent an ageing duration', () => {
   assert.equal(result.deadStock180.length, 0);
   assert.equal(result.unvaluedStockItems, 0);
 });
+
+
+test('reorder watch separates active out-of-stock and below-minimum products', () => {
+  const result = buildInventoryIntelligence(
+    [
+      product({ id: 'zero', stock: 0, reorderLevel: 4 }),
+      product({ id: 'negative', stock: -2, reorderLevel: 5 }),
+      product({ id: 'low', stock: 2, reorderLevel: 5 }),
+      product({ id: 'at-minimum', stock: 5, reorderLevel: 5 }),
+      product({ id: 'healthy', stock: 6, reorderLevel: 5 }),
+      product({ id: 'inactive', stock: 0, reorderLevel: 8, active: false }),
+      product({ id: 'no-reorder-level', stock: 0, reorderLevel: 0 }),
+    ],
+    [],
+    new Date('2026-02-20T12:00:00.000Z'),
+  );
+
+  assert.deepEqual(result.outOfStock.map(row => row.productId), ['negative', 'zero']);
+  assert.deepEqual(result.lowStock.map(row => row.productId), ['low', 'at-minimum']);
+  assert.equal(result.outOfStock.find(row => row.productId === 'negative')?.minimumReorderGap, 5);
+  assert.equal(result.lowStock.find(row => row.productId === 'low')?.minimumReorderGap, 3);
+  assert.equal(result.lowStock.find(row => row.productId === 'at-minimum')?.minimumReorderGap, 0);
+});
+
+test('reorder watch ignores invalid reorder levels and inactive products', () => {
+  const result = buildInventoryIntelligence(
+    [
+      product({ id: 'invalid-level', stock: 0, reorderLevel: Number.NaN }),
+      product({ id: 'inactive-low', stock: 1, reorderLevel: 4, active: false }),
+    ],
+    [],
+    new Date('2026-02-20T12:00:00.000Z'),
+  );
+
+  assert.equal(result.outOfStock.length, 0);
+  assert.equal(result.lowStock.length, 0);
+});
