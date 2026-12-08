@@ -34,7 +34,7 @@ type CompareMode = 'none' | 'previous' | 'custom' | 'lastmonth' | 'lastyear';
 const endOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate(), 23, 59, 59, 999);
 
 export default function Reports() {
-  const { state } = usePOS();
+  const { state, user } = usePOS();
   const [period, setPeriod] = useState<PeriodKey>('week');
   const [custom, setCustom] = useState({ from: dkey(new Date(Date.now() - 6 * 86400000)), to: dkey(new Date()) });
   const [compareMode, setCompareMode] = useState<CompareMode>('previous');
@@ -564,7 +564,7 @@ export default function Reports() {
             </tbody>
           </table>
         </div>
-      <div className="card p-5 mt-5">
+      {user?.role === 'admin' && <div className="card p-5 mt-5">
         <div className="flex flex-wrap items-start justify-between gap-3 mb-4">
           <div>
             <h3 className="font-bold text-ink">Inventory Intelligence</h3>
@@ -581,12 +581,40 @@ export default function Reports() {
             <Download size={14} /> Export Stock Analysis
           </button>
         </div>
-        <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 mb-4">
+        <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3 mb-4">
           <div className="rounded-xl bg-raised p-3"><div className="text-xs text-faint">Stock Units</div><div className="num text-lg font-extrabold text-ink">{fmtNum(inventoryInsights.stockUnits)}</div></div>
           <div className="rounded-xl bg-raised p-3"><div className="text-xs text-faint">Stock Cost Value*</div><div className="num text-lg font-extrabold text-ink">{fmtRs(inventoryInsights.valuedStockCost, false)}</div></div>
           <div className="rounded-xl bg-raised p-3"><div className="text-xs text-faint">No sale ≥ 90 days</div><div className="num text-lg font-extrabold text-ink">{fmtNum(inventoryInsights.deadStock90.length)}</div></div>
           <div className="rounded-xl bg-raised p-3"><div className="text-xs text-faint">Never sold (known age)</div><div className="num text-lg font-extrabold text-ink">{fmtNum(inventoryInsights.neverSold.length)}</div></div>
+          <div className="rounded-xl bg-raised p-3"><div className="text-xs text-faint">Out of stock</div><div className="num text-lg font-extrabold text-ink">{fmtNum(inventoryInsights.outOfStock.length)}</div></div>
+          <div className="rounded-xl bg-raised p-3"><div className="text-xs text-faint">Below reorder level</div><div className="num text-lg font-extrabold text-ink">{fmtNum(inventoryInsights.lowStock.length)}</div></div>
         </div>
+        {(inventoryInsights.outOfStock.length > 0 || inventoryInsights.lowStock.length > 0) && (
+          <div className="mb-5">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+              <h4 className="text-sm font-bold text-ink">Reorder Watch</h4>
+              <button className="btn btn-outline !text-xs" onClick={() => {
+                const rows = [
+                  ['Product', 'SKU', 'Current Stock', 'Reorder Level', 'Minimum Gap to Reorder Level'],
+                  ...[...inventoryInsights.outOfStock, ...inventoryInsights.lowStock].map(row => [row.name, row.sku, row.stock, row.reorderLevel, row.minimumReorderGap]),
+                ];
+                const csv = rows.map(row => row.map(csvCell).join(',')).join('\n');
+                downloadFile('nexfix-reorder-watch.csv', csv, 'text/csv');
+              }}>
+                <Download size={13} /> Export Reorder Watch
+              </button>
+            </div>
+            <p className="text-[11px] text-faint mb-2">Minimum gap shows units needed to reach the configured reorder level. It is not a demand forecast or final purchase quantity.</p>
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[620px] text-sm">
+                <thead><tr className="text-left text-[10px] uppercase tracking-wider text-faint border-b border-line"><th className="py-2">Product</th><th className="py-2">SKU</th><th className="py-2 text-right">Current Stock</th><th className="py-2 text-right">Reorder Level</th><th className="py-2 text-right">Minimum Gap</th></tr></thead>
+                <tbody>
+                  {[...inventoryInsights.outOfStock, ...inventoryInsights.lowStock].map(row => <tr key={row.productId} className="border-b border-line last:border-0"><td className="py-2 font-semibold">{row.name}</td><td className="py-2 text-sub">{row.sku || '—'}</td><td className="py-2 text-right num">{fmtNum(row.stock)}</td><td className="py-2 text-right num">{fmtNum(row.reorderLevel)}</td><td className="py-2 text-right num font-semibold">{fmtNum(row.minimumReorderGap)}</td></tr>)}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
         {inventoryInsights.unvaluedStockItems > 0 && <p className="text-xs text-amber-700 mb-3">{inventoryInsights.unvaluedStockItems} stocked item(s) have missing/invalid cost and are excluded from the stock cost total.</p>}
         <p className="text-[11px] text-faint mb-3">*Current quantity × current product cost; not a historical valuation. Ageing uses retained completed-sale records and product creation date for never-sold items. Missing older sales can make an item appear older than it is.</p>
         <div className="overflow-x-auto">
@@ -599,7 +627,7 @@ export default function Reports() {
           </table>
         </div>
       </div>
-      </div>
+      </div>}
     </div>
   );
 }
