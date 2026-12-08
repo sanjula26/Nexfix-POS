@@ -2704,6 +2704,7 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
           await queuePurchaseReceive(latestPo.id, {
             deviceId,
             purchase: { ...latestPo, branchId: receiveBranchId },
+            processorName,
             receivedAt,
             unitIdsByProduct,
           });
