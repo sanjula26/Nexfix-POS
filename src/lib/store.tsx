@@ -1,4 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { runSyncNow } from './syncManager';
 import {
   POSState, Product, Customer, Supplier, KitItem, Sale, Purchase, Expense, Exchange,
   AppUser, AuditEntry, HeldSale, Settings, Permissions, Role, SaleItem, PaymentMethod, PaymentLeg, DaySession, ReverseRequest,
@@ -322,6 +323,9 @@ async function persistState(state: POSState): Promise<void> {
           detail: { message: 'Local POS storage failed. A recent change or sale may not be saved on this PC. Verify the sale in Sales History/cloud before retrying; do not bill it again until its status is confirmed.' },
         }));
       }
+      // A cloud-committed GRN may have a durable recovery queue entry. Let the
+      // queue worker retry local reconciliation from the last durable snapshot.
+      if (typeof navigator !== 'undefined' && navigator.onLine) void runSyncNow();
       return;
     }
     // Keep the cloud-sale idempotency marker until the authoritative sale is
@@ -350,6 +354,15 @@ async function persistState(state: POSState): Promise<void> {
   // Track write for offline queue (future cloud sync)
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
     await queueWrite('state_write_offline');
+  } else if (typeof navigator !== 'undefined' && navigator.onLine) {
+    // Once the debounced local state write has completed, retry any GRN
+    // recovery markers. Queue replay now reads the latest durable snapshot.
+    try {
+      const pending = await idbListQueue();
+      if (pending.some(operation => operation.type === 'purchase_receive')) {
+        void runSyncNow();
+      }
+    } catch { /* queue remains durable and will be retried on next startup/online event */ }
   }
 }
 
@@ -2695,11 +2708,13 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
       if (cloudEnabled && online) {
         const shop = await ensureCloudShop('Nexfix Shop');
         if (!shop.ok || !shop.shopId) {
+          void runSyncNow();
           return { ok: false, error: (shop.error || 'Cloud shop is not available for GRN receive.') + ' The GRN recovery operation remains safely queued.' };
         }
         if (user.role === 'admin' || user.role === 'manager') {
           const catalog = await syncNormalizedCatalog(latestState, shop.shopId);
           if (!catalog.ok) {
+            void runSyncNow();
             return { ok: false, error: (catalog.error || 'Cloud catalog sync failed.') + ' The GRN recovery operation remains safely queued.' };
           }
         }
@@ -2711,6 +2726,7 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
           purchase: { ...latestPo, branchId: receiveBranchId },
         });
         if (!cloudResult.ok) {
+          void runSyncNow();
           return { ok: false, error: (cloudResult.error || 'Cloud GRN receive was not confirmed.') + ' A durable recovery operation is queued; do not receive this GRN again until its status is checked.' };
         }
       }
