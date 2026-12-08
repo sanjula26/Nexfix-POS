@@ -37,8 +37,9 @@ export default function GRNReport() {
       state.purchases.filter(p => inRange(p.date, [from, to])),
       (state.purchaseReturns || []).filter(r => inRange(r.date, [from, to])),
       (state.supplierPayments || []).filter(p => inRange(p.date, [from, to])),
+      state.suppliers,
     )
-    : [], [from, state.purchaseReturns, state.purchases, state.supplierPayments, to, user?.role]);
+    : [], [from, state.purchaseReturns, state.purchases, state.supplierPayments, state.suppliers, to, user?.role]);
   const receivedValue = received.reduce((sum, p) => sum + Math.max(0, p.total), 0);
   const pendingValue = pending.reduce((sum, p) => sum + Math.max(0, p.total), 0);
 
