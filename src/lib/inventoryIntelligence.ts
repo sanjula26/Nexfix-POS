@@ -7,6 +7,8 @@ export interface InventoryIntelligenceRow {
   category: string;
   brand: string;
   stock: number;
+  reorderLevel: number;
+  minimumReorderGap: number;
   unitCost: number | null;
   stockCostValue: number | null;
   lastSoldAt: string | null;
@@ -18,6 +20,8 @@ export interface InventoryIntelligenceSummary {
   stockUnits: number;
   valuedStockCost: number;
   unvaluedStockItems: number;
+  lowStock: InventoryIntelligenceRow[];
+  outOfStock: InventoryIntelligenceRow[];
   deadStock30: InventoryIntelligenceRow[];
   deadStock60: InventoryIntelligenceRow[];
   deadStock90: InventoryIntelligenceRow[];
@@ -47,8 +51,8 @@ export function buildInventoryIntelligence(
     }
   }
 
-  const rows = products
-    .filter(product => Number.isFinite(product.stock) && product.stock > 0)
+  const allRows = products
+    .filter(product => Number.isFinite(product.stock))
     .map(product => {
       const lastSold = lastSoldByProduct.get(product.id);
       const created = Date.parse(product.createdAt);
@@ -56,6 +60,8 @@ export function buildInventoryIntelligence(
       const ageBase = lastSold ?? (hasCreated ? created : null);
       const days = ageBase === null ? null : Math.max(0, Math.floor((asOf.getTime() - ageBase) / 86400000));
       const validCost = Number.isFinite(product.cost) && product.cost >= 0;
+      const reorderLevel = Number.isFinite(product.reorderLevel) && product.reorderLevel > 0 ? product.reorderLevel : 0;
+      const stockCostValue = product.stock > 0 && validCost ? product.stock * product.cost : null;
       return {
         productId: product.id,
         name: product.name,
@@ -63,14 +69,27 @@ export function buildInventoryIntelligence(
         category: product.category,
         brand: product.brand,
         stock: product.stock,
-        unitCost: validCost ? product.cost : null,
-        stockCostValue: validCost ? product.stock * product.cost : null,
+        reorderLevel,
+        minimumReorderGap: Math.max(0, reorderLevel - Math.max(0, product.stock)),
+        unitCost: product.stock > 0 && validCost ? product.cost : null,
+        stockCostValue: Number.isFinite(stockCostValue) ? stockCostValue : null,
         lastSoldAt: lastSold === undefined ? null : new Date(lastSold).toISOString(),
         daysSinceLastSale: days,
         ageSource: lastSold !== undefined ? 'last-sale' as const : hasCreated ? 'product-created' as const : 'unknown' as const,
       };
-    })
+    });
+
+  const rows = allRows
+    .filter(row => row.stock > 0)
     .sort((a, b) => (b.daysSinceLastSale ?? -1) - (a.daysSinceLastSale ?? -1));
+  const lowStock = allRows.filter(row => {
+    const product = products.find(item => item.id === row.productId);
+    return product?.active === true && row.reorderLevel > 0 && row.stock > 0 && row.stock <= row.reorderLevel;
+  }).sort((a, b) => a.stock - b.stock);
+  const outOfStock = allRows.filter(row => {
+    const product = products.find(item => item.id === row.productId);
+    return product?.active === true && row.reorderLevel > 0 && row.stock <= 0;
+  }).sort((a, b) => a.stock - b.stock);
 
   const aged = (days: number) => rows.filter(row => row.daysSinceLastSale !== null && row.daysSinceLastSale >= days);
   const neverSold = rows.filter(row => row.lastSoldAt === null && row.ageSource === 'product-created');
@@ -78,6 +97,8 @@ export function buildInventoryIntelligence(
     stockUnits: rows.reduce((sum, row) => sum + row.stock, 0),
     valuedStockCost: rows.reduce((sum, row) => sum + (row.stockCostValue ?? 0), 0),
     unvaluedStockItems: rows.filter(row => row.stockCostValue === null).length,
+    lowStock,
+    outOfStock,
     deadStock30: aged(30),
     deadStock60: aged(60),
     deadStock90: aged(90),
