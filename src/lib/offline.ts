@@ -1,6 +1,6 @@
 /** Durable connectivity helpers and local sync queue. */
 import type { InventoryUnit, Product, Purchase } from './types';
-import { applyPurchaseReceiveToState } from './purchaseReconciliation';
+import { reconcilePurchaseReceiveDurably } from './purchaseReconciliation';
 import { uid } from './utils';
 import { idbAcknowledgeQueue, idbEnqueue, idbListQueue, idbLoadState, idbSaveState } from './db';
 import { getMachineIdentity } from './machine';
@@ -71,7 +71,7 @@ export async function queueInventoryUnitDelete(input:{shopId?:string;branchId:st
   if(!queued)throw new Error('Local sync storage is unavailable; tracked-unit deletion was not queued safely.');
 }
 export async function queueRepairDelivery(repairId:string,repair:unknown,deviceId:string):Promise<void>{const queued=await idbEnqueue({type:'repair_delivery',id:`repair-delivery:${repairId}`,payload:JSON.stringify({repairId,repair,deviceId})});if(!queued)throw new Error('Local sync storage is unavailable; repair delivery was not queued safely.');}
-export async function queuePurchaseReceive(purchaseId:string,input:{deviceId:string;purchase:Purchase;receivedAt:string;unitIdsByProduct:Record<string,string[]>}):Promise<void>{const queued=await idbEnqueue({type:'purchase_receive',id:`purchase-receive:${purchaseId}`,payload:JSON.stringify({purchaseId,input})});if(!queued)throw new Error('Local sync storage is unavailable; GRN was not queued safely.');}
+export async function queuePurchaseReceive(purchaseId:string,input:{deviceId:string;purchase:Purchase;processorName?:string;receivedAt:string;unitIdsByProduct:Record<string,string[]>}):Promise<void>{const queued=await idbEnqueue({type:'purchase_receive',id:`purchase-receive:${purchaseId}`,payload:JSON.stringify({purchaseId,input})});if(!queued)throw new Error('Local sync storage is unavailable; GRN was not queued safely.');}
 export async function queueSaleCreate(saleId:string,input:unknown):Promise<void>{const queued=await idbEnqueue({type:'sale_create',id:`sale:${saleId}`,payload:JSON.stringify({saleId,input})});if(!queued)throw new Error('Local sync storage is unavailable; sale was not queued safely.');}
 export async function queueReturnCreate(returnId:string,input:{saleId:string;reason:string;mode:'refund'|'replace';paymentMethod?:string;lines:Array<{product_id:string;qty:number;unit_ids?:string[]}>}):Promise<void>{const queued=await idbEnqueue({type:'return_create',id:`return:${returnId}`,payload:JSON.stringify({returnId,input})});if(!queued)throw new Error('Local sync storage is unavailable; return was not queued safely.');}
 export async function queueSaleReversalRequest(requestId:string,input:{saleId:string;reason:string}):Promise<void>{const queued=await idbEnqueue({type:'sale_reversal_request',id:`sale-reversal-request:${requestId}`,payload:JSON.stringify({requestId,input})});if(!queued)throw new Error('Local sync storage is unavailable; reversal request was not queued safely.');}
@@ -192,7 +192,7 @@ export function flushSyncQueue():Promise<{flushed:number;pending:number;synced:b
 
       if(op.type==='purchase_receive'){
         try{
-          const parsed=JSON.parse(op.payload) as {purchaseId:string;input:{deviceId:string;purchase:Purchase;receivedAt?:string;unitIdsByProduct?:Record<string,string[]>}};
+          const parsed=JSON.parse(op.payload) as {purchaseId:string;input:{deviceId:string;purchase:Purchase;processorName?:string;receivedAt?:string;unitIdsByProduct?:Record<string,string[]>}};
           const shop=await ensureCloudShop('Nexfix Shop');
           if(!shop.ok || !shop.shopId) break;
           const catalogState=state || undefined;
@@ -204,17 +204,13 @@ export function flushSyncQueue():Promise<{flushed:number;pending:number;synced:b
           const result=await receivePurchaseAtomic({shopId:shop.shopId,branchId,deviceId:parsed.input.deviceId,purchaseId:parsed.purchaseId,purchase:parsed.input.purchase});
           if(!result.ok) break;
 
-          // The cloud commit can succeed while the local debounced state save
-          // has not yet completed (or has failed). Reload the latest durable state
-          // after the network request, then reconcile and save before queue acknowledgement.
-          // The cloud RPC is idempotent, so a retry after local save failure is safe.
-          state=await idbLoadState();
-          if(!state) break;
           // Reuse the exact metadata written before the original cloud request.
           // Legacy queue entries without metadata remain compatible via fallback IDs.
+          const latestState=await idbLoadState();
+          if(!latestState) break;
           const unitIdsByProduct:Record<string,string[]>={...(parsed.input.unitIdsByProduct || {})};
           for(const item of parsed.input.purchase.items || []){
-            const product=state.products.find(candidate=>candidate.id===item.productId);
+            const product=latestState.products.find(candidate=>candidate.id===item.productId);
             if((product?.trackImei || product?.trackSerial) &&
               (!Array.isArray(unitIdsByProduct[item.productId]) ||
                unitIdsByProduct[item.productId].length !== (item.unitIdentifiers || []).length)){
@@ -222,15 +218,17 @@ export function flushSyncQueue():Promise<{flushed:number;pending:number;synced:b
             }
           }
           const receivedAt=parsed.input.receivedAt || new Date().toISOString();
-          const localReceive=applyPurchaseReceiveToState(
-            state,parsed.purchaseId,branchId,undefined,receivedAt,unitIdsByProduct,
-          );
-          if(!localReceive.ok) break;
-          if(!localReceive.alreadyReceived){
-            const saved=await idbSaveState(localReceive.state);
-            if(!saved) break;
-            state=localReceive.state;
-          }
+          const localReceive=await reconcilePurchaseReceiveDurably({
+            loadState:idbLoadState,
+            saveState:idbSaveState,
+            purchaseId:parsed.purchaseId,
+            branchId,
+            processorName:parsed.input.processorName,
+            receivedAt,
+            unitIdsByProduct,
+          });
+          if(!localReceive.ok || !localReceive.state) break;
+          state=localReceive.state;
           // Emit only after the receive is already durable or this replay has
           // successfully saved it. This also clears the persistent UI edit/delete
           // lock when the local state was saved before queue acknowledgement.
