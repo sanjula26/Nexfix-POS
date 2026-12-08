@@ -396,6 +396,8 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
   const stockAdjustmentLockRef = useRef(false);
   const purchaseReceiveLockRef = useRef(false);
   const pendingPurchaseReceiveCommitRef = useRef<string | null>(null);
+  const pendingPurchaseReceiveIdsRef = useRef<Set<string>>(new Set());
+  const purchaseReceiveQueueReadyRef = useRef(!idbAvailable());
   // Keep the receive lock until React has committed the GRN status transition.
   // receivePurchase awaits cloud work, but setStateWithInventoryLedger is queued.
   useEffect(() => {
@@ -454,6 +456,14 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
 
         const meta = await idbGetMeta();
         const queued = await idbListQueue();
+        pendingPurchaseReceiveIdsRef.current = new Set(
+          queued
+            .filter(operation => operation.type === 'purchase_receive')
+            .map(operation => operation.id.startsWith('purchase-receive:')
+              ? operation.id.slice('purchase-receive:'.length)
+              : ''),
+        );
+        purchaseReceiveQueueReadyRef.current = true;
         if (!cancelled) {
           setBackupMeta(meta);
           setPendingQueueCount(queued.length);
@@ -609,6 +619,8 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
         unitIdsByProduct: Record<string, string[]>;
       }>).detail;
       if (!detail?.purchaseId || !detail.branchId || !detail.receivedAt) return;
+      // The queue replay event is emitted only after the local state is durable.
+      pendingPurchaseReceiveIdsRef.current.delete(detail.purchaseId);
       setStateWithInventoryLedger('PURCHASE_RECEIVE', current =>
         applyPurchaseReceiveToState(
           current, detail.purchaseId, detail.branchId, undefined,
@@ -2695,6 +2707,7 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
             receivedAt,
             unitIdsByProduct,
           });
+          pendingPurchaseReceiveIdsRef.current.add(latestPo.id);
         } catch (error) {
           return {
             ok: false,
@@ -2774,6 +2787,8 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
   }, [state.counters.grn, pushAudit, user, can]);
 
   const updateGRNDraft = useCallback((id: string, patch: Partial<Omit<Purchase, 'id' | 'poNo' | 'date' | 'status'>>): { ok: boolean; error?: string } => {
+    if (!purchaseReceiveQueueReadyRef.current) return { ok: false, error: 'The GRN recovery queue could not be checked. Refresh POS and verify storage before editing this draft.' };
+    if (pendingPurchaseReceiveIdsRef.current.has(id)) return { ok: false, error: 'This GRN has a pending cloud/local recovery operation. Wait for sync to finish before editing it.' };
     if (purchaseReceiveLockRef.current) return { ok: false, error: 'A GRN receive is in progress. Wait until it finishes before editing this draft.' };
     if (!user || !can('page:purchases')) {
       pushAudit('DENIED', 'GRN', 'Blocked GRN draft update without purchase access');
@@ -2998,6 +3013,10 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
   }, [state.purchases, state.purchaseReturns, state.products, state.units, state.counters.dn, user, pushAudit, can, setStateWithInventoryLedger]);
 
 const deletePurchase = useCallback((id: string) => {
+    if (!purchaseReceiveQueueReadyRef.current || pendingPurchaseReceiveIdsRef.current.has(id)) {
+      pushAudit('DENIED', 'Purchase', 'Blocked purchase delete because a GRN recovery queue operation is pending or unavailable');
+      return;
+    }
     if (purchaseReceiveLockRef.current) {
       pushAudit('DENIED', 'Purchase', 'Blocked purchase delete while a GRN receive is in progress');
       return;
