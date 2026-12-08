@@ -1,4 +1,4 @@
-import type { Purchase, PurchaseReturn } from './types.ts';
+import type { Purchase, PurchaseReturn, Supplier } from './types.ts';
 import type { SupplierPayment } from './supplierPayments.ts';
 
 export interface SupplierPurchasingSummaryRow {
@@ -24,7 +24,9 @@ export function buildSupplierPurchasingSummary(
   purchases: readonly Purchase[],
   returns: readonly PurchaseReturn[] = [],
   payments: readonly SupplierPayment[] = [],
+  suppliers: readonly Supplier[] = [],
 ): SupplierPurchasingSummaryRow[] {
+  const supplierNameById = new Map(suppliers.map(supplier => [supplier.id, supplier.name]));
   const bySupplier = new Map<string, SupplierPurchasingSummaryRow>();
   const getRow = (supplierId: string, supplierName: string) => {
     const key = supplierId || supplierName.trim().toLowerCase() || 'unknown';
@@ -70,7 +72,7 @@ export function buildSupplierPurchasingSummary(
 
   for (const payment of payments) {
     if (!Number.isFinite(payment.amount) || payment.amount <= 0) continue;
-    const row = getRow(payment.supplierId, '');
+    const row = getRow(payment.supplierId, supplierNameById.get(payment.supplierId) || '');
     row.paymentCount += 1;
     row.paymentValue += payment.amount;
   }
