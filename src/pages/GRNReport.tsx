@@ -36,8 +36,9 @@ export default function GRNReport() {
     ? buildSupplierPurchasingSummary(
       state.purchases.filter(p => inRange(p.date, [from, to])),
       (state.purchaseReturns || []).filter(r => inRange(r.date, [from, to])),
+      (state.supplierPayments || []).filter(p => inRange(p.date, [from, to])),
     )
-    : [], [from, state.purchaseReturns, state.purchases, to, user?.role]);
+    : [], [from, state.purchaseReturns, state.purchases, state.supplierPayments, to, user?.role]);
   const receivedValue = received.reduce((sum, p) => sum + Math.max(0, p.total), 0);
   const pendingValue = pending.reduce((sum, p) => sum + Math.max(0, p.total), 0);
 
@@ -74,17 +75,18 @@ export default function GRNReport() {
         {supplierSummary.length === 0 ? <p className="text-sm text-faint">No supplier activity in this period.</p> : <div className="overflow-x-auto">
           <table className="w-full min-w-[760px]"><thead><tr>
             <th className="th">Supplier</th><th className="th">POs</th><th className="th">Received</th>
-            <th className="th">Pending</th><th className="th">Returns</th><th className="th !text-right">Net received</th>
+            <th className="th">Pending</th><th className="th">Returns</th><th className="th">Payments</th><th className="th !text-right">Net payable movement</th>
           </tr></thead><tbody>{supplierSummary.map(row => <tr key={row.supplierId}>
             <td className="td font-semibold">{row.supplierName}</td>
             <td className="td num">{row.purchaseCount}</td>
             <td className="td num">{fmtRs(row.receivedValue)}</td>
             <td className="td num">{fmtRs(row.pendingValue)}</td>
             <td className="td num">{fmtRs(row.returnValue)}</td>
-            <td className="td num font-bold text-right">{fmtRs(row.netReceivedValue)}</td>
+            <td className="td num">{fmtRs(row.paymentValue)}</td>
+            <td className="td num font-bold text-right">{fmtRs(row.netPayableMovement)}</td>
           </tr>)}</tbody></table>
         </div>}
-        <p className="text-[11px] text-faint mt-3">Net received = received PO value − recorded purchase returns. This is not supplier payment/balance reconciliation; payment records and branch attribution are not included.</p>
+        <p className="text-[11px] text-faint mt-3">Net payable movement = received PO value − recorded purchase returns − recorded supplier payments in this date range. Pending POs are shown separately and excluded. This is period movement, not the opening/closing supplier balance. Purchase/return/payment records are not branch-attributed, so this shop-wide view is local-Admin-only.</p>
       </section>}
       <div className="card overflow-hidden">
         <div className="p-4 border-b border-line flex flex-wrap gap-3 items-center">
