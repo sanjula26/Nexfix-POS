@@ -64,13 +64,19 @@ export async function runSyncNow(): Promise<SyncManagerState> {
   publish({ ...state, status: 'syncing', lastError: null });
   try {
     const result = await flushSyncQueue();
-    retryAttempt = 0;
     if (result.conflict) {
+      retryAttempt = 0;
       publish({ ...state, status: 'conflict', pending: result.pending });
-    } else if (result.synced) {
-      publish({ ...state, status: 'synced', pending: result.pending, lastSyncAt: new Date().toISOString() });
+    } else if (result.synced && result.pending === 0) {
+      retryAttempt = 0;
+      publish({ ...state, status: 'synced', pending: 0, lastSyncAt: new Date().toISOString() });
     } else {
       publish({ ...state, status: 'idle', pending: result.pending });
+      // Some queue operations can remain pending even when the snapshot sync
+      // succeeds. Keep retrying them with bounded exponential backoff instead
+      // of showing a false "synced" state and waiting for another online event.
+      if (result.pending > 0) scheduleRetry();
+      else retryAttempt = 0;
     }
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Unknown sync error';
