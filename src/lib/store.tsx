@@ -2648,34 +2648,14 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
     try {
       const online = getConnectivity() === 'online';
       const cloudEnabled = supabaseConfigured;
-      const shop = cloudEnabled && online ? await ensureCloudShop('Nexfix Shop') : { ok: false as const };
-
-      if (cloudEnabled && online) {
-        if (!shop.ok || !shop.shopId) return { ok: false, error: shop.error || 'Cloud shop is not available for GRN receive.' };
-        if (user.role === 'admin' || user.role === 'manager') {
-          const catalog = await syncNormalizedCatalog(stateRef.current, shop.shopId);
-          if (!catalog.ok) return { ok: false, error: catalog.error || 'Cloud catalog sync failed. GRN was not received.' };
-        }
-        const cloudResult = await receivePurchaseAtomic({
-          shopId: shop.shopId,
-          branchId: receiveBranchId,
-          deviceId: getMachineIdentity().id,
-          purchaseId: po.id,
-          purchase: po,
-        });
-        if (!cloudResult.ok) return { ok: false, error: cloudResult.error || 'Cloud GRN receive was not committed. No local stock was changed.' };
-      } else if (cloudEnabled && !online) {
-        await queuePurchaseReceive(po.id, { deviceId: getMachineIdentity().id, purchase: { ...po, branchId: receiveBranchId } });
-      }
-
-      // Generate timestamps and tracked-unit IDs before React schedules the updater.
-      // Functional state updaters must be pure and may run later or more than once.
+      // Freeze the receive metadata before any cloud request. The durable queue
+      // must contain the same timestamp and tracked-unit IDs used by the live UI.
       const latestState = stateRef.current;
       const latestPo = latestState.purchases.find(x => x.id === id);
       if (!latestPo) {
-        return { ok: false, error: 'GRN receive was sent to the cloud/queue, but the local GRN is missing. Refresh POS and reconcile it before retrying.' };
+        return { ok: false, error: 'GRN draft was not found locally. Refresh POS and reconcile it before retrying.' };
       }
-      if (latestPo.status === 'received') return { ok: true };
+      if (latestPo.status !== 'pending') return { ok: false, error: 'This GRN is already processed and cannot be processed again.' };
 
       const receivedAt = new Date().toISOString();
       const unitIdsByProduct: Record<string, string[]> = {};
@@ -2687,7 +2667,52 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
       }
       const preflight = applyPurchaseReceiveToState(latestState, id, receiveBranchId, processorName, receivedAt, unitIdsByProduct);
       if (!preflight.ok) {
-        return { ok: false, error: 'GRN receive was sent to the cloud/queue, but local reconciliation needs attention: ' + (preflight.error || 'Unable to apply the GRN locally.') };
+        return { ok: false, error: preflight.error || 'Unable to apply the GRN locally.' };
+      }
+
+      const deviceId = getMachineIdentity().id;
+      if (cloudEnabled) {
+        // Write the idempotent recovery marker BEFORE the cloud commit. If the
+        // app closes after the server commits but before IndexedDB saves the
+        // new state, queue replay can reconstruct the same local GRN exactly.
+        try {
+          await queuePurchaseReceive(latestPo.id, {
+            deviceId,
+            purchase: { ...latestPo, branchId: receiveBranchId },
+            receivedAt,
+            unitIdsByProduct,
+          });
+        } catch (error) {
+          return {
+            ok: false,
+            error: error instanceof Error
+              ? 'GRN was not sent to the cloud because local recovery could not be secured: ' + error.message
+              : 'GRN was not sent to the cloud because local recovery could not be secured.',
+          };
+        }
+      }
+
+      if (cloudEnabled && online) {
+        const shop = await ensureCloudShop('Nexfix Shop');
+        if (!shop.ok || !shop.shopId) {
+          return { ok: false, error: (shop.error || 'Cloud shop is not available for GRN receive.') + ' The GRN recovery operation remains safely queued.' };
+        }
+        if (user.role === 'admin' || user.role === 'manager') {
+          const catalog = await syncNormalizedCatalog(latestState, shop.shopId);
+          if (!catalog.ok) {
+            return { ok: false, error: (catalog.error || 'Cloud catalog sync failed.') + ' The GRN recovery operation remains safely queued.' };
+          }
+        }
+        const cloudResult = await receivePurchaseAtomic({
+          shopId: shop.shopId,
+          branchId: receiveBranchId,
+          deviceId,
+          purchaseId: latestPo.id,
+          purchase: { ...latestPo, branchId: receiveBranchId },
+        });
+        if (!cloudResult.ok) {
+          return { ok: false, error: (cloudResult.error || 'Cloud GRN receive was not confirmed.') + ' A durable recovery operation is queued; do not receive this GRN again until its status is checked.' };
+        }
       }
 
       pendingPurchaseReceiveCommitRef.current = id;
@@ -2697,10 +2722,10 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
       if (cloudEnabled && !online) {
         const branchId = receiveBranchId;
         const deltas: Record<string, number> = {};
-        for (const item of po.items) deltas[item.productId] = (deltas[item.productId] || 0) + item.qty;
+        for (const item of latestPo.items) deltas[item.productId] = (deltas[item.productId] || 0) + item.qty;
         if (branchId !== 'local-main') applyBranchStockDeltas(branchId, deltas);
       }
-      pushAudit('RECEIVE', 'Purchase', 'Received ' + po.poNo + ' from ' + po.supplierName + ' · recorded IMEI/Serial units' + (cloudEnabled ? ' · cloud-authoritative receive' : ''));
+      pushAudit('RECEIVE', 'Purchase', 'Received ' + latestPo.poNo + ' from ' + latestPo.supplierName + ' · recorded IMEI/Serial units' + (cloudEnabled ? (online ? ' · cloud-authoritative receive with durable recovery marker' : ' · offline receive queued for cloud sync') : ''));
       return { ok: true };
     } finally {
       // Successful local receive remains locked until the committed state is observed
