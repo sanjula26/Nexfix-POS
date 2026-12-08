@@ -115,3 +115,73 @@ test('IndexedDB queue read failures are surfaced instead of treated as an empty 
     IDBDatabase.prototype.transaction = originalTransaction;
   }
 });
+
+
+test('GRN recovery queue preserves the original timestamp and tracked-unit IDs after reconnect', async () => {
+  const operationId = 'test-grn-recovery-metadata';
+  const payload = {
+    purchaseId: 'purchase-grn-recovery',
+    input: {
+      deviceId: 'device-test',
+      purchase: { id: 'purchase-grn-recovery', poNo: 'GRN-RECOVERY-1', status: 'pending' },
+      receivedAt: '2026-12-08T01:00:00.000Z',
+      unitIdsByProduct: { 'tracked-phone': ['unit-stable-1', 'unit-stable-2'] },
+    },
+  };
+  assert.equal(await idbEnqueue({
+    type: 'purchase_receive',
+    id: operationId,
+    payload: JSON.stringify(payload),
+  }), true);
+
+  const reopenedDb = await import(`../src/lib/db.ts?grn-recovery-metadata=${Date.now()}`);
+  const queued = (await reopenedDb.idbListQueue()).find((item) => item.id === operationId);
+  assert.ok(queued);
+  assert.deepEqual(JSON.parse(queued.payload), payload);
+
+  await reopenedDb.idbAcknowledgeQueue([operationId]);
+  assert.equal((await idbListQueue()).some((item) => item.id === operationId), false);
+});
+
+test('GRN recovery marker survives a failed IndexedDB state save and can be reconciled later', async () => {
+  const operationId = 'test-grn-recovery-after-save-failure';
+  const payload = {
+    purchaseId: 'purchase-grn-save-failure',
+    input: {
+      deviceId: 'device-test',
+      purchase: { id: 'purchase-grn-save-failure', poNo: 'GRN-RECOVERY-2', status: 'pending' },
+      receivedAt: '2026-12-08T01:05:00.000Z',
+      unitIdsByProduct: { 'tracked-phone': ['unit-stable-failure-1'] },
+    },
+  };
+  assert.equal(await idbEnqueue({
+    type: 'purchase_receive',
+    id: operationId,
+    payload: JSON.stringify(payload),
+  }), true);
+
+  const receivedState = {
+    counters: { grn: 2 },
+    purchases: [{ id: 'purchase-grn-save-failure', poNo: 'GRN-RECOVERY-2', status: 'received' }],
+  } as unknown as POSState;
+  const originalTransaction = IDBDatabase.prototype.transaction;
+  IDBDatabase.prototype.transaction = function (...args: Parameters<IDBDatabase['transaction']>) {
+    const names = typeof args[0] === 'string' ? [args[0]] : Array.from(args[0] as DOMStringList);
+    if (names.includes('app_state') && args[1] === 'readwrite') {
+      throw new DOMException('Injected GRN state save failure', 'QuotaExceededError');
+    }
+    return originalTransaction.apply(this, args);
+  } as IDBDatabase['transaction'];
+
+  try {
+    assert.equal(await idbSaveState(receivedState), false);
+  } finally {
+    IDBDatabase.prototype.transaction = originalTransaction;
+  }
+
+  assert.ok((await idbListQueue()).some((item) => item.id === operationId));
+  assert.equal(await idbSaveState(receivedState), true);
+  assert.equal((await idbLoadState())?.purchases[0]?.status, 'received');
+  await idbAcknowledgeQueue([operationId]);
+  assert.equal((await idbListQueue()).some((item) => item.id === operationId), false);
+});
