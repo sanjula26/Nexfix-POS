@@ -126,6 +126,7 @@ export function startSyncManager(): () => void {
 export function stopSyncManager(): void {
   stopConnectivity?.();
   stopConnectivity = null;
+  syncRequestedWhileRunning = false;
   if (retryTimer !== null) clearTimeout(retryTimer);
   retryTimer = null;
   retryAttempt = 0;
