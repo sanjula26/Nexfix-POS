@@ -3,6 +3,7 @@ import { ClipboardList, Download, PackageCheck, Clock4 } from 'lucide-react';
 import { usePOS } from '../lib/store';
 import { Badge, EmptyState, PageHeading, SearchInput } from '../components/ui';
 import { dkey, downloadFile, fmtDate, fmtRs, inRange, periodRange, type PeriodKey } from '../lib/utils';
+import { buildSupplierPurchasingSummary } from '../lib/supplierPurchasingReport';
 
 const PERIODS: Array<{ key: PeriodKey; label: string }> = [
   { key: 'today', label: 'Today' },
@@ -13,7 +14,7 @@ const PERIODS: Array<{ key: PeriodKey; label: string }> = [
 ];
 
 export default function GRNReport() {
-  const { state } = usePOS();
+  const { state, user } = usePOS();
   const [period, setPeriod] = useState<PeriodKey>('month');
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState<'all' | 'pending' | 'received'>('all');
@@ -31,6 +32,9 @@ export default function GRNReport() {
 
   const received = rows.filter(p => p.status === 'received');
   const pending = rows.filter(p => p.status === 'pending');
+  const supplierSummary = useMemo(() => user?.role === 'admin'
+    ? buildSupplierPurchasingSummary(rows, (state.purchaseReturns || []).filter(r => inRange(r.date, [from, to])))
+    : [], [from, rows, state.purchaseReturns, to, user?.role]);
   const receivedValue = received.reduce((sum, p) => sum + Math.max(0, p.total), 0);
   const pendingValue = pending.reduce((sum, p) => sum + Math.max(0, p.total), 0);
 
@@ -56,6 +60,29 @@ export default function GRNReport() {
         <div className="card p-4"><div className="text-[10px] font-bold uppercase tracking-wider text-faint">Pending POs</div><div className="num text-xl font-extrabold text-amber-600 mt-1">{pending.length}</div><div className="text-xs text-sub mt-1">{fmtRs(pendingValue)}</div></div>
         <div className="card p-4"><div className="text-[10px] font-bold uppercase tracking-wider text-faint">Total records</div><div className="num text-xl font-extrabold text-ink mt-1">{rows.length}</div><div className="text-xs text-sub mt-1">{rows.reduce((n, p) => n + p.items.reduce((a, i) => a + i.qty, 0), 0)} units on lines</div></div>
       </div>
+      {user?.role === 'admin' && <section className="card p-4 mb-5">
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <div>
+            <h2 className="font-extrabold text-ink">Supplier Purchasing Summary</h2>
+            <p className="text-xs text-sub">Local Admin view · shop-wide purchase records · selected date range</p>
+          </div>
+          <Badge tone="violet">{supplierSummary.length} suppliers</Badge>
+        </div>
+        {supplierSummary.length === 0 ? <p className="text-sm text-faint">No supplier activity in this period.</p> : <div className="overflow-x-auto">
+          <table className="w-full min-w-[760px]"><thead><tr>
+            <th className="th">Supplier</th><th className="th">POs</th><th className="th">Received</th>
+            <th className="th">Pending</th><th className="th">Returns</th><th className="th !text-right">Net received</th>
+          </tr></thead><tbody>{supplierSummary.map(row => <tr key={row.supplierId}>
+            <td className="td font-semibold">{row.supplierName}</td>
+            <td className="td num">{row.purchaseCount}</td>
+            <td className="td num">{fmtRs(row.receivedValue)}</td>
+            <td className="td num">{fmtRs(row.pendingValue)}</td>
+            <td className="td num">{fmtRs(row.returnValue)}</td>
+            <td className="td num font-bold text-right">{fmtRs(row.netReceivedValue)}</td>
+          </tr>)}</tbody></table>
+        </div>}
+        <p className="text-[11px] text-faint mt-3">Net received = received PO value − recorded purchase returns. This is not supplier payment/balance reconciliation; payment records and branch attribution are not included.</p>
+      </section>}
       <div className="card overflow-hidden">
         <div className="p-4 border-b border-line flex flex-wrap gap-3 items-center">
           <SearchInput value={search} onChange={setSearch} placeholder="Search GRN/PO, supplier or invoice..." className="max-w-md flex-1" />
