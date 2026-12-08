@@ -230,11 +230,14 @@ export function flushSyncQueue():Promise<{flushed:number;pending:number;synced:b
             const saved=await idbSaveState(localReceive.state);
             if(!saved) break;
             state=localReceive.state;
-            if(typeof window!=='undefined'){
-              window.dispatchEvent(new CustomEvent('nexfix:grn-local-reconciled',{detail:{
-                purchaseId:parsed.purchaseId,branchId,receivedAt,unitIdsByProduct,
-              }}));
-            }
+          }
+          // Emit only after the receive is already durable or this replay has
+          // successfully saved it. This also clears the persistent UI edit/delete
+          // lock when the local state was saved before queue acknowledgement.
+          if(typeof window!=='undefined'){
+            window.dispatchEvent(new CustomEvent('nexfix:grn-local-reconciled',{detail:{
+              purchaseId:parsed.purchaseId,branchId,receivedAt,unitIdsByProduct,
+            }}));
           }
           acknowledged.push(op.id); flushed++;
           continue;
