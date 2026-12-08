@@ -1,4 +1,5 @@
 import type { Purchase, PurchaseReturn } from './types.ts';
+import type { SupplierPayment } from './supplierPayments.ts';
 
 export interface SupplierPurchasingSummaryRow {
   supplierId: string;
@@ -6,16 +7,23 @@ export interface SupplierPurchasingSummaryRow {
   purchaseCount: number;
   receivedCount: number;
   pendingCount: number;
+  returnCount: number;
+  paymentCount: number;
   receivedValue: number;
   pendingValue: number;
   returnValue: number;
-  netReceivedValue: number;
+  paymentValue: number;
+  /** Change in supplier payable during this date range; not the closing balance. */
+  netPayableMovement: number;
 }
 
-/** Read-only supplier totals for the supplied, already date-filtered local records. */
+const money = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100;
+
+/** Read-only shop-wide supplier activity for the supplied, already date-filtered local records. */
 export function buildSupplierPurchasingSummary(
   purchases: readonly Purchase[],
   returns: readonly PurchaseReturn[] = [],
+  payments: readonly SupplierPayment[] = [],
 ): SupplierPurchasingSummaryRow[] {
   const bySupplier = new Map<string, SupplierPurchasingSummaryRow>();
   const getRow = (supplierId: string, supplierName: string) => {
@@ -28,10 +36,13 @@ export function buildSupplierPurchasingSummary(
         purchaseCount: 0,
         receivedCount: 0,
         pendingCount: 0,
+        returnCount: 0,
+        paymentCount: 0,
         receivedValue: 0,
         pendingValue: 0,
         returnValue: 0,
-        netReceivedValue: 0,
+        paymentValue: 0,
+        netPayableMovement: 0,
       };
       bySupplier.set(key, row);
     }
@@ -52,9 +63,27 @@ export function buildSupplierPurchasingSummary(
 
   for (const purchaseReturn of returns) {
     const row = getRow(purchaseReturn.supplierId, purchaseReturn.supplierName);
-    if (Number.isFinite(purchaseReturn.total)) row.returnValue += Math.max(0, purchaseReturn.total);
+    if (!Number.isFinite(purchaseReturn.total) || purchaseReturn.total <= 0) continue;
+    row.returnCount += 1;
+    row.returnValue += purchaseReturn.total;
   }
 
-  for (const row of bySupplier.values()) row.netReceivedValue = row.receivedValue - row.returnValue;
-  return [...bySupplier.values()].sort((a, b) => b.receivedValue + b.pendingValue - (a.receivedValue + a.pendingValue));
+  for (const payment of payments) {
+    if (!Number.isFinite(payment.amount) || payment.amount <= 0) continue;
+    const row = getRow(payment.supplierId, '');
+    row.paymentCount += 1;
+    row.paymentValue += payment.amount;
+  }
+
+  for (const row of bySupplier.values()) {
+    row.receivedValue = money(row.receivedValue);
+    row.pendingValue = money(row.pendingValue);
+    row.returnValue = money(row.returnValue);
+    row.paymentValue = money(row.paymentValue);
+    row.netPayableMovement = money(row.receivedValue - row.returnValue - row.paymentValue);
+  }
+  return [...bySupplier.values()].sort((a, b) =>
+    (b.receivedValue + b.pendingValue) - (a.receivedValue + a.pendingValue) ||
+    a.supplierName.localeCompare(b.supplierName),
+  );
 }
