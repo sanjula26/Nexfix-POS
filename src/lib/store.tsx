@@ -2651,6 +2651,12 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
     const po = stateRef.current.purchases.find(x => x.id === id);
     if (!po) return { ok: false, error: 'GRN draft was not found.' };
     if (po.status !== 'pending') return { ok: false, error: 'This GRN is already processed and cannot be processed again.' };
+    if (supabaseConfigured && !purchaseReceiveQueueReadyRef.current) {
+      return { ok: false, error: 'The local GRN recovery queue could not be verified. Restart POS and confirm storage before receiving stock.' };
+    }
+    if (pendingPurchaseReceiveIdsRef.current.has(id)) {
+      return { ok: false, error: 'This GRN already has a pending recovery operation. Wait for sync to finish; do not receive it again.' };
+    }
     const purchaseBranchId = effectiveBranch(po.branchId);
     if (multipleBranches && effectiveBranch(selectedBranchId) !== purchaseBranchId) {
       pushAudit('DENIED', 'Purchase', 'Blocked GRN receive because this draft belongs to a different branch. Switch this POS to the GRN branch first.');
