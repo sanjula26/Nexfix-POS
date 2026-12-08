@@ -22,7 +22,7 @@ import {
   getSupplierOutstanding,
 } from '../src/lib/supplierPayments.ts';
 import { getExpectedBranchQtyForStockAdjustment, validateBranchStockEdit } from '../src/lib/branchStockEditor.ts';
-import { applyPurchaseReceiveToState, getPendingPurchaseReceiveIds } from '../src/lib/purchaseReconciliation.ts';
+import { applyPurchaseReceiveToState, getPendingPurchaseReceiveIds, reconcilePurchaseReceiveDurably } from '../src/lib/purchaseReconciliation.ts';
 import {
   applyBranchStockDeltas,
   cacheBranchStock,
@@ -741,4 +741,66 @@ test('GRN recovery queue IDs prevent editing or deleting a draft until reconcili
   ] as const;
 
   assert.deepEqual([...getPendingPurchaseReceiveIds(operations)], ['purchase-1', 'purchase-2']);
+});
+
+
+test('durable GRN recovery retries after local save failure and stays idempotent across restart', async () => {
+  const initial = ledgerState({
+    products: [{
+      id: 'tracked-product', name: 'Phone', sku: 'PHONE-RECOVERY', barcode: 'PHONE-RECOVERY',
+      category: 'Phones', brand: 'Test', cost: 10, price: 20, stock: 1,
+      reorderLevel: 0, trackImei: true, active: true, createdAt: '2026-01-01T00:00:00.000Z',
+    }],
+    purchases: [{
+      id: 'tracked-purchase', poNo: 'GRN-RECOVERY-003', status: 'pending',
+      supplierId: 'supplier-1', supplierName: 'Supplier',
+      items: [{
+        productId: 'tracked-product', name: 'Phone', qty: 2, cost: 15,
+        unitIdentifiers: [{ imei: 'IMEI-RECOVERY-A' }, { imei: 'IMEI-RECOVERY-B' }],
+      }],
+      total: 30,
+    }],
+  });
+  const stableIds = { 'tracked-product': ['unit-recovery-a', 'unit-recovery-b'] };
+  let durableState = initial;
+  let saveAttempts = 0;
+  let queueAcknowledged = false;
+  const input = {
+    loadState: async () => structuredClone(durableState),
+    saveState: async (next: POSState) => {
+      saveAttempts += 1;
+      if (saveAttempts === 1) return false;
+      durableState = structuredClone(next);
+      return true;
+    },
+    purchaseId: 'tracked-purchase',
+    branchId: 'branch-1',
+    processorName: 'Admin',
+    receivedAt: '2026-12-08T01:10:00.000Z',
+    unitIdsByProduct: stableIds,
+  };
+
+  // Cloud receive is already confirmed, but the first local IndexedDB write fails.
+  const failed = await reconcilePurchaseReceiveDurably(input);
+  assert.equal(failed.ok, false);
+  assert.equal(queueAcknowledged, false);
+  assert.equal(durableState.purchases[0].status, 'pending');
+  assert.equal(durableState.products[0].stock, 1);
+
+  // Simulate a fresh process: only the last committed IndexedDB snapshot remains.
+  const restarted = await reconcilePurchaseReceiveDurably(input);
+  assert.equal(restarted.ok, true);
+  assert.equal(restarted.state?.purchases[0].status, 'received');
+  assert.equal(restarted.state?.products[0].stock, 3);
+  assert.deepEqual(restarted.state?.units.map(unit => unit.id).sort(), ['unit-recovery-a', 'unit-recovery-b']);
+  queueAcknowledged = true;
+
+  // A retry after durable save must not add stock or tracked units a second time.
+  const duplicateReplay = await reconcilePurchaseReceiveDurably(input);
+  assert.equal(duplicateReplay.ok, true);
+  assert.equal(duplicateReplay.alreadyReceived, true);
+  assert.equal(duplicateReplay.state?.products[0].stock, 3);
+  assert.deepEqual(duplicateReplay.state?.units.map(unit => unit.id).sort(), ['unit-recovery-a', 'unit-recovery-b']);
+  assert.equal(saveAttempts, 2);
+  assert.equal(queueAcknowledged, true);
 });
