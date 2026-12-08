@@ -82,14 +82,13 @@ export function buildInventoryIntelligence(
   const rows = allRows
     .filter(row => row.stock > 0)
     .sort((a, b) => (b.daysSinceLastSale ?? -1) - (a.daysSinceLastSale ?? -1));
-  const lowStock = allRows.filter(row => {
-    const product = products.find(item => item.id === row.productId);
-    return product?.active === true && row.reorderLevel > 0 && row.stock > 0 && row.stock <= row.reorderLevel;
-  }).sort((a, b) => a.stock - b.stock);
-  const outOfStock = allRows.filter(row => {
-    const product = products.find(item => item.id === row.productId);
-    return product?.active === true && row.reorderLevel > 0 && row.stock <= 0;
-  }).sort((a, b) => a.stock - b.stock);
+  const activeProductIds = new Set(products.filter(product => product.active).map(product => product.id));
+  const lowStock = allRows
+    .filter(row => activeProductIds.has(row.productId) && row.reorderLevel > 0 && row.stock > 0 && row.stock <= row.reorderLevel)
+    .sort((a, b) => a.stock - b.stock);
+  const outOfStock = allRows
+    .filter(row => activeProductIds.has(row.productId) && row.reorderLevel > 0 && row.stock <= 0)
+    .sort((a, b) => a.stock - b.stock);
 
   const aged = (days: number) => rows.filter(row => row.daysSinceLastSale !== null && row.daysSinceLastSale >= days);
   const neverSold = rows.filter(row => row.lastSoldAt === null && row.ageSource === 'product-created');
