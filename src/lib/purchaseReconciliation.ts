@@ -218,3 +218,66 @@ export function applyPurchaseReceiveToState(
     },
   };
 }
+
+
+export interface DurablePurchaseReceiveResult {
+  ok: boolean;
+  state?: POSState;
+  error?: string;
+  alreadyReceived?: boolean;
+}
+
+/**
+ * Reconcile a cloud-confirmed GRN against the latest durable local snapshot.
+ * The caller must only invoke this after the idempotent cloud receive succeeds.
+ * A failed local save is never treated as complete, so its durable queue marker
+ * can remain pending and retry this same transition after restart.
+ */
+export async function reconcilePurchaseReceiveDurably(input: {
+  loadState: () => Promise<POSState | null>;
+  saveState: (state: POSState) => Promise<boolean>;
+  purchaseId: string;
+  branchId: string;
+  processorName?: string;
+  receivedAt: string;
+  unitIdsByProduct: Readonly<Record<string, readonly string[]>>;
+}): Promise<DurablePurchaseReceiveResult> {
+  let durableState: POSState | null;
+  try {
+    durableState = await input.loadState();
+  } catch {
+    return { ok: false, error: 'Unable to load the last durable POS state for GRN recovery.' };
+  }
+  if (!durableState) {
+    return { ok: false, error: 'The last durable POS state is unavailable for GRN recovery.' };
+  }
+
+  const localReceive = applyPurchaseReceiveToState(
+    durableState,
+    input.purchaseId,
+    input.branchId,
+    input.processorName,
+    input.receivedAt,
+    input.unitIdsByProduct,
+  );
+  if (!localReceive.ok) {
+    return { ok: false, state: durableState, error: localReceive.error || 'GRN local reconciliation failed.' };
+  }
+  if (!localReceive.alreadyReceived) {
+    let saved = false;
+    try {
+      saved = await input.saveState(localReceive.state);
+    } catch {
+      saved = false;
+    }
+    if (!saved) {
+      return { ok: false, state: durableState, error: 'GRN cloud receive is confirmed but local IndexedDB reconciliation is not durable yet.' };
+    }
+  }
+
+  return {
+    ok: true,
+    state: localReceive.state,
+    alreadyReceived: localReceive.alreadyReceived,
+  };
+}
