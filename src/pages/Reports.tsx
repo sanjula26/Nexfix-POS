@@ -568,7 +568,7 @@ export default function Reports() {
         <div className="flex flex-wrap items-start justify-between gap-3 mb-4">
           <div>
             <h3 className="font-bold text-ink">Inventory Intelligence</h3>
-            <p className="text-xs text-faint mt-1">Current on-hand stock and age since the last retained completed sale</p>
+            <p className="text-xs text-faint mt-1">Local Admin view · shop-wide product stock field, not a branch-level stock report</p>
           </div>
           <button className="btn btn-outline-emerald bg-surface" onClick={() => {
             const rows = [
@@ -616,7 +616,7 @@ export default function Reports() {
           </div>
         )}
         {inventoryInsights.unvaluedStockItems > 0 && <p className="text-xs text-amber-700 mb-3">{inventoryInsights.unvaluedStockItems} stocked item(s) have missing/invalid cost and are excluded from the stock cost total.</p>}
-        <p className="text-[11px] text-faint mb-3">*Current quantity × current product cost; not a historical valuation. Ageing uses retained completed-sale records and product creation date for never-sold items. Missing older sales can make an item appear older than it is.</p>
+        <p className="text-[11px] text-faint mb-3">*Current product quantity × current product cost; not a historical valuation. Ageing uses retained completed-sale records and product creation date for never-sold items. Missing older sales can make an item appear older than it is. Branch-level stock is intentionally not inferred from this shop-wide field while Issue #259 remains open.</p>
         <div className="overflow-x-auto">
           <table className="w-full min-w-[620px] text-sm">
             <thead><tr className="text-left text-[10px] uppercase tracking-wider text-faint border-b border-line"><th className="py-2">Product</th><th className="py-2">SKU</th><th className="py-2 text-right">Stock</th><th className="py-2 text-right">Cost Value</th><th className="py-2 text-right">Days Since Sale / Created</th></tr></thead>
