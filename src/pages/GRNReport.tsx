@@ -33,8 +33,11 @@ export default function GRNReport() {
   const received = rows.filter(p => p.status === 'received');
   const pending = rows.filter(p => p.status === 'pending');
   const supplierSummary = useMemo(() => user?.role === 'admin'
-    ? buildSupplierPurchasingSummary(rows, (state.purchaseReturns || []).filter(r => inRange(r.date, [from, to])))
-    : [], [from, rows, state.purchaseReturns, to, user?.role]);
+    ? buildSupplierPurchasingSummary(
+      state.purchases.filter(p => inRange(p.date, [from, to])),
+      (state.purchaseReturns || []).filter(r => inRange(r.date, [from, to])),
+    )
+    : [], [from, state.purchaseReturns, state.purchases, to, user?.role]);
   const receivedValue = received.reduce((sum, p) => sum + Math.max(0, p.total), 0);
   const pendingValue = pending.reduce((sum, p) => sum + Math.max(0, p.total), 0);
 
