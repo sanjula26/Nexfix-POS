@@ -1,4 +1,27 @@
 import type { InventoryUnit, Product, Purchase, POSState } from './types';
+import type { QueueOp } from './db';
+
+/**
+ * Returns GRN IDs that still have a durable cloud/local recovery operation.
+ * Stable queue IDs are preferred; legacy/random queue IDs fall back to payload.
+ */
+export function getPendingPurchaseReceiveIds(operations: readonly QueueOp[]): Set<string> {
+  const pending = new Set<string>();
+  for (const operation of operations) {
+    if (operation.type !== 'purchase_receive') continue;
+    const prefix = 'purchase-receive:';
+    let purchaseId = operation.id.startsWith(prefix) ? operation.id.slice(prefix.length) : '';
+    if (!purchaseId) {
+      try {
+        const payload = JSON.parse(operation.payload) as { purchaseId?: unknown };
+        if (typeof payload.purchaseId === 'string') purchaseId = payload.purchaseId;
+      } catch { /* malformed legacy queue item stays visible but cannot identify a draft */ }
+    }
+    if (purchaseId) pending.add(purchaseId);
+  }
+  return pending;
+}
+
 
 export interface PurchaseReceivePlan {
   productStockDelta: Map<string, number>;
