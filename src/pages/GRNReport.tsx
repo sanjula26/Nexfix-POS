@@ -43,6 +43,20 @@ export default function GRNReport() {
   const receivedValue = received.reduce((sum, p) => sum + Math.max(0, p.total), 0);
   const pendingValue = pending.reduce((sum, p) => sum + Math.max(0, p.total), 0);
 
+  const exportSupplierSummaryCsv = () => {
+    const esc = (v: unknown) => `"${String(v ?? '').replaceAll('"', '""')}"`;
+    const lines = [
+      ['Supplier', 'PO count', 'Received count', 'Pending count', 'Return count', 'Payment count', 'Received value', 'Pending value', 'Returns', 'Payments', 'Net payable movement (period only)'].map(esc).join(','),
+      ...supplierSummary.map(row => [
+        row.supplierName, row.purchaseCount, row.receivedCount, row.pendingCount,
+        row.returnCount, row.paymentCount, row.receivedValue.toFixed(2),
+        row.pendingValue.toFixed(2), row.returnValue.toFixed(2),
+        row.paymentValue.toFixed(2), row.netPayableMovement.toFixed(2),
+      ].map(esc).join(',')),
+    ];
+    downloadFile(`Supplier-Purchasing-Summary-${dkey(from)}-to-${dkey(to)}.csv`, lines.join('\\n'), 'text/csv');
+  };
+
   const exportCsv = () => {
     const esc = (v: unknown) => `"${String(v ?? '').replaceAll('"', '""')}"`;
     const lines = [
@@ -71,7 +85,10 @@ export default function GRNReport() {
             <h2 className="font-extrabold text-ink">Supplier Purchasing Summary</h2>
             <p className="text-xs text-sub">Local Admin view · shop-wide purchase records · selected date range</p>
           </div>
-          <Badge tone="violet">{supplierSummary.length} suppliers</Badge>
+          <div className="flex items-center gap-2">
+            <Badge tone="violet">{supplierSummary.length} suppliers</Badge>
+            <button className="btn btn-outline !text-xs" onClick={exportSupplierSummaryCsv}><Download size={13} /> Export supplier CSV</button>
+          </div>
         </div>
         {supplierSummary.length === 0 ? <p className="text-sm text-faint">No supplier activity in this period.</p> : <div className="overflow-x-auto">
           <table className="w-full min-w-[760px]"><thead><tr>
