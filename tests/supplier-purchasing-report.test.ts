@@ -65,6 +65,16 @@ test('invalid, zero and negative totals do not inflate supplier activity', () =>
   assert.equal(rows[0].paymentValue, 0);
 });
 
+test('payment-only activity uses the registered supplier name', () => {
+  const rows = buildSupplierPurchasingSummary([], [], [payment({ supplierId: 'sup-payment-only' })], [
+    { id: 'sup-payment-only', name: 'Payment Only Supplier', phone: '000', createdAt: '2026-01-01' },
+  ]);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].supplierName, 'Payment Only Supplier');
+  assert.equal(rows[0].paymentValue, 200);
+  assert.equal(rows[0].netPayableMovement, -200);
+});
+
 test('net payable movement rounds to cents and excludes pending purchase value', () => {
   const rows = buildSupplierPurchasingSummary([
     purchase({ total: 100.105 }),
