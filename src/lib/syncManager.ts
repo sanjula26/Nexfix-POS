@@ -26,6 +26,7 @@ let state = INITIAL;
 let stopConnectivity: (() => void) | null = null;
 let retryTimer: ReturnType<typeof setTimeout> | null = null;
 let syncing = false;
+let syncRequestedWhileRunning = false;
 let retryAttempt = 0;
 const listeners = new Set<(next: SyncManagerState) => void>();
 
@@ -53,7 +54,12 @@ export function subscribeSyncManager(listener: (next: SyncManagerState) => void)
 }
 
 export async function runSyncNow(): Promise<SyncManagerState> {
-  if (syncing) return state;
+  if (syncing) {
+    // Do not lose a new queue request that arrives while a previous flush is
+    // already running; run one more pass after the current pass completes.
+    syncRequestedWhileRunning = true;
+    return state;
+  }
   if (getConnectivity() === 'offline') {
     const pending = await refreshPending();
     publish({ ...state, status: 'offline', pending });
@@ -84,6 +90,10 @@ export async function runSyncNow(): Promise<SyncManagerState> {
     scheduleRetry();
   } finally {
     syncing = false;
+    if (syncRequestedWhileRunning) {
+      syncRequestedWhileRunning = false;
+      void runSyncNow();
+    }
   }
   return state;
 }
