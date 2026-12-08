@@ -626,8 +626,8 @@ export default function Reports() {
             </tbody>
           </table>
         </div>
-      </div>
       </div>}
+      </div>
     </div>
   );
 }
