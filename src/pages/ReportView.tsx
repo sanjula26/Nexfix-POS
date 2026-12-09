@@ -12,6 +12,7 @@ import {
   buildCustomerCreditOutstandingRows, buildCustomerCreditCollectionRows, buildDiscountOverrideRows,
   buildRefundReversalRows,
   buildStockAdjustmentRows,
+  buildRepairPartsConsumptionRows,
 } from '../lib/operationsReports';
 
 type Cell = string | number;
@@ -229,6 +230,16 @@ export default function ReportView() {
           note: 'The current repair record stores parts and a labour amount but does not define a separate customer charge/revenue field. This report therefore does not calculate repair revenue or profit.',
           columns: ['Job No','Received','Customer','Device','IMEI / Serial','Technician','Status','Promised','Completed','Delivered','Elapsed Hours','Parts Cost','Recorded Labour Amount'],
           rows: rows.map(row=>({id:row.id,values:[row.jobNo,dateText(row.receivedAt),row.customerName,row.device,row.imeiOrSerial||'—',row.technicianName,row.status.toUpperCase(),dateText(row.promisedAt),dateText(row.completedAt),dateText(row.deliveredAt),row.elapsedHours??'—',money(row.partsCost),money(row.labourAmount)]})),
+        };
+      }
+      case 'repair-parts-consumption': {
+        const rows = buildRepairPartsConsumptionRows(state.repairs || [], state.inventoryTransactions || [], state.products || [], from, to);
+        return {
+          title: 'Repair Parts Consumption Report',
+          description: 'Parts actually deducted from stock for delivered repair jobs, linked to the job, device, technician and ledger reference.',
+          note: 'Only recorded REPAIR_PARTS inventory-ledger events are included; planned or unposted parts are excluded. The ledger does not retain a historical part-cost snapshot, so this report does not estimate parts cost or repair profit.',
+          columns: ['Deduction Date','Job No','Customer','Device','IMEI / Serial','Technician','Part','Quantity Used','Deducted By','Stock Reference'],
+          rows: rows.map(row=>({id:row.id,values:[dateText(row.date),row.jobNo,row.customerName,row.device,row.imeiOrSerial||'—',row.technicianName,row.partName,row.quantityUsed,row.deductedBy,row.reference||'—']})),
         };
       }
       case 'warranty-claims': {
