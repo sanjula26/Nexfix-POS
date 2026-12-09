@@ -59,9 +59,9 @@ export default function ReportView() {
   const { state } = usePOS();
   const today = dkey(new Date());
   const isCurrentSnapshot = ['item-wise-stock', 'expired-items', 'balance-overview'].includes(reportType);
-  const exportPeriod = isCurrentSnapshot ? 'current-snapshot' : (from || 'all') + '-to-' + (to || 'all');
   const [from, setFrom] = useState(dkey(new Date(Date.now() - 29 * 86400000)));
   const [to, setTo] = useState(today);
+  const exportPeriod = isCurrentSnapshot ? 'current-snapshot' : (from || 'all') + '-to-' + (to || 'all');
   const [search, setSearch] = useState('');
   const applyDatePreset = (preset: '7d' | '30d' | '90d' | 'month' | 'all') => {
     const now = new Date();
