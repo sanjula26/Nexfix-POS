@@ -224,7 +224,7 @@ test('Settings exposes the isolated provisioned Staff sign-in, session status an
   assert.ok(settingsSource.includes('getStaffSession()'), 'Settings must read the isolated Staff session');
   assert.ok(settingsSource.includes('signOutStaffSession()'), 'Settings must expose local-only Staff sign-out');
   assert.ok(settingsSource.includes('Staff sign-in link (provisioned accounts only)'), 'Settings must clearly label the restricted Staff flow');
-  assert.ok(settingsSource.includes('does not grant shop, branch data access'), 'UI must explain that Staff Auth alone grants no operational access');
+  assert.ok(settingsSource.includes('does not grant shop, branch, inventory, sales or updater access'), 'UI must explain that Staff Auth alone grants no operational access');
 });
 
 test('Staff email sign-in is provisioned-only and local-signout scoped', () => {
