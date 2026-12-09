@@ -218,6 +218,15 @@ test('Staff Auth uses a separate storage namespace and does not widen Admin key 
   assert.match(mainSource, /sb-\[a-z0-9-\]\+-auth-token/);
 });
 
+test('Settings exposes the isolated provisioned Staff sign-in, session status and local sign-out flow', () => {
+  const settingsSource = fs.readFileSync(path.join(__dirname, '..', 'src', 'pages', 'Settings.tsx'), 'utf8');
+  assert.ok(settingsSource.includes('requestStaffSignInLink(staffSignInEmail)'), 'Settings must use the provisioned-only Staff link helper');
+  assert.ok(settingsSource.includes('getStaffSession()'), 'Settings must read the isolated Staff session');
+  assert.ok(settingsSource.includes('signOutStaffSession()'), 'Settings must expose local-only Staff sign-out');
+  assert.ok(settingsSource.includes('Staff sign-in link (provisioned accounts only)'), 'Settings must clearly label the restricted Staff flow');
+  assert.ok(settingsSource.includes('does not grant shop, branch data access'), 'UI must explain that Staff Auth alone grants no operational access');
+});
+
 test('Staff email sign-in is provisioned-only and local-signout scoped', () => {
   const staffFlowSource = fs.readFileSync(path.join(__dirname, '..', 'src', 'lib', 'staffCloudAuth.ts'), 'utf8');
   assert.match(staffFlowSource, /nexfix:\/\/staff-auth\/callback/);
