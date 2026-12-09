@@ -350,3 +350,52 @@ export function buildStockAdjustmentRows(
     }))
     .sort((a, b) => b.date.localeCompare(a.date) || a.id.localeCompare(b.id));
 }
+
+
+export interface RepairPartsConsumptionRow {
+  id: string;
+  date: string;
+  jobNo: string;
+  customerName: string;
+  device: string;
+  imeiOrSerial: string;
+  technicianName: string;
+  partName: string;
+  productId: string;
+  quantityUsed: number;
+  deductedBy: string;
+  reference: string;
+}
+
+/** Actual repair-part stock deductions only; planned/unposted parts are excluded. */
+export function buildRepairPartsConsumptionRows(
+  repairs: readonly RepairJob[],
+  transactions: readonly InventoryTransaction[],
+  products: readonly Product[],
+  from: string,
+  to: string,
+): RepairPartsConsumptionRow[] {
+  const repairById = new Map(repairs.map(repair => [repair.id, repair]));
+  const productNames = new Map(products.map(product => [product.id, product.name]));
+  return transactions
+    .filter(tx => tx.type === 'REPAIR_PARTS' && inRange(tx.occurredAt, from, to))
+    .map(tx => {
+      const job = tx.referenceId ? repairById.get(tx.referenceId) : undefined;
+      const part = job?.parts.find(item => item.productId === tx.productId);
+      return {
+        id: tx.id,
+        date: tx.occurredAt,
+        jobNo: job?.jobNo || tx.referenceNo || 'Unlinked repair job',
+        customerName: job?.customerName || '—',
+        device: job ? [job.deviceBrand, job.deviceModel, job.deviceType].filter(Boolean).join(' ') : '—',
+        imeiOrSerial: job?.imei || job?.serial || '',
+        technicianName: job?.technicianName || 'Unassigned',
+        partName: part?.name || productNames.get(tx.productId) || 'Unknown part',
+        productId: tx.productId,
+        quantityUsed: Math.abs(tx.quantity),
+        deductedBy: tx.by || 'Unassigned',
+        reference: tx.referenceNo || tx.referenceId || '',
+      };
+    })
+    .sort((a, b) => b.date.localeCompare(a.date) || a.id.localeCompare(b.id));
+}
