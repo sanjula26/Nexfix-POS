@@ -4,7 +4,7 @@ import {
   BarChart3, CalendarDays, Download, Banknote, TrendingUp, Trophy,
   ReceiptText, Wallet, CreditCard, Banknote as Bank, Smartphone, Landmark, HandCoins,
   ArrowRight, ArrowDownRight, ArrowUpRight, Minus, GitCompareArrows, CalendarX2,
-  PackageCheck, Boxes, AlertTriangle, RotateCcw, ClipboardList, Users,
+  PackageCheck, Boxes, AlertTriangle, RotateCcw, ClipboardList, Users, Wrench, ShieldCheck,
 } from 'lucide-react';
 import {
   ResponsiveContainer, AreaChart, Area, XAxis, YAxis, Tooltip, CartesianGrid,
@@ -254,6 +254,15 @@ export default function Reports() {
       { label: 'Supplier Purchase History', detail: 'Received GRNs, purchased quantities and recorded payments', path: '/reports/view/supplier-purchase-history', permission: 'page:purchases', icon: HandCoins },
       { label: 'Supplier Returns', detail: 'Debit notes and goods returned to suppliers', path: '/purchase-return-report', permission: 'page:purchases', icon: RotateCcw },
       { label: 'Supplier Payments', detail: 'Supplier payments and outstanding balances', path: '/supplier-payments', permission: 'page:suppliers', icon: Wallet },
+    ]},
+    { title: 'Service & Finance Controls', description: 'Repair operations, device warranty, cash sessions, expenses and customer credit', items: [
+      { label: 'Repair Operations', detail: 'Job status, technician, device trace and turnaround time', path: '/reports/view/repair-operations', permission: 'page:reports', icon: Wrench },
+      { label: 'Warranty Claims', detail: 'Claim history, resolution and closure time', path: '/reports/view/warranty-claims', permission: 'page:reports', icon: ShieldCheck },
+      { label: 'Warranty Expiry', detail: 'Tracked units with upcoming or expired warranty dates', path: '/reports/view/warranty-expiry', permission: 'page:reports', icon: ShieldCheck },
+      { label: 'IMEI / Serial Trace', detail: 'Device unit history from receipt through sale and warranty', path: '/reports/view/imei-serial-trace', permission: 'page:reports', icon: Smartphone },
+      { label: 'Cash Session Reconciliation', detail: 'Opening float, expected cash, closing cash and variance', path: '/reports/view/day-end-reconciliation', permission: 'page:reports', icon: ClipboardList },
+      { label: 'Expense Detail', detail: 'Expense records by category, method, staff and branch', path: '/reports/view/expense-detail', permission: 'page:reports', icon: CreditCard },
+      { label: 'Customer Credit Outstanding', detail: 'Open credit invoices after recorded settlement allocations', path: '/reports/view/customer-credit-outstanding', permission: 'page:reports', icon: Wallet },
     ]},
   ];
 
