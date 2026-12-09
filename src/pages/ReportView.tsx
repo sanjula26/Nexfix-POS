@@ -9,7 +9,7 @@ import { buildDailySalesSummary, isRevenueBearingSale } from '../lib/reporting';
 import {
   buildRepairOperationsRows, buildWarrantyClaimRows, buildWarrantyExpiryRows,
   buildImeiTraceRows, buildDaySessionRows, buildExpenseRows,
-  buildCustomerCreditOutstandingRows, buildCustomerCreditCollectionRows, buildDiscountOverrideRows,
+  buildCustomerCreditOutstandingRows, buildCustomerCreditCollectionRows, buildCustomerSalesReturnRows, buildDiscountOverrideRows,
   buildRefundReversalRows,
   buildStockAdjustmentRows,
   buildRepairPartsConsumptionRows,
@@ -289,6 +289,16 @@ export default function ReportView() {
           description: 'Recorded expenses by date, category, payment method, staff member and branch reference.',
           columns: ['Date','Category','Description','Amount','Payment Method','Recorded By','Branch Ref'],
           rows: rows.map(row=>({id:row.id,values:[dateText(row.date),row.category,row.note||'—',money(row.amount),row.paymentMethod,row.by,row.branchId||'—']})),
+        };
+      }
+      case 'customer-sales-returns': {
+        const rows = buildCustomerSalesReturnRows(state.sales || [], state.customerCreditPayments || [], state.customers || [], from, to);
+        return {
+          title: 'Customer Sales & Returns Profile',
+          description: 'Registered-customer sales, recorded refunds and credit collections for the selected dates, with current open credit shown separately.',
+          note: 'Selected dates filter sales, refund events and credit collections. Current outstanding is an all-time snapshot from completed credit invoices after saved allocations. Walk-in sales without a customer ID are excluded; exchange adjustments are not treated as refund events.',
+          columns: ['Customer','Sales Bills','Units Sold','Gross Sales','Refund Events','Refund Amount','Net Sales','Credit Collections','Current Outstanding','Last Purchase','Last Collection'],
+          rows: rows.map(row=>({id:row.id,values:[row.customerName,row.salesBills,row.unitsSold,money(row.grossSales),row.refundEvents,money(row.refundAmount),money(row.netSales),money(row.creditCollections),money(row.currentOutstanding),dateText(row.lastPurchaseAt),dateText(row.lastCollectionAt)]})),
         };
       }
       case 'customer-credit-collections': {
