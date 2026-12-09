@@ -16,6 +16,7 @@ import { Badge, Avatar, EmptyState } from '../components/ui';
 import DatePicker from '../components/DatePicker';
 import { fmtRs, fmtNum, dkey, downloadFile, periodRange, inRange, PeriodKey } from '../lib/utils';
 import { buildInventoryIntelligence } from '../lib/inventoryIntelligence';
+import { isRevenueBearingSale } from '../lib/reporting';
 
 const PRIMARY: { key: PeriodKey; label: string }[] = [
   { key: 'today', label: 'Today' },
@@ -80,11 +81,11 @@ export default function Reports() {
 
   /* ---------- datasets ---------- */
   const salesA = useMemo(
-    () => state.sales.filter(s => s.status !== 'refunded' && inRange(s.date, [from, to])),
+    () => state.sales.filter(s => isRevenueBearingSale(s) && inRange(s.date, [from, to])),
     [state.sales, from, to],
   );
   const salesB = useMemo(
-    () => (compareRange ? state.sales.filter(s => s.status !== 'refunded' && inRange(s.date, compareRange)) : []),
+    () => (compareRange ? state.sales.filter(s => isRevenueBearingSale(s) && inRange(s.date, compareRange)) : []),
     [state.sales, compareRange],
   );
   const expensesA = state.expenses.filter(e => inRange(e.date, [from, to]));
