@@ -315,7 +315,7 @@ test('customer sales and returns profile separates invoice sales, refund events,
     id: 'collection-2', customerId: 'customer-1', amount: 50, method: 'bank',
     date: '2026-12-08T10:00:00.000Z',
   }] as CustomerCreditPayment[];
-  const customers = [{ id: 'customer-1', name: 'Customer One' }] as Customer[];
+  const customers = [{ id: 'customer-1', name: 'Customer One', phone: '', createdAt: '2026-01-01', creditBalance: 0, loyaltyPoints: 0 }] as Customer[];
   const rows = buildCustomerSalesReturnRows(sales, payments, customers, '2026-12-01', '2026-12-10');
   assert.equal(rows.length, 1);
   assert.equal(rows[0].customerName, 'Customer One');
