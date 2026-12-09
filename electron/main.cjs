@@ -32,11 +32,14 @@ const singleInstanceLock = app.requestSingleInstanceLock();
 function emitAuthCallback(url){
   try{
     const parsed = new URL(url);
-    if(parsed.protocol !== AUTH_PROTOCOL + ':' || parsed.hostname !== 'auth' || parsed.pathname !== '/callback') return;
+    if(parsed.protocol !== AUTH_PROTOCOL + ':' || parsed.pathname !== '/callback') return;
+    // Keep Admin/updater and Staff PKCE callbacks explicitly separated.
+    const audience = parsed.hostname === 'staff-auth' ? 'staff' : parsed.hostname === 'auth' ? 'admin' : '';
+    if(!audience) return;
     const code = parsed.searchParams.get('code')?.trim() || '';
     if(!code || code.length > 4096) return;
     const flowId = parsed.searchParams.get('sb_flow_id')?.trim() || '';
-    pendingAuthCallback = { code, flowId: flowId || undefined };
+    pendingAuthCallback = { code, flowId: flowId || undefined, audience };
     const win = getMainWindow();
     if(win && !win.isDestroyed()) win.webContents.send('auth:callback', pendingAuthCallback);
   }catch{}
@@ -551,8 +554,20 @@ app.on('before-quit',(event)=>{
   requestExitWithBackup();
 });
 
+// Allow the existing Admin key and only the isolated app-namespaced Staff key.
+// A deep link may arrive before React subscribes. Let only the trusted main
+// renderer consume the in-memory callback, exactly once; never persist the PKCE code.
+ipcMain.handle('auth:callback:take',(event)=>{
+  if(!isTrustedRenderer(event)) return null;
+  const callback=pendingAuthCallback;
+  pendingAuthCallback=null;
+  return callback;
+});
+
 function isCloudAuthStorageKey(key){
-  return typeof key==='string' && key.length<=120 && /^sb-[a-z0-9-]+-auth-token(?:-code-verifier)?$/.test(key);
+  if(typeof key!=='string' || key.length>120) return false;
+  return /^sb-[a-z0-9-]+-auth-token(?:-code-verifier)?$/.test(key) ||
+    /^nexfix-staff-[a-z0-9-]+-auth-token(?:-code-verifier)?$/.test(key);
 }
 ipcMain.handle('cloud-auth-storage:get',(event,key)=>{
   if(!isTrustedRenderer(event)) return {ok:false,error:'Untrusted renderer'};
