@@ -1,6 +1,11 @@
 import type { Exchange, Sale } from './types';
 import { dkey } from './utils.ts';
 
+/** True only for bill statuses that contribute to recognized sales revenue. */
+export function isRevenueBearingSale(sale: Pick<Sale, 'status'>): boolean {
+  return sale.status === 'completed' || sale.status === 'exchanged';
+}
+
 export interface DailySalesSummary {
   day: string;
   bills: number;
