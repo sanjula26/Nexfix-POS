@@ -38,6 +38,16 @@ export default function ReportView() {
   const [from, setFrom] = useState(dkey(new Date(Date.now() - 29 * 86400000)));
   const [to, setTo] = useState(today);
   const [search, setSearch] = useState('');
+  const applyDatePreset = (preset: '7d' | '30d' | '90d' | 'month' | 'all') => {
+    const now = new Date();
+    const start = preset === 'all'
+      ? ''
+      : preset === 'month'
+        ? dkey(new Date(now.getFullYear(), now.getMonth(), 1))
+        : dkey(new Date(now.getTime() - (Number(preset.replace('d', '')) - 1) * 86400000));
+    setFrom(start);
+    setTo(today);
+  };
 
   useEffect(() => {
     const allHistory = ['warranty-claims', 'imei-serial-trace', 'customer-credit-outstanding', 'customer-credit-collections'].includes(reportType);
@@ -343,6 +353,13 @@ export default function ReportView() {
       <div className="card p-4 mb-5 flex flex-wrap items-end gap-3 no-print">
         <label className="text-xs font-semibold text-sub">From date<input type="date" className="input mt-1" value={from} max={to} onChange={event=>setFrom(event.target.value)}/></label>
         <label className="text-xs font-semibold text-sub">To date<input type="date" className="input mt-1" value={to} min={from} onChange={event=>setTo(event.target.value)}/></label>
+        <div className="flex flex-wrap gap-1.5">
+          <button type="button" className="btn btn-outline text-xs" onClick={()=>applyDatePreset('7d')}>7 days</button>
+          <button type="button" className="btn btn-outline text-xs" onClick={()=>applyDatePreset('30d')}>30 days</button>
+          <button type="button" className="btn btn-outline text-xs" onClick={()=>applyDatePreset('90d')}>90 days</button>
+          <button type="button" className="btn btn-outline text-xs" onClick={()=>applyDatePreset('month')}>This month</button>
+          <button type="button" className="btn btn-outline text-xs" onClick={()=>applyDatePreset('all')}>All time</button>
+        </div>
         <div className="flex-1 min-w-[220px]"><SearchInput value={search} onChange={setSearch} placeholder="Search this report..."/></div>
       </div>
       {dataset.note && <div className="card p-4 mb-5 border-amber-400/40 text-sm text-amber-800">{dataset.note}</div>}
