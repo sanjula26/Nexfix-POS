@@ -296,8 +296,8 @@ export default function ReportView() {
         return {
           title: 'Customer Sales & Returns Profile',
           description: 'Registered-customer sales, recorded refunds and credit collections for the selected dates, with current open credit shown separately.',
-          note: 'Selected dates filter sales, refund events and credit collections. Current outstanding is an all-time snapshot from completed credit invoices after saved allocations. Walk-in sales without a customer ID are excluded; exchange adjustments are not treated as refund events.',
-          columns: ['Customer','Sales Bills','Units Sold','Gross Sales','Refund Events','Refund Amount','Net Sales','Credit Collections','Current Outstanding','Last Purchase','Last Collection'],
+          note: 'Selected dates filter sales, refund events and credit collections. Current outstanding is an all-time snapshot from completed credit invoices after saved allocations. Credit collections include saved legacy/unallocated customer settlements. Walk-in sales without a customer ID are excluded; exchange adjustments are not treated as refund events.',
+          columns: ['Customer','Sales Bills','Units Sold','Gross Sales','Refund Events','Refund Amount','Net Sales','Credit Collections','Current Outstanding','Last Purchase (Range)','Last Collection (Range)'],
           rows: rows.map(row=>({id:row.id,values:[row.customerName,row.salesBills,row.unitsSold,money(row.grossSales),row.refundEvents,money(row.refundAmount),money(row.netSales),money(row.creditCollections),money(row.currentOutstanding),dateText(row.lastPurchaseAt),dateText(row.lastCollectionAt)]})),
         };
       }
