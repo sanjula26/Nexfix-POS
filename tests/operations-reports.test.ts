@@ -6,6 +6,7 @@ import {
   buildCustomerCreditOutstandingRows, buildCustomerCreditCollectionRows, buildDiscountOverrideRows,
   buildRefundReversalRows,
   buildStockAdjustmentRows,
+  buildRepairPartsConsumptionRows,
 } from '../src/lib/operationsReports.ts';
 import type { CustomerCreditPayment } from '../src/lib/customerCredit.ts';
 import type { InventoryTransaction } from '../src/lib/inventoryLedger.ts';
@@ -249,4 +250,35 @@ test('stock adjustment register includes only ledger adjustments and tracked-uni
   assert.equal(rows[2].direction, 'Stock decreased');
   assert.equal(rows[2].by, 'Manager');
   assert.equal(buildStockAdjustmentRows(transactions, products, '2026-12-08', '2026-12-08').length, 1);
+});
+
+
+test('repair parts report includes only posted inventory-ledger deductions and links job/device/technician', () => {
+  const repairs = [{
+    id: 'repair-1', jobNo: 'REP-001', customerName: 'Customer One',
+    deviceType: 'Phone', deviceBrand: 'Brand', deviceModel: 'Model X',
+    imei: '123456789012345', parts: [{ productId: 'part-1', name: 'Charging Port', qty: 1, cost: 250 }],
+    technicianName: 'Tech One', status: 'delivered', receivedAt: '2026-12-08T08:00:00.000Z',
+  }] as RepairJob[];
+  const transactions = [{
+    id: 'repair-part-1', type: 'REPAIR_PARTS', productId: 'part-1', quantity: -1,
+    occurredAt: '2026-12-09T10:00:00.000Z', by: 'Admin',
+    referenceId: 'repair-1', referenceNo: 'REP-001', reason: 'Repair parts consumed on delivery',
+  }, {
+    id: 'sale-1', type: 'SALE', productId: 'part-1', quantity: -2,
+    occurredAt: '2026-12-09T11:00:00.000Z', by: 'Cashier',
+  }] as InventoryTransaction[];
+  const products = [{ id: 'part-1', name: 'Charging Port SKU' }] as Product[];
+  const rows = buildRepairPartsConsumptionRows(repairs, transactions, products, '2026-12-09', '2026-12-09');
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].jobNo, 'REP-001');
+  assert.equal(rows[0].customerName, 'Customer One');
+  assert.equal(rows[0].device, 'Brand Model X Phone');
+  assert.equal(rows[0].imeiOrSerial, '123456789012345');
+  assert.equal(rows[0].technicianName, 'Tech One');
+  assert.equal(rows[0].partName, 'Charging Port');
+  assert.equal(rows[0].quantityUsed, 1);
+  assert.equal(rows[0].deductedBy, 'Admin');
+  assert.equal(rows[0].reference, 'REP-001');
+  assert.equal(buildRepairPartsConsumptionRows(repairs, transactions, products, '2026-12-08', '2026-12-08').length, 0);
 });
