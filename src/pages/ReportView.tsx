@@ -9,7 +9,7 @@ import { buildDailySalesSummary, isRevenueBearingSale } from '../lib/reporting';
 import {
   buildRepairOperationsRows, buildWarrantyClaimRows, buildWarrantyExpiryRows,
   buildImeiTraceRows, buildDaySessionRows, buildExpenseRows,
-  buildCustomerCreditOutstandingRows, buildCustomerCreditCollectionRows,
+  buildCustomerCreditOutstandingRows, buildCustomerCreditCollectionRows, buildDiscountOverrideRows,
 } from '../lib/operationsReports';
 
 type Cell = string | number;
@@ -73,6 +73,16 @@ export default function ReportView() {
       case 'item-wise-profits': {
         const items = groupedItems().sort((a,b)=>reportType==='item-wise-profits'?b.profit-a.profit:b.revenue-a.revenue);
         return { title: reportType === 'item-wise-profits' ? 'Item Wise Profit Report' : reportType === 'item-sales-date-range' ? 'Item Sales — Date Range Report' : 'Item Wise Sales Report', description: 'Product-level totals calculated from completed sale lines. Discounts recorded on each line are deducted from sales value.', columns: ['Item','Quantity Sold','Sales Value','Cost Value','Gross Profit'], rows: items.map(item=>({id:item.id,values:[item.name,item.qty,money(item.revenue),money(item.cost),money(item.profit)]})) };
+      }
+      case 'discount-override-review': {
+        const rows = buildDiscountOverrideRows(state.sales || [], from, to);
+        return {
+          title: 'Discount & Price Override Review',
+          description: 'Recorded bill/line discounts and sale price-override flags by bill and cashier, including the original bill status.',
+          note: 'Price-override flags show that the recorded sale price differed from the product price at sale time. No approver is inferred because the sale record has no structured approval field. Line discounts and bill discounts are displayed separately; recorded refunds are shown for review.',
+          columns: ['Date','Bill','Cashier','Customer','Bill Status','Reviewed Items','Override Lines','Discounted Lines','Line Discount','Bill Discount','Bill Total','Recorded Refunds'],
+          rows: rows.map(row=>({id:row.id,values:[dateText(row.date),row.billNo,row.cashierName,row.customerName,row.status.toUpperCase(),row.items,row.overrideLines,row.discountedLines,money(row.lineDiscount),money(row.billDiscount),money(row.billTotal),money(row.recordedRefunds)]})),
+        };
       }
       case 'cashier-wise-sales': {
         const map = new Map<string, { name: string; bills: number; units: number; sales: number; profit: number }>();
