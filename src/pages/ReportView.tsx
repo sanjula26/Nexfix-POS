@@ -20,7 +20,8 @@ type ReportRow = { id: string; values: Cell[] };
 type Dataset = { title: string; description: string; columns: string[]; rows: ReportRow[]; note?: string };
 const csv = (value: unknown) => {
   const raw = String(value ?? '');
-  const safe = typeof value === 'string' && /^[\u0000-\u0020]*[=+\-@]/.test(raw) ? "'" + raw : raw;
+  const firstNonSpace = raw.trimStart().charAt(0);
+  const safe = typeof value === 'string' && firstNonSpace !== '' && '=+-@'.includes(firstNonSpace) ? "'" + raw : raw;
   return '"' + safe.replace(/"/g, '""') + '"';
 };
 const money = (value: number) => fmtRs(Number.isFinite(value) ? value : 0);
