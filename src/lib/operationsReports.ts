@@ -1,5 +1,5 @@
 import type { DaySession, Expense, InventoryUnit, Product, RepairJob, Sale, WarrantyClaim } from './types';
-import type { CustomerCreditPayment } from './customerCredit';
+import type { CustomerCreditPayment } from './customerCredit.ts';
 import { getOpenCreditInvoiceBalance } from './customerCredit';
 import { dkey } from './utils.ts';
 
