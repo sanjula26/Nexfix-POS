@@ -18,7 +18,7 @@ type ReportRow = { id: string; values: Cell[] };
 type Dataset = { title: string; description: string; columns: string[]; rows: ReportRow[]; note?: string };
 const csv = (value: unknown) => {
   const raw = String(value ?? '');
-  const safe = typeof value === 'string' && /^[\\u0000-\\u0020]*[=+\\-@]/.test(raw) ? "'" + raw : raw;
+  const safe = typeof value === 'string' && /^[\u0000-\u0020]*[=+\-@]/.test(raw) ? "'" + raw : raw;
   return '"' + safe.replace(/"/g, '""') + '"';
 };
 const money = (value: number) => fmtRs(Number.isFinite(value) ? value : 0);
@@ -297,7 +297,7 @@ export default function ReportView() {
     const q=search.trim().toLowerCase();
     return dataset.rows.filter(row=>!q||row.values.some(value=>String(value).toLowerCase().includes(q)));
   },[dataset.rows,search]);
-  const exportCsv=()=>downloadFile('NexFix-'+reportType+'-'+(from||'all')+'-to-'+(to||'all')+'.csv','\\uFEFF'+[dataset.columns.map(csv).join(','),...filtered.map(row=>row.values.map(csv).join(','))].join('\\r\\n'),'text/csv;charset=utf-8');
+  const exportCsv=()=>downloadFile('NexFix-'+reportType+'-'+(from||'all')+'-to-'+(to||'all')+'.csv','\uFEFF'+[dataset.columns.map(csv).join(','),...filtered.map(row=>row.values.map(csv).join(','))].join('\r\n'),'text/csv;charset=utf-8');
   const exportJson=()=>downloadFile('NexFix-'+reportType+'-'+(from||'all')+'-to-'+(to||'all')+'.json',JSON.stringify({
     metadata:{report:dataset.title,reportType,dateRange:{from:from||null,to:to||null},generatedAt:new Date().toISOString(),search:search.trim()||null,rowCount:filtered.length},
     columns:dataset.columns,
