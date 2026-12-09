@@ -124,6 +124,39 @@ export function buildExpenseRows(expenses: readonly Expense[], from: string, to:
   })).sort((a,b)=>b.date.localeCompare(a.date));
 }
 
+export interface CustomerCreditCollectionRow {
+  id: string; date: string; customerName: string; amount: number; paymentMethod: string;
+  invoiceReferences: string; allocatedAmount: number; unallocatedAmount: number;
+  collectedBy: string; branchId: string; note: string;
+}
+export function buildCustomerCreditCollectionRows(
+  payments: readonly CustomerCreditPayment[],
+  customers: readonly { id: string; name: string }[],
+  from: string,
+  to: string,
+): CustomerCreditCollectionRow[] {
+  return payments.filter(payment => inRange(payment.date, from, to)).map(payment => {
+    const allocations = payment.allocations || [];
+    const allocatedAmount = allocations.reduce((sum, allocation) => sum + safeMoney(allocation.amount), 0);
+    const methods = payment.methods?.length
+      ? [...new Set(payment.methods.map(leg => leg.method))].join(' + ')
+      : payment.method;
+    return {
+      id: payment.id,
+      date: payment.date,
+      customerName: customers.find(customer => customer.id === payment.customerId)?.name || 'Unknown customer',
+      amount: safeMoney(payment.amount),
+      paymentMethod: methods || 'Unspecified',
+      invoiceReferences: allocations.map(allocation => allocation.billNo).filter(Boolean).join(', ') || 'Unallocated / legacy',
+      allocatedAmount,
+      unallocatedAmount: Math.max(0, Math.round((safeMoney(payment.amount) - allocatedAmount) * 100) / 100),
+      collectedBy: payment.by || 'Unassigned',
+      branchId: payment.branchId || '',
+      note: payment.note || '',
+    };
+  }).sort((a, b) => b.date.localeCompare(a.date) || a.id.localeCompare(b.id));
+}
+
 export interface CustomerCreditOutstandingRow {
   id: string; billNo: string; invoiceDate: string; customerName: string;
   invoiceTotal: number; amountPaid: number; settledAmount: number;
