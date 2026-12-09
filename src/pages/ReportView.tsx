@@ -34,7 +34,7 @@ export default function ReportView() {
   useEffect(() => {
     const allHistory = ['warranty-claims', 'imei-serial-trace', 'customer-credit-outstanding'].includes(reportType);
     const futureWindow = reportType === 'warranty-expiry';
-    setFrom(allHistory ? '' : futureWindow ? today : dkey(new Date(Date.now() - 29 * 86400000)));
+    setFrom(allHistory ? '' : dkey(new Date(Date.now() - 29 * 86400000)));
     setTo(futureWindow ? dkey(new Date(Date.now() + 30 * 86400000)) : today);
     setSearch('');
   }, [reportType, today]);
