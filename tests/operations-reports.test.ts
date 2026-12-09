@@ -3,14 +3,14 @@ import test from 'node:test';
 import {
   buildRepairOperationsRows, buildWarrantyClaimRows, buildWarrantyExpiryRows,
   buildImeiTraceRows, buildDaySessionRows, buildExpenseRows,
-  buildCustomerCreditOutstandingRows, buildCustomerCreditCollectionRows, buildDiscountOverrideRows,
+  buildCustomerCreditOutstandingRows, buildCustomerCreditCollectionRows, buildCustomerSalesReturnRows, buildDiscountOverrideRows,
   buildRefundReversalRows,
   buildStockAdjustmentRows,
   buildRepairPartsConsumptionRows,
 } from '../src/lib/operationsReports.ts';
 import type { CustomerCreditPayment } from '../src/lib/customerCredit.ts';
 import type { InventoryTransaction } from '../src/lib/inventoryLedger.ts';
-import type { DaySession, Expense, InventoryUnit, Product, RepairJob, ReverseRequest, Sale, WarrantyClaim } from '../src/lib/types.ts';
+import type { Customer, DaySession, Expense, InventoryUnit, Product, RepairJob, ReverseRequest, Sale, WarrantyClaim } from '../src/lib/types.ts';
 
 test('repair operations report calculates elapsed time and recorded parts/labour values without inventing revenue', () => {
   const job = {
@@ -281,4 +281,52 @@ test('repair parts report includes only posted inventory-ledger deductions and l
   assert.equal(rows[0].deductedBy, 'Admin');
   assert.equal(rows[0].reference, 'REP-001');
   assert.equal(buildRepairPartsConsumptionRows(repairs, transactions, products, '2026-12-08', '2026-12-08').length, 0);
+});
+
+
+test('customer sales and returns profile separates invoice sales, refund events, collections and all-time open credit', () => {
+  const sales = [{
+    id: 'sale-current', billNo: 'NFX-001', date: '2026-12-03T10:00:00.000Z',
+    customerId: 'customer-1', customerName: 'Customer One', total: 1000, amountPaid: 200,
+    status: 'completed', items: [{ qty: 2 }], refunds: [],
+  }, {
+    id: 'sale-exchange', billNo: 'NFX-002', date: '2026-12-04T10:00:00.000Z',
+    customerId: 'customer-1', customerName: 'Customer One', total: 400, amountPaid: 400,
+    status: 'exchanged', items: [{ qty: 1 }], refunds: [],
+  }, {
+    id: 'sale-refunded', billNo: 'NFX-OLD', date: '2026-11-20T10:00:00.000Z',
+    customerId: 'customer-1', customerName: 'Customer One', total: 300, amountPaid: 300,
+    status: 'refunded', items: [{ qty: 1 }],
+    refunds: [{ id: 'refund-old', date: '2026-12-08T10:00:00.000Z', amount: 150, cashAmount: 100, creditAmount: 50 }],
+  }, {
+    id: 'sale-reversed', billNo: 'NFX-REV', date: '2026-12-05T10:00:00.000Z',
+    customerId: 'customer-1', customerName: 'Customer One', total: 500, amountPaid: 500,
+    status: 'reversed', items: [{ qty: 1 }], refunds: [],
+  }, {
+    id: 'walk-in', billNo: 'NFX-WALK', date: '2026-12-05T10:00:00.000Z',
+    customerName: 'Walk-in customer', total: 200, amountPaid: 200,
+    status: 'completed', items: [{ qty: 1 }], refunds: [],
+  }] as unknown as Sale[];
+  const payments = [{
+    id: 'collection-1', customerId: 'customer-1', amount: 100, method: 'cash',
+    date: '2026-12-09T10:00:00.000Z',
+    allocations: [{ saleId: 'sale-current', billNo: 'NFX-001', amount: 100 }],
+  }, {
+    id: 'collection-2', customerId: 'customer-1', amount: 50, method: 'bank',
+    date: '2026-12-08T10:00:00.000Z',
+  }] as CustomerCreditPayment[];
+  const customers = [{ id: 'customer-1', name: 'Customer One' }] as Customer[];
+  const rows = buildCustomerSalesReturnRows(sales, payments, customers, '2026-12-01', '2026-12-10');
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].customerName, 'Customer One');
+  assert.equal(rows[0].salesBills, 2);
+  assert.equal(rows[0].unitsSold, 3);
+  assert.equal(rows[0].grossSales, 1400);
+  assert.equal(rows[0].refundEvents, 1);
+  assert.equal(rows[0].refundAmount, 150);
+  assert.equal(rows[0].netSales, 1250);
+  assert.equal(rows[0].creditCollections, 150);
+  assert.equal(rows[0].currentOutstanding, 700);
+  assert.equal(rows[0].lastPurchaseAt, '2026-12-04T10:00:00.000Z');
+  assert.equal(rows[0].lastCollectionAt, '2026-12-09T10:00:00.000Z');
 });
