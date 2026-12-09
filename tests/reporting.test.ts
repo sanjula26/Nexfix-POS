@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { buildDailySalesSummary } from '../src/lib/reporting.ts';
+import { buildDailySalesSummary, isRevenueBearingSale } from '../src/lib/reporting.ts';
 import type { Exchange, Sale, SaleRefund } from '../src/lib/types.ts';
 
 const makeSale = (overrides: Partial<Sale> = {}): Sale => ({
@@ -55,4 +55,11 @@ test('exchange refunds are assigned to the exchange date', () => {
   assert.equal(rows.length, 1);
   assert.equal(rows[0].refunds, 50);
   assert.equal(rows[0].netSales, -50);
+});
+
+test('revenue summaries include completed and exchanged bills but exclude refunded and reversed bills', () => {
+  assert.equal(isRevenueBearingSale(makeSale({ status: 'completed' })), true);
+  assert.equal(isRevenueBearingSale(makeSale({ status: 'exchanged' })), true);
+  assert.equal(isRevenueBearingSale(makeSale({ status: 'refunded' })), false);
+  assert.equal(isRevenueBearingSale(makeSale({ status: 'reversed' })), false);
 });
