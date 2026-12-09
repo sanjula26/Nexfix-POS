@@ -58,6 +58,8 @@ export default function ReportView() {
   const { reportType = '' } = useParams();
   const { state } = usePOS();
   const today = dkey(new Date());
+  const isCurrentSnapshot = ['item-wise-stock', 'expired-items', 'balance-overview'].includes(reportType);
+  const exportPeriod = isCurrentSnapshot ? 'current-snapshot' : (from || 'all') + '-to-' + (to || 'all');
   const [from, setFrom] = useState(dkey(new Date(Date.now() - 29 * 86400000)));
   const [to, setTo] = useState(today);
   const [search, setSearch] = useState('');
@@ -194,11 +196,11 @@ export default function ReportView() {
       }
       case 'item-wise-stock': {
         const products=state.products.filter(p=>p.active&&!p.isService).sort((a,b)=>a.name.localeCompare(b.name));
-        return {title:'Item Wise Stock Report',description:'Current stock by product. Values use the product’s current recorded cost and selling price.',columns:['Item','SKU','Category','On Hand','Unit Cost','Stock Cost Value','Selling Price','Stock Retail Value'],rows:products.map(p=>({id:p.id,values:[p.name,p.sku,p.category,p.stock,money(p.cost),money(p.stock*p.cost),money(p.price),money(p.stock*p.price)]}))};
+        return {title:'Item Wise Stock Report',description:'Current stock by product. Values use the product’s current recorded cost and selling price.',note:'Current on-hand snapshot only; historical stock quantities and values cannot be reconstructed from the available records.',columns:['Item','SKU','Category','On Hand','Unit Cost','Stock Cost Value','Selling Price','Stock Retail Value'],rows:products.map(p=>({id:p.id,values:[p.name,p.sku,p.category,p.stock,money(p.cost),money(p.stock*p.cost),money(p.price),money(p.stock*p.price)]}))};
       }
       case 'expired-items': {
         const expired=(state.units||[]).filter(unit=>unit.status==='in_stock'&&unit.expiryDate&&dkey(unit.expiryDate)<today).sort((a,b)=>(a.expiryDate||'').localeCompare(b.expiryDate||''));
-        return {title:'Expired Items Report',description:'Tracked individual units currently in stock whose recorded expiry date has passed. Untracked batch expiry is not included.',columns:['Product','IMEI / Serial','Expiry Date','Current Status','Cost'],rows:expired.map(unit=>({id:unit.id,values:[state.products.find(p=>p.id===unit.productId)?.name||'Unknown product',[unit.imei,unit.serial].filter(Boolean).join(' / ')||unit.id,dateText(unit.expiryDate||''),unit.status,money(unit.cost||0)]}))};
+        return {title:'Expired Items Report',description:'Tracked individual units currently in stock whose recorded expiry date has passed. Untracked batch expiry is not included.',note:'Current snapshot of tracked units in stock; the selected date range does not change current unit status.',columns:['Product','IMEI / Serial','Expiry Date','Current Status','Cost'],rows:expired.map(unit=>({id:unit.id,values:[state.products.find(p=>p.id===unit.productId)?.name||'Unknown product',[unit.imei,unit.serial].filter(Boolean).join(' / ')||unit.id,dateText(unit.expiryDate||''),unit.status,money(unit.cost||0)]}))};
       }
       case 'grn-selling': {
         const map=new Map<string,{name:string;received:number;purchaseCost:number;sold:number;salesValue:number;stock:number}>();
@@ -254,7 +256,7 @@ export default function ReportView() {
         const supplierReturns=(state.purchaseReturns||[]).reduce((sum,item)=>sum+Math.max(0,item.total),0);
         const supplierPayments=(state.supplierPayments||[]).reduce((sum,p)=>sum+p.amount,0);
         const payables=Math.round((receivedPurchases-supplierReturns-supplierPayments)*100)/100;
-        return {title:'Balance Overview',description:'Limited operational snapshot from recorded POS data; this is not a complete statutory balance sheet.',note:'This view excludes cash and bank balances, fixed assets, loans, taxes, opening balances and other accounting adjustments. Do not use it as a formal financial statement.',columns:['Balance Component','Recorded Amount','Basis'],rows:[{id:'stock',values:['Inventory at cost',money(stockValue),'Current product stock × current unit cost']},{id:'receivables',values:['Customer credit balances',money(receivables),'Sum of positive customer credit balances']},{id:'payables',values:['Net supplier balance',money(payables),'Received purchases less recorded supplier returns and payments; negative can indicate supplier credit; opening balances may be missing']}]};
+        return {title:'Balance Overview',description:'Limited operational snapshot from recorded POS data; this is not a complete statutory balance sheet.',note:'Current operational snapshot, not a historical balance report. It excludes cash and bank balances, fixed assets, loans, taxes, opening balances and other accounting adjustments. Do not use it as a formal financial statement.',columns:['Balance Component','Recorded Amount','Basis'],rows:[{id:'stock',values:['Inventory at cost',money(stockValue),'Current product stock × current unit cost']},{id:'receivables',values:['Customer credit balances',money(receivables),'Sum of positive customer credit balances']},{id:'payables',values:['Net supplier balance',money(payables),'Received purchases less recorded supplier returns and payments; negative can indicate supplier credit; opening balances may be missing']}]};
       }
       case 'repair-operations': {
         const rows = buildRepairOperationsRows(state.repairs || [], from, to, new Date().toISOString());
@@ -364,14 +366,14 @@ export default function ReportView() {
     return dataset.rows.filter(row=>!q||row.values.some(value=>String(value).toLowerCase().includes(q)));
   },[dataset.rows,search]);
   const glossary = buildReportGlossary(dataset);
-  const exportCsv=()=>downloadFile('NexFix-'+reportType+'-'+(from||'all')+'-to-'+(to||'all')+'.csv','\uFEFF'+[dataset.columns.map(csv).join(','),...filtered.map(row=>row.values.map(csv).join(','))].join('\r\n'),'text/csv;charset=utf-8');
-  const exportJson=()=>downloadFile('NexFix-'+reportType+'-'+(from||'all')+'-to-'+(to||'all')+'.json',JSON.stringify({
-    metadata:{report:dataset.title,description:dataset.description,note:dataset.note||null,glossary,reportType,dateRange:{from:from||null,to:to||null},generatedAt:new Date().toISOString(),search:search.trim()||null,rowCount:filtered.length},
+  const exportCsv=()=>downloadFile('NexFix-'+reportType+'-'+exportPeriod+'.csv','\uFEFF'+[dataset.columns.map(csv).join(','),...filtered.map(row=>row.values.map(csv).join(','))].join('\r\n'),'text/csv;charset=utf-8');
+  const exportJson=()=>downloadFile('NexFix-'+reportType+'-'+exportPeriod+'.json',JSON.stringify({
+    metadata:{report:dataset.title,description:dataset.description,note:dataset.note||null,glossary,reportType,dateRange:isCurrentSnapshot?null:{from:from||null,to:to||null},snapshot:isCurrentSnapshot,generatedAt:new Date().toISOString(),search:search.trim()||null,rowCount:filtered.length},
     columns:dataset.columns,
     rows:filtered.map(row=>Object.fromEntries(dataset.columns.map((column,index)=>[column,row.values[index]??null]))),
   },null,2),'application/json;charset=utf-8');
   const exportHtml=()=>{
-    const filename='NexFix-'+reportType+'-'+(from||'all')+'-to-'+(to||'all');
+    const filename='NexFix-'+reportType+'-'+exportPeriod;
     const header=dataset.columns.map(column=>'<th>'+htmlEscape(column)+'</th>').join('');
     const body=filtered.map(row=>'<tr>'+row.values.map(value=>'<td>'+htmlEscape(value)+'</td>').join('')+'</tr>').join('');
     const note=dataset.note?'<p class="note">'+htmlEscape(dataset.note)+'</p>':'';
@@ -383,7 +385,7 @@ export default function ReportView() {
   return (
     <div className="report-print">
       <PageHeading chip="Reports" chipTone="violet" title={dataset.title} sub={dataset.description} actions={<div className="flex flex-wrap gap-2"><ReportPrintButton/><button className="btn btn-outline" onClick={exportCsv} disabled={!filtered.length}><Download size={14}/> CSV (opens in Excel)</button><button className="btn btn-outline" onClick={exportJson} disabled={!filtered.length}><Download size={14}/> JSON</button><button className="btn btn-outline" onClick={exportHtml} disabled={!filtered.length}><Download size={14}/> HTML</button></div>}/>
-      <div className="card p-4 mb-5 flex flex-wrap items-end gap-3 no-print">
+      {!isCurrentSnapshot && <div className="card p-4 mb-5 flex flex-wrap items-end gap-3 no-print">
         <label className="text-xs font-semibold text-sub">From date<input type="date" className="input mt-1" value={from} max={to} onChange={event=>setFrom(event.target.value)}/></label>
         <label className="text-xs font-semibold text-sub">To date<input type="date" className="input mt-1" value={to} min={from} onChange={event=>setTo(event.target.value)}/></label>
         <div className="flex flex-wrap gap-1.5">
@@ -394,7 +396,8 @@ export default function ReportView() {
           <button type="button" className="btn btn-outline text-xs" onClick={()=>applyDatePreset('all')}>All time</button>
         </div>
         <div className="flex-1 min-w-[220px]"><SearchInput value={search} onChange={setSearch} placeholder="Search this report..."/></div>
-      </div>
+      </div>}
+      {isCurrentSnapshot && <div className="card p-3 mb-5 text-sm text-sub">Current snapshot — date range filtering is not available for this report.</div>}
       {dataset.note && <div className="card p-4 mb-5 border-amber-400/40 text-sm text-amber-800">{dataset.note}</div>}
       {glossary.length > 0 && <details className="card p-4 mb-5 no-print">
         <summary className="cursor-pointer text-sm font-bold text-ink">How to read this report</summary>
