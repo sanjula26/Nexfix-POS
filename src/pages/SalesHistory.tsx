@@ -7,6 +7,7 @@ import { SearchInput, Badge, Modal, EmptyState, PageHeading, Avatar } from '../c
 import ReceiptModal, { buildWhatsAppText, getSaleTenderPayments } from '../components/ReceiptModal';
 import { fmtRs, fmtDateTime, fmtNum, PAYMENT_LABEL, periodRange, inRange, salePayments, salePaymentLabel, openWhatsAppLink, normalizeWhatsAppPhone } from '../lib/utils';
 import type { Sale } from '../lib/types';
+import { isRevenueBearingSale } from '../lib/reporting';
 
 type RangeKey = 'today' | 'custom' | 'week' | 'month' | 'all';
 
@@ -43,7 +44,7 @@ export default function SalesHistory() {
       });
   }, [state.sales, search, range, paymentFilter, cashierFilter, customFrom, customTo]);
 
-  const revenue = rows.filter(s => s.status !== 'refunded' && s.status !== 'reversed').reduce((a, s) => a + s.total, 0);
+  const revenue = rows.filter(isRevenueBearingSale).reduce((a, s) => a + s.total, 0);
   const refunded = rows.filter(s => s.status === 'refunded').length;
   const reversed = rows.filter(s => s.status === 'reversed').length;
 
