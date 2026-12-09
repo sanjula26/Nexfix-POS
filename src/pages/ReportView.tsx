@@ -34,6 +34,26 @@ const inDateRange = (value: string, from: string, to: string) => {
   return (!from || day >= from) && (!to || day <= to);
 };
 
+/** Plain-language definitions are shown only when a report contains the related metric. */
+const buildReportGlossary = (dataset: Dataset): { term: string; meaning: string }[] => {
+  const context = [dataset.title, dataset.description, ...dataset.columns, dataset.note || ''].join(' ').toLowerCase();
+  const definitions: { matches: RegExp; term: string; meaning: string }[] = [
+    { matches: /sales value|gross sales|net sales|revenue/, term: 'Sales value', meaning: 'The sales amount included by this report. Check the report description and note for which bill statuses and dates are counted.' },
+    { matches: /gross profit|recorded profit|profit/, term: 'Profit', meaning: 'POS-recorded gross profit before shop operating expenses and tax. It is not the same as net profit.' },
+    { matches: /on hand|stock cost value|stock retail value|current stock/, term: 'On-hand stock', meaning: 'The quantity currently recorded in POS. Stock values use current product cost or selling price, not a historical stock snapshot.' },
+    { matches: /refund|reversal|return/, term: 'Refunds and reversals', meaning: 'Refund amounts come from saved refund records. A bill reversal or exchange adjustment is a different event and is not automatically cash refunded.' },
+    { matches: /outstanding|allocated settlements|credit balance/, term: 'Outstanding balance', meaning: 'The remaining customer amount after saved payment allocations. Read the report note to see whether this is a current all-time snapshot or selected-period activity.' },
+    { matches: /days since invoice/, term: 'Days since invoice', meaning: 'Elapsed calendar days from the invoice date. It is not an overdue-days calculation because a contractual due date is not stored.' },
+    { matches: /variance|expected cash|closing cash/, term: 'Cash variance', meaning: 'Counted closing cash minus expected cash. A positive value is over the expected amount; a negative value is short.' },
+    { matches: /turnaround|elapsed hours|completed at|delivered at/, term: 'Repair turnaround', meaning: 'Elapsed time from repair intake to the recorded completion or delivery time. It is not proof that a promised service deadline was met.' },
+    { matches: /warranty expires|warranty expiry/, term: 'Warranty expiry', meaning: 'Based on the expiry date saved on the tracked device unit. Missing unit expiry dates are not inferred from product-level warranty settings.' },
+    { matches: /imei|serial/, term: 'IMEI / serial', meaning: 'A device identifier stored against an individual tracked unit. It helps trace that unit, but this view may not include every historical event.' },
+  ];
+  return definitions.filter(definition => definition.matches.test(context))
+    .slice(0, 6)
+    .map(({ term, meaning }) => ({ term, meaning }));
+};
+
 export default function ReportView() {
   const { reportType = '' } = useParams();
   const { state } = usePOS();
@@ -343,9 +363,10 @@ export default function ReportView() {
     const q=search.trim().toLowerCase();
     return dataset.rows.filter(row=>!q||row.values.some(value=>String(value).toLowerCase().includes(q)));
   },[dataset.rows,search]);
+  const glossary = buildReportGlossary(dataset);
   const exportCsv=()=>downloadFile('NexFix-'+reportType+'-'+(from||'all')+'-to-'+(to||'all')+'.csv','\uFEFF'+[dataset.columns.map(csv).join(','),...filtered.map(row=>row.values.map(csv).join(','))].join('\r\n'),'text/csv;charset=utf-8');
   const exportJson=()=>downloadFile('NexFix-'+reportType+'-'+(from||'all')+'-to-'+(to||'all')+'.json',JSON.stringify({
-    metadata:{report:dataset.title,description:dataset.description,note:dataset.note||null,reportType,dateRange:{from:from||null,to:to||null},generatedAt:new Date().toISOString(),search:search.trim()||null,rowCount:filtered.length},
+    metadata:{report:dataset.title,description:dataset.description,note:dataset.note||null,glossary,reportType,dateRange:{from:from||null,to:to||null},generatedAt:new Date().toISOString(),search:search.trim()||null,rowCount:filtered.length},
     columns:dataset.columns,
     rows:filtered.map(row=>Object.fromEntries(dataset.columns.map((column,index)=>[column,row.values[index]??null]))),
   },null,2),'application/json;charset=utf-8');
@@ -354,7 +375,8 @@ export default function ReportView() {
     const header=dataset.columns.map(column=>'<th>'+htmlEscape(column)+'</th>').join('');
     const body=filtered.map(row=>'<tr>'+row.values.map(value=>'<td>'+htmlEscape(value)+'</td>').join('')+'</tr>').join('');
     const note=dataset.note?'<p class="note">'+htmlEscape(dataset.note)+'</p>':'';
-    const content='<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+htmlEscape(dataset.title)+'</title><style>body{font:14px Arial,sans-serif;margin:24px;color:#20242b}h1{font-size:22px}p{color:#555}.note{padding:12px;background:#fff8e6;border-left:4px solid #d99a22}.meta{margin:16px 0;padding:12px;background:#f4f6f8;border-radius:8px}table{border-collapse:collapse;width:100%;font-size:12px}th,td{border:1px solid #d8dde3;padding:8px;text-align:left;vertical-align:top}th{background:#eef1f5}tr:nth-child(even){background:#fafbfc}@media print{body{margin:8mm}table{font-size:10px}}</style></head><body><h1>'+htmlEscape(dataset.title)+'</h1><p>'+htmlEscape(dataset.description)+'</p>'+note+'<div class="meta">Date range: '+htmlEscape(from||'All recorded dates')+' to '+htmlEscape(to||'No end date')+' · Rows: '+filtered.length+' · Generated: '+htmlEscape(new Date().toLocaleString())+'</div><table><thead><tr>'+header+'</tr></thead><tbody>'+body+'</tbody></table></body></html>';
+    const guide=glossary.length?'<section class="guide"><h2>How to read this report</h2><ul>'+glossary.map(item=>'<li><strong>'+htmlEscape(item.term)+':</strong> '+htmlEscape(item.meaning)+'</li>').join('')+'</ul></section>':'';
+    const content='<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+htmlEscape(dataset.title)+'</title><style>body{font:14px Arial,sans-serif;margin:24px;color:#20242b}h1{font-size:22px}p{color:#555}.note{padding:12px;background:#fff8e6;border-left:4px solid #d99a22}.meta{margin:16px 0;padding:12px;background:#f4f6f8;border-radius:8px}.guide{margin:16px 0;padding:12px;background:#f4f6f8;border-radius:8px}.guide h2{font-size:16px}.guide li{margin:6px 0}table{border-collapse:collapse;width:100%;font-size:12px}th,td{border:1px solid #d8dde3;padding:8px;text-align:left;vertical-align:top}th{background:#eef1f5}tr:nth-child(even){background:#fafbfc}@media print{body{margin:8mm}table{font-size:10px}}</style></head><body><h1>'+htmlEscape(dataset.title)+'</h1><p>'+htmlEscape(dataset.description)+'</p>'+note+guide+'<div class="meta">Date range: '+htmlEscape(from||'All recorded dates')+' to '+htmlEscape(to||'No end date')+' · Rows: '+filtered.length+' · Generated: '+htmlEscape(new Date().toLocaleString())+'</div><table><thead><tr>'+header+'</tr></thead><tbody>'+body+'</tbody></table></body></html>';
     downloadFile(filename+'.html',content,'text/html;charset=utf-8');
   };
 
@@ -374,6 +396,12 @@ export default function ReportView() {
         <div className="flex-1 min-w-[220px]"><SearchInput value={search} onChange={setSearch} placeholder="Search this report..."/></div>
       </div>
       {dataset.note && <div className="card p-4 mb-5 border-amber-400/40 text-sm text-amber-800">{dataset.note}</div>}
+      {glossary.length > 0 && <details className="card p-4 mb-5 no-print">
+        <summary className="cursor-pointer text-sm font-bold text-ink">How to read this report</summary>
+        <dl className="mt-3 grid gap-3 sm:grid-cols-2">
+          {glossary.map(item => <div key={item.term}><dt className="text-xs font-bold text-ink">{item.term}</dt><dd className="mt-1 text-xs text-sub">{item.meaning}</dd></div>)}
+        </dl>
+      </details>}
       <div className="card overflow-hidden">
         {filtered.length===0?<div className="p-6"><EmptyState icon={<FileBarChart size={25}/>} title="No report rows found" sub="Try another date range or search term."/></div>:<div className="overflow-x-auto"><table className="w-full min-w-[760px]"><thead><tr>{dataset.columns.map(column=><th className="th" key={column}>{column}</th>)}</tr></thead><tbody>{filtered.map(row=><tr key={row.id}>{row.values.map((value,index)=><td className={index===0?'td font-semibold':'td'} key={index}>{value}</td>)}</tr>)}</tbody></table></div>}
       </div>
