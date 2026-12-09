@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { buildPurchaseCostHistoryRows, buildSupplierReturnReportRows } from '../src/lib/grnReports.ts';
+import { buildPurchaseCostHistoryRows, buildSupplierReturnReportRows, getPurchaseReportDate } from '../src/lib/grnReports.ts';
 import type { Purchase, PurchaseReturn } from '../src/lib/types.ts';
 
 test('purchase cost history uses processed GRN costs and subtracts partial returns', () => {
@@ -70,4 +70,13 @@ test('supplier return report flattens debit-note lines with source and audit det
   assert.equal(rows[0].by, 'Manager');
   assert.equal(rows[1].productName, 'Phone Case');
   assert.equal(rows[1].total, 40);
+});
+
+test('GRN receiving report uses processed date for received purchases and order date for pending POs', () => {
+  const received = { id: 'received-2', poNo: 'GRN-040', date: '2026-11-01T09:00:00.000Z', processedAt: '2026-12-09T11:30:00.000Z', supplierId: 's1', supplierName: 'Supplier', items: [], total: 0, status: 'received' } as Purchase;
+  const receivedLegacy = { ...received, id: 'received-legacy', processedAt: undefined } as Purchase;
+  const pending = { ...received, id: 'pending-2', date: '2026-11-02T09:00:00.000Z', processedAt: undefined, status: 'pending' } as Purchase;
+  assert.equal(getPurchaseReportDate(received), '2026-12-09T11:30:00.000Z');
+  assert.equal(getPurchaseReportDate(receivedLegacy), '2026-11-01T09:00:00.000Z');
+  assert.equal(getPurchaseReportDate(pending), '2026-11-02T09:00:00.000Z');
 });
