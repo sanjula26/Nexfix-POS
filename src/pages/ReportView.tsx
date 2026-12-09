@@ -5,7 +5,7 @@ import { usePOS } from '../lib/store';
 import { EmptyState, PageHeading, SearchInput } from '../components/ui';
 import { dkey, downloadFile, fmtDate, fmtRs } from '../lib/utils';
 import ReportPrintButton from '../components/ReportPrintButton';
-import { buildDailySalesSummary } from '../lib/reporting';
+import { buildDailySalesSummary, isRevenueBearingSale } from '../lib/reporting';
 import {
   buildRepairOperationsRows, buildWarrantyClaimRows, buildWarrantyExpiryRows,
   buildImeiTraceRows, buildDaySessionRows, buildExpenseRows,
@@ -40,7 +40,7 @@ export default function ReportView() {
   }, [reportType, today]);
 
   const dataset = useMemo<Dataset>(() => {
-    const sales = state.sales.filter(sale => sale.status === 'completed' && inDateRange(sale.date, from, to));
+    const sales = state.sales.filter(sale => isRevenueBearingSale(sale) && inDateRange(sale.date, from, to));
     const purchases = state.purchases.filter(purchase => purchase.status === 'received' && inDateRange(purchase.processedAt || purchase.date, from, to));
     const groupedItems = () => {
       const map = new Map<string, { name: string; qty: number; revenue: number; cost: number; profit: number }>();
