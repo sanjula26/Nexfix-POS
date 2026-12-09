@@ -225,6 +225,7 @@ export default function Reports() {
       { label: 'Item Wise Sales', detail: 'Quantity, sales value and cost by product', path: '/reports/view/item-wise-sales', permission: 'page:reports', icon: PackageCheck },
       { label: 'Cashier Performance', detail: 'Bills, units, sales and recorded profit by cashier', path: '/reports/view/cashier-wise-sales', permission: 'page:reports', icon: Users },
       { label: 'Payment Breakdown', detail: 'Cash, card, bank, mobile and credit payment totals', path: '/reports/view/payment-breakdown', permission: 'page:reports', icon: Wallet },
+      { label: 'Discount & Price Override Review', detail: 'Review bill discounts, line discounts and recorded price overrides by cashier', path: '/reports/view/discount-override-review', permission: 'page:reports', icon: ShieldCheck },
       { label: 'Sales by Hour', detail: 'Find the busiest hours using completed bills', path: '/reports/view/sales-by-hour', permission: 'page:reports', icon: CalendarDays },
       { label: 'Day End Reports', detail: 'Cashier sign-offs and tender breakdown', path: '/day-close-report', permission: 'page:reports', adminOnly: true, icon: ReceiptText },
       { label: 'Invoice Wise Sales', detail: 'Search bills, view invoices and reprint receipts', path: '/sales', permission: 'page:sales', icon: ReceiptText },
