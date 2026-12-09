@@ -10,12 +10,17 @@ import {
   buildRepairOperationsRows, buildWarrantyClaimRows, buildWarrantyExpiryRows,
   buildImeiTraceRows, buildDaySessionRows, buildExpenseRows,
   buildCustomerCreditOutstandingRows, buildCustomerCreditCollectionRows, buildDiscountOverrideRows,
+  buildRefundReversalRows,
 } from '../lib/operationsReports';
 
 type Cell = string | number;
 type ReportRow = { id: string; values: Cell[] };
 type Dataset = { title: string; description: string; columns: string[]; rows: ReportRow[]; note?: string };
-const csv = (value: unknown) => `"${String(value ?? '').replace(/"/g, '""')}"`;
+const csv = (value: unknown) => {
+  const raw = String(value ?? '');
+  const safe = typeof value === 'string' && /^[\\u0000-\\u0020]*[=+\\-@]/.test(raw) ? "'" + raw : raw;
+  return '"' + safe.replace(/"/g, '""') + '"';
+};
 const money = (value: number) => fmtRs(Number.isFinite(value) ? value : 0);
 const dateText = (value: string) => value ? fmtDate(value) : '—';
 const inDateRange = (value: string, from: string, to: string) => {
@@ -82,6 +87,16 @@ export default function ReportView() {
           note: 'Price-override flags show that the recorded sale price differed from the product price at sale time. No approver is inferred because the sale record has no structured approval field. Line discounts and bill discounts are displayed separately; recorded refunds are shown for review.',
           columns: ['Date','Bill','Cashier','Customer','Bill Status','Reviewed Items','Override Lines','Discounted Lines','Line Discount','Bill Discount','Bill Total','Recorded Refunds'],
           rows: rows.map(row=>({id:row.id,values:[dateText(row.date),row.billNo,row.cashierName,row.customerName,row.status.toUpperCase(),row.items,row.overrideLines,row.discountedLines,money(row.lineDiscount),money(row.billDiscount),money(row.billTotal),money(row.recordedRefunds)]})),
+        };
+      }
+      case 'refund-reversal-audit': {
+        const rows = buildRefundReversalRows(state.sales || [], state.reverseRequests || [], from, to);
+        return {
+          title: 'Refund & Reversal Audit Register',
+          description: 'A dated audit trail of customer refund events and bill-reversal requests, including who requested or reviewed each reversal.',
+          note: 'Refund Amount / Cash Refund / Credit Adjustment come only from saved refund events. An approved bill reversal is shown separately as Bill Value Reversed; it is not counted as cash refunded. Exchange adjustments are not added to refund totals. Older reversed bills without a saved reversal request have no reliable reversal timestamp and are not included.',
+          columns: ['Event Date','Event Type','Bill','Customer','Bill Status','Refund Amount','Bill Value Reversed','Cash Refund','Credit Adjustment','Payment Method','Actor','Requested By','Reviewed By','Reason','Branch Ref'],
+          rows: rows.map(row=>({id:row.id,values:[dateText(row.eventDate),row.eventType,row.billNo,row.customerName,row.billStatus.toUpperCase(),money(row.refundAmount),money(row.billValueReversed),money(row.cashAmount),money(row.creditAmount),row.paymentMethod,row.actor||'—',row.requestedBy||'—',row.reviewedBy||'—',row.reason||'—',row.branchId||'—']})),
         };
       }
       case 'cashier-wise-sales': {
@@ -282,11 +297,16 @@ export default function ReportView() {
     const q=search.trim().toLowerCase();
     return dataset.rows.filter(row=>!q||row.values.some(value=>String(value).toLowerCase().includes(q)));
   },[dataset.rows,search]);
-  const exportCsv=()=>downloadFile(`NexFix-${reportType}-${from}-to-${to}.csv`,[dataset.columns.map(csv).join(','),...filtered.map(row=>row.values.map(csv).join(','))].join('\n'),'text/csv;charset=utf-8');
+  const exportCsv=()=>downloadFile('NexFix-'+reportType+'-'+(from||'all')+'-to-'+(to||'all')+'.csv','\\uFEFF'+[dataset.columns.map(csv).join(','),...filtered.map(row=>row.values.map(csv).join(','))].join('\\r\\n'),'text/csv;charset=utf-8');
+  const exportJson=()=>downloadFile('NexFix-'+reportType+'-'+(from||'all')+'-to-'+(to||'all')+'.json',JSON.stringify({
+    metadata:{report:dataset.title,reportType,dateRange:{from:from||null,to:to||null},generatedAt:new Date().toISOString(),search:search.trim()||null,rowCount:filtered.length},
+    columns:dataset.columns,
+    rows:filtered.map(row=>Object.fromEntries(dataset.columns.map((column,index)=>[column,row.values[index]??null]))),
+  },null,2),'application/json;charset=utf-8');
 
   return (
     <div className="report-print">
-      <PageHeading chip="Reports" chipTone="violet" title={dataset.title} sub={dataset.description} actions={<div className="flex flex-wrap gap-2"><ReportPrintButton/><button className="btn btn-outline" onClick={exportCsv} disabled={!filtered.length}><Download size={14}/> Export CSV</button></div>}/>
+      <PageHeading chip="Reports" chipTone="violet" title={dataset.title} sub={dataset.description} actions={<div className="flex flex-wrap gap-2"><ReportPrintButton/><button className="btn btn-outline" onClick={exportCsv} disabled={!filtered.length}><Download size={14}/> CSV (Excel)</button><button className="btn btn-outline" onClick={exportJson} disabled={!filtered.length}><Download size={14}/> JSON</button></div>}/>
       <div className="card p-4 mb-5 flex flex-wrap items-end gap-3 no-print">
         <label className="text-xs font-semibold text-sub">From date<input type="date" className="input mt-1" value={from} max={to} onChange={event=>setFrom(event.target.value)}/></label>
         <label className="text-xs font-semibold text-sub">To date<input type="date" className="input mt-1" value={to} min={from} onChange={event=>setTo(event.target.value)}/></label>
