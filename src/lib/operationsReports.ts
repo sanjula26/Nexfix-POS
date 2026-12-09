@@ -22,6 +22,43 @@ const daysBetween = (from: string, to: string): number => {
   return Math.floor((end - start) / 86400000);
 };
 
+export interface DiscountOverrideReviewRow {
+  id: string; billNo: string; date: string; cashierName: string; customerName: string;
+  status: string; items: string; overrideLines: number; discountedLines: number;
+  lineDiscount: number; billDiscount: number; billTotal: number; recordedRefunds: number;
+}
+
+/** Audit view of recorded discount/price-override flags; it does not infer approval. */
+export function buildDiscountOverrideRows(sales: readonly Sale[], from: string, to: string): DiscountOverrideReviewRow[] {
+  return sales.filter(sale => inRange(sale.date, from, to)).flatMap(sale => {
+    const reviewedItems = sale.items.filter(item => item.priceOverridden || safeMoney(item.discount) > 0);
+    const billDiscount = safeMoney(sale.discount);
+    if (!reviewedItems.length && billDiscount <= 0) return [];
+    const items = reviewedItems.map(item => {
+      const flags = [
+        item.priceOverridden ? 'price override' : '',
+        safeMoney(item.discount) > 0 ? 'line discount Rs ' + safeMoney(item.discount).toFixed(2) : '',
+      ].filter(Boolean).join(', ');
+      return item.name + ' ×' + safeQty(item.qty) + ' (' + flags + ')';
+    }).join('; ') || 'Bill-level discount only';
+    return [{
+      id: sale.id,
+      billNo: sale.billNo,
+      date: sale.date,
+      cashierName: sale.cashierName || 'Unassigned cashier',
+      customerName: sale.customerName || 'Walk-in customer',
+      status: sale.status,
+      items,
+      overrideLines: reviewedItems.filter(item => item.priceOverridden).length,
+      discountedLines: reviewedItems.filter(item => safeMoney(item.discount) > 0).length,
+      lineDiscount: reviewedItems.reduce((sum, item) => sum + safeMoney(item.discount), 0),
+      billDiscount,
+      billTotal: safeMoney(sale.total),
+      recordedRefunds: (sale.refunds || []).reduce((sum, refund) => sum + safeMoney(refund.amount), 0),
+    }];
+  }).sort((a, b) => b.date.localeCompare(a.date) || a.billNo.localeCompare(b.billNo));
+}
+
 export interface RepairOperationsRow {
   id: string; jobNo: string; receivedAt: string; customerName: string; device: string;
   imeiOrSerial: string; technicianName: string; status: string; promisedAt: string;
