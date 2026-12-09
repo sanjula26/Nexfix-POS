@@ -41,6 +41,11 @@ const safeQty = (value: number): number =>
 const safeMoney = (value: number): number =>
   Number.isFinite(value) ? Math.max(0, value) : 0;
 
+/** Received purchases are dated by the actual processing time; pending POs use order date. */
+export function getPurchaseReportDate(purchase: Pick<Purchase, 'status' | 'processedAt' | 'date'>): string {
+  return purchase.status === 'received' ? purchase.processedAt || purchase.date : purchase.date;
+}
+
 /** Read-only history of processed GRN item costs, net of recorded supplier returns. */
 export function buildPurchaseCostHistoryRows(
   purchases: readonly Purchase[],
