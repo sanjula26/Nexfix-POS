@@ -11,6 +11,7 @@ import {
   buildImeiTraceRows, buildDaySessionRows, buildExpenseRows,
   buildCustomerCreditOutstandingRows, buildCustomerCreditCollectionRows, buildDiscountOverrideRows,
   buildRefundReversalRows,
+  buildStockAdjustmentRows,
 } from '../lib/operationsReports';
 
 type Cell = string | number;
@@ -173,6 +174,16 @@ export default function ReportView() {
       case 'inventory-movements': {
         const movements = (state.inventoryTransactions || []).filter(tx => inDateRange(tx.occurredAt, from, to)).sort((a,b)=>b.occurredAt.localeCompare(a.occurredAt));
         return { title: 'Inventory Movement History', description: 'Recorded stock receipts, sales, returns, adjustments and other inventory movements. Quantities are signed: positive adds stock and negative removes stock.', columns: ['Date & Time','Product','Movement','Quantity','Reference','Processed By','Reason'], rows: movements.map(tx=>({id:tx.id,values:[dateText(tx.occurredAt)+' '+new Date(tx.occurredAt).toLocaleTimeString(),state.products.find(p=>p.id===tx.productId)?.name||'Unknown product',tx.type,tx.quantity,tx.referenceNo||tx.referenceId||'—',tx.by||'—',tx.reason||'—']})) };
+      }
+      case 'stock-adjustment-register': {
+        const rows = buildStockAdjustmentRows(state.inventoryTransactions || [], state.products || [], from, to);
+        return {
+          title: 'Stock Adjustment & Unit Deletion Register',
+          description: 'A dated register of manual stock increases/decreases and tracked inventory-unit deletions, using the immutable inventory ledger.',
+          note: 'Only STOCK_ADJUSTMENT and UNIT_DELETE ledger events are included; receipts, sales, refunds, exchanges and supplier returns are kept separate. The current ledger does not store a historical unit-cost snapshot or a structured reason for manual adjustments, so this report shows signed quantities only and labels generic reasons as Not captured at source. It is not yet a monetary shrinkage valuation.',
+          columns: ['Date & Time','Product','Event Type','Signed Quantity','Direction','Reference','Recorded By','Reason','Tracked Units'],
+          rows: rows.map(row=>({id:row.id,values:[dateText(row.date)+' '+new Date(row.date).toLocaleTimeString(),row.productName,row.eventType,row.quantity,row.direction,row.reference||'—',row.by,row.reason,row.trackedUnitCount||'—']})),
+        };
       }
       case 'supplier-purchase-history': {
         const map = new Map<string,{name:string;grns:number;units:number;value:number;returns:number;payments:number}>();
