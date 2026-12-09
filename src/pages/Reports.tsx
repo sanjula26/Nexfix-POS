@@ -260,6 +260,7 @@ export default function Reports() {
     ]},
     { title: 'Service & Finance Controls', description: 'Repair operations, device warranty, cash sessions, expenses and customer credit', items: [
       { label: 'Repair Operations', detail: 'Job status, technician, device trace and turnaround time', path: '/reports/view/repair-operations', permission: 'page:reports', icon: Wrench },
+      { label: 'Repair Parts Consumption', detail: 'Actual stock deductions by repair job, device, IMEI and technician', path: '/reports/view/repair-parts-consumption', permission: 'page:reports', icon: Wrench },
       { label: 'Warranty Claims', detail: 'Claim history, resolution and closure time', path: '/reports/view/warranty-claims', permission: 'page:reports', icon: ShieldCheck },
       { label: 'Warranty Expiry', detail: 'Tracked units with upcoming or expired warranty dates', path: '/reports/view/warranty-expiry', permission: 'page:reports', icon: ShieldCheck },
       { label: 'IMEI / Serial Trace', detail: 'Device unit history from receipt through sale and warranty', path: '/reports/view/imei-serial-trace', permission: 'page:reports', icon: Smartphone },
