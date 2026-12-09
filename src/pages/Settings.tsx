@@ -453,9 +453,10 @@ export default function Settings() {
     // Subscribe first, then retrieve a callback that may have arrived before React mounted.
     const handledCallbacks = new Set<string>();
     const completeCallback = async (callback: { code: string; flowId?: string; audience?: 'admin' | 'staff' }) => {
+      if (callback.audience !== 'admin' && callback.audience !== 'staff') return;
       const code = callback.code?.trim() || '';
       if (!code) return;
-      const audience = callback.audience || 'admin';
+      const audience = callback.audience;
       const key = `${audience}:${code}`;
       if (handledCallbacks.has(key)) return;
       handledCallbacks.add(key);
