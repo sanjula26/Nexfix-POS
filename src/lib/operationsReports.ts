@@ -1,5 +1,6 @@
 import type { DaySession, Expense, InventoryUnit, Product, RepairJob, ReverseRequest, Sale, WarrantyClaim } from './types';
 import type { CustomerCreditPayment } from './customerCredit.ts';
+import type { InventoryTransaction } from './inventoryLedger.ts';
 import { getOpenCreditInvoiceBalance } from './customerCredit.ts';
 import { dkey } from './utils.ts';
 
@@ -304,4 +305,48 @@ export function buildRefundReversalRows(
     }
   }
   return rows.sort((a, b) => b.eventDate.localeCompare(a.eventDate) || a.id.localeCompare(b.id));
+}
+
+
+export interface StockAdjustmentReportRow {
+  id: string;
+  date: string;
+  productId: string;
+  productName: string;
+  eventType: string;
+  quantity: number;
+  direction: string;
+  reference: string;
+  by: string;
+  reason: string;
+  trackedUnitCount: number;
+}
+
+/**
+ * Read-only register of explicit stock adjustments and tracked-unit deletions.
+ * It intentionally does not estimate historical value from today's product cost.
+ */
+export function buildStockAdjustmentRows(
+  transactions: readonly InventoryTransaction[],
+  products: readonly Product[],
+  from: string,
+  to: string,
+): StockAdjustmentReportRow[] {
+  const productNames = new Map(products.map(product => [product.id, product.name]));
+  return transactions
+    .filter(tx => (tx.type === 'STOCK_ADJUSTMENT' || tx.type === 'UNIT_DELETE') && inRange(tx.occurredAt, from, to))
+    .map(tx => ({
+      id: tx.id,
+      date: tx.occurredAt,
+      productId: tx.productId,
+      productName: productNames.get(tx.productId) || 'Unknown product',
+      eventType: tx.type === 'UNIT_DELETE' ? 'Tracked unit deletion' : 'Stock adjustment',
+      quantity: Number.isFinite(tx.quantity) ? tx.quantity : 0,
+      direction: tx.quantity > 0 ? 'Stock increased' : 'Stock decreased',
+      reference: tx.referenceNo || tx.referenceId || '',
+      by: tx.by || 'Unassigned',
+      reason: tx.reason && tx.reason !== 'Stock adjustment' ? tx.reason : 'Not captured at source',
+      trackedUnitCount: tx.unitIds?.length || 0,
+    }))
+    .sort((a, b) => b.date.localeCompare(a.date) || a.id.localeCompare(b.id));
 }
