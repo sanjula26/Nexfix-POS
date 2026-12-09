@@ -382,7 +382,7 @@ export default function ReportView() {
 
   return (
     <div className="report-print">
-      <PageHeading chip="Reports" chipTone="violet" title={dataset.title} sub={dataset.description} actions={<div className="flex flex-wrap gap-2"><ReportPrintButton/><button className="btn btn-outline" onClick={exportCsv} disabled={!filtered.length}><Download size={14}/> CSV (Excel)</button><button className="btn btn-outline" onClick={exportJson} disabled={!filtered.length}><Download size={14}/> JSON</button><button className="btn btn-outline" onClick={exportHtml} disabled={!filtered.length}><Download size={14}/> HTML</button></div>}/>
+      <PageHeading chip="Reports" chipTone="violet" title={dataset.title} sub={dataset.description} actions={<div className="flex flex-wrap gap-2"><ReportPrintButton/><button className="btn btn-outline" onClick={exportCsv} disabled={!filtered.length}><Download size={14}/> CSV (opens in Excel)</button><button className="btn btn-outline" onClick={exportJson} disabled={!filtered.length}><Download size={14}/> JSON</button><button className="btn btn-outline" onClick={exportHtml} disabled={!filtered.length}><Download size={14}/> HTML</button></div>}/>
       <div className="card p-4 mb-5 flex flex-wrap items-end gap-3 no-print">
         <label className="text-xs font-semibold text-sub">From date<input type="date" className="input mt-1" value={from} max={to} onChange={event=>setFrom(event.target.value)}/></label>
         <label className="text-xs font-semibold text-sub">To date<input type="date" className="input mt-1" value={to} min={from} onChange={event=>setTo(event.target.value)}/></label>
