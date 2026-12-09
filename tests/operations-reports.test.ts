@@ -5,8 +5,10 @@ import {
   buildImeiTraceRows, buildDaySessionRows, buildExpenseRows,
   buildCustomerCreditOutstandingRows, buildCustomerCreditCollectionRows, buildDiscountOverrideRows,
   buildRefundReversalRows,
+  buildStockAdjustmentRows,
 } from '../src/lib/operationsReports.ts';
 import type { CustomerCreditPayment } from '../src/lib/customerCredit.ts';
+import type { InventoryTransaction } from '../src/lib/inventoryLedger.ts';
 import type { DaySession, Expense, InventoryUnit, Product, RepairJob, ReverseRequest, Sale, WarrantyClaim } from '../src/lib/types.ts';
 
 test('repair operations report calculates elapsed time and recorded parts/labour values without inventing revenue', () => {
@@ -214,4 +216,37 @@ test('refund and reversal audit separates actual refund tender from reversed bil
   assert.equal(pending.billValueReversed, 0);
   assert.equal(pending.eventType, 'Bill reversal request · pending');
   assert.equal(buildRefundReversalRows(sales, requests, '2026-12-07', '2026-12-08').length, 1);
+});
+
+
+test('stock adjustment register includes only ledger adjustments and tracked-unit deletions without inventing value or reason', () => {
+  const transactions = [{
+    id: 'adjust-up', type: 'STOCK_ADJUSTMENT', productId: 'p1', quantity: 5,
+    occurredAt: '2026-12-08T10:00:00.000Z', by: 'Admin', reason: 'Stock adjustment',
+  }, {
+    id: 'adjust-down', type: 'STOCK_ADJUSTMENT', productId: 'p1', quantity: -2,
+    occurredAt: '2026-12-07T10:00:00.000Z', by: 'Manager', reason: 'Stock adjustment',
+  }, {
+    id: 'unit-delete', type: 'UNIT_DELETE', productId: 'p2', quantity: -1,
+    occurredAt: '2026-12-09T10:00:00.000Z', by: 'Admin', reason: 'Inventory unit deleted',
+    referenceId: 'unit-1', unitIds: ['unit-1'],
+  }, {
+    id: 'sale', type: 'SALE', productId: 'p1', quantity: -4,
+    occurredAt: '2026-12-09T11:00:00.000Z', by: 'Cashier',
+  }] as InventoryTransaction[];
+  const products = [{ id: 'p1', name: 'Phone X' }, { id: 'p2', name: 'Phone Y' }] as Product[];
+  const rows = buildStockAdjustmentRows(transactions, products, '2026-12-07', '2026-12-09');
+  assert.equal(rows.length, 3);
+  assert.equal(rows[0].id, 'unit-delete');
+  assert.equal(rows[0].eventType, 'Tracked unit deletion');
+  assert.equal(rows[0].quantity, -1);
+  assert.equal(rows[0].trackedUnitCount, 1);
+  assert.equal(rows[0].reason, 'Inventory unit deleted');
+  assert.equal(rows[1].quantity, 5);
+  assert.equal(rows[1].direction, 'Stock increased');
+  assert.equal(rows[1].reason, 'Not captured at source');
+  assert.equal(rows[2].quantity, -2);
+  assert.equal(rows[2].direction, 'Stock decreased');
+  assert.equal(rows[2].by, 'Manager');
+  assert.equal(buildStockAdjustmentRows(transactions, products, '2026-12-08', '2026-12-08').length, 1);
 });
