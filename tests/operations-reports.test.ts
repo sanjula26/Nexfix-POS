@@ -3,7 +3,7 @@ import test from 'node:test';
 import {
   buildRepairOperationsRows, buildWarrantyClaimRows, buildWarrantyExpiryRows,
   buildImeiTraceRows, buildDaySessionRows, buildExpenseRows,
-  buildCustomerCreditOutstandingRows, buildCustomerCreditCollectionRows,
+  buildCustomerCreditOutstandingRows, buildCustomerCreditCollectionRows, buildDiscountOverrideRows,
 } from '../src/lib/operationsReports.ts';
 import type { CustomerCreditPayment } from '../src/lib/customerCredit.ts';
 import type { DaySession, Expense, InventoryUnit, Product, RepairJob, Sale, WarrantyClaim } from '../src/lib/types.ts';
@@ -126,4 +126,35 @@ test('customer credit collection history preserves payment dates, invoice alloca
   assert.equal(rows[1].invoiceReferences, 'Unallocated / legacy');
   assert.equal(rows[1].unallocatedAmount, 100);
   assert.equal(buildCustomerCreditCollectionRows(payments, customers, '2026-12-04', '2026-12-31').length, 1);
+});
+
+test('discount and price override review preserves line and bill discounts without inferring approvals', () => {
+  const sales = [{
+    id: 'sale-override', billNo: 'NFX-OVR-1', date: '2026-12-08T10:00:00.000Z',
+    cashierId: 'cashier-1', cashierName: 'Cashier One', customerName: 'Customer',
+    items: [
+      { productId: 'p1', name: 'Phone', qty: 1, price: 900, cost: 700, priceOverridden: true, discount: 20 },
+      { productId: 'p2', name: 'Case', qty: 2, price: 50, cost: 20 },
+    ],
+    subtotal: 1000, discount: 15, tax: 0, total: 965, payment: 'cash',
+    amountPaid: 965, change: 0, profit: 225, status: 'completed',
+    refunds: [{ id: 'refund-1', date: '2026-12-09T09:00:00.000Z', amount: 10 }],
+  }, {
+    id: 'sale-bill-discount', billNo: 'NFX-OVR-2', date: '2026-12-07T10:00:00.000Z',
+    cashierId: 'cashier-2', cashierName: 'Cashier Two', customerName: 'Walk-in',
+    items: [{ productId: 'p3', name: 'Mouse', qty: 1, price: 100, cost: 60 }],
+    subtotal: 100, discount: 5, tax: 0, total: 95, payment: 'cash',
+    amountPaid: 95, change: 0, profit: 40, status: 'refunded',
+  }] as Sale[];
+  const rows = buildDiscountOverrideRows(sales, '2026-12-01', '2026-12-09');
+  assert.equal(rows.length, 2);
+  assert.equal(rows[0].billNo, 'NFX-OVR-1');
+  assert.equal(rows[0].overrideLines, 1);
+  assert.equal(rows[0].discountedLines, 1);
+  assert.equal(rows[0].lineDiscount, 20);
+  assert.equal(rows[0].billDiscount, 15);
+  assert.equal(rows[0].recordedRefunds, 10);
+  assert.equal(rows[1].items, 'Bill-level discount only');
+  assert.equal(rows[1].status, 'refunded');
+  assert.equal(buildDiscountOverrideRows(sales, '2026-12-08', '2026-12-09').length, 1);
 });
