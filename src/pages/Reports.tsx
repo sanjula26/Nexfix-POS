@@ -239,6 +239,7 @@ export default function Reports() {
       { label: 'GRN Reports', detail: 'Received and pending goods-received records', path: '/grn-report', permission: 'page:purchases', icon: ClipboardList },
       { label: 'GRN And Selling Reports', detail: 'Compare received quantities, sold quantities and current stock', path: '/reports/view/grn-selling', permission: 'page:reports', icon: GitCompareArrows },
       { label: 'Stock Movement History', detail: 'Receipts, sales, returns and manual stock adjustments', path: '/reports/view/inventory-movements', permission: 'page:inventory', icon: ClipboardList },
+      { label: 'Stock Adjustment Register', detail: 'Signed manual stock changes and tracked-unit deletions from the immutable ledger', path: '/reports/view/stock-adjustment-register', permission: 'page:reports', icon: ClipboardList },
     ]},
     { title: 'Profit Reports', description: 'Gross profit based on recorded sale line costs and prices', items: [
       { label: 'Item Wise Profits', detail: 'Gross profit grouped by product', path: '/reports/view/item-wise-profits', permission: 'page:reports', icon: TrendingUp },
