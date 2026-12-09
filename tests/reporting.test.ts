@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { buildDailySalesSummary } from '../src/lib/reporting.ts';
-import type { Exchange, Sale } from '../src/lib/types.ts';
+import type { Exchange, Sale, SaleRefund } from '../src/lib/types.ts';
 
 const makeSale = (overrides: Partial<Sale> = {}): Sale => ({
   id: 'sale-1',
@@ -26,7 +26,7 @@ const makeSale = (overrides: Partial<Sale> = {}): Sale => ({
 
 test('daily sales assigns each refund to its recorded refund date', () => {
   const sale = makeSale({
-    refunds: [{ id: 'refund-1', date: '2026-12-02T09:00:00.000Z', amount: 35 } as Sale['refunds'][number]],
+    refunds: [{ id: 'refund-1', date: '2026-12-02T09:00:00.000Z', amount: 35 } as SaleRefund],
   });
   const rows = buildDailySalesSummary([sale], [], '2026-12-01', '2026-12-02');
   assert.equal(rows.length, 2);
