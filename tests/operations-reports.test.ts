@@ -3,7 +3,7 @@ import test from 'node:test';
 import {
   buildRepairOperationsRows, buildWarrantyClaimRows, buildWarrantyExpiryRows,
   buildImeiTraceRows, buildDaySessionRows, buildExpenseRows,
-  buildCustomerCreditOutstandingRows,
+  buildCustomerCreditOutstandingRows, buildCustomerCreditCollectionRows,
 } from '../src/lib/operationsReports.ts';
 import type { CustomerCreditPayment } from '../src/lib/customerCredit.ts';
 import type { DaySession, Expense, InventoryUnit, Product, RepairJob, Sale, WarrantyClaim } from '../src/lib/types.ts';
@@ -97,4 +97,33 @@ test('customer credit outstanding report subtracts allocated settlements without
   assert.equal(rows[0].settledAmount,300);
   assert.equal(rows[0].lastCollectionAt,'2026-12-05T10:00:00.000Z');
   assert.equal(rows[0].daysSinceInvoice,9);
+});
+
+ 
+test('customer credit collection history preserves payment dates, invoice allocations and legacy unallocated payments', () => {
+  const customers = [{ id: 'customer-1', name: 'Customer One' }];
+  const payments = [{
+    id: 'payment-2', customerId: 'customer-1', amount: 500, method: 'cash',
+    methods: [{ method: 'cash', amount: 300 }, { method: 'card', amount: 200 }],
+    date: '2026-12-05T10:00:00.000Z', by: 'Cashier Two', branchId: 'branch-a',
+    allocations: [
+      { saleId: 'sale-1', billNo: 'NFX-001', amount: 300 },
+      { saleId: 'sale-2', billNo: 'NFX-002', amount: 150 },
+    ],
+  }, {
+    id: 'payment-1', customerId: 'customer-1', amount: 100, method: 'bank',
+    date: '2026-12-03T10:00:00.000Z', by: 'Admin',
+  }] as CustomerCreditPayment[];
+  const rows = buildCustomerCreditCollectionRows(payments, customers, '2026-12-01', '2026-12-31');
+  assert.equal(rows.length, 2);
+  assert.equal(rows[0].id, 'payment-2');
+  assert.equal(rows[0].customerName, 'Customer One');
+  assert.equal(rows[0].paymentMethod, 'cash + card');
+  assert.equal(rows[0].invoiceReferences, 'NFX-001, NFX-002');
+  assert.equal(rows[0].allocatedAmount, 450);
+  assert.equal(rows[0].unallocatedAmount, 50);
+  assert.equal(rows[0].branchId, 'branch-a');
+  assert.equal(rows[1].invoiceReferences, 'Unallocated / legacy');
+  assert.equal(rows[1].unallocatedAmount, 100);
+  assert.equal(buildCustomerCreditCollectionRows(payments, customers, '2026-12-04', '2026-12-31').length, 1);
 });
