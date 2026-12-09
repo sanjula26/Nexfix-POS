@@ -9,7 +9,7 @@ import { buildDailySalesSummary } from '../lib/reporting';
 import {
   buildRepairOperationsRows, buildWarrantyClaimRows, buildWarrantyExpiryRows,
   buildImeiTraceRows, buildDaySessionRows, buildExpenseRows,
-  buildCustomerCreditOutstandingRows,
+  buildCustomerCreditOutstandingRows, buildCustomerCreditCollectionRows,
 } from '../lib/operationsReports';
 
 type Cell = string | number;
@@ -32,7 +32,7 @@ export default function ReportView() {
   const [search, setSearch] = useState('');
 
   useEffect(() => {
-    const allHistory = ['warranty-claims', 'imei-serial-trace', 'customer-credit-outstanding'].includes(reportType);
+    const allHistory = ['warranty-claims', 'imei-serial-trace', 'customer-credit-outstanding', 'customer-credit-collections'].includes(reportType);
     const futureWindow = reportType === 'warranty-expiry';
     setFrom(allHistory ? '' : dkey(new Date(Date.now() - 29 * 86400000)));
     setTo(futureWindow ? dkey(new Date(Date.now() + 30 * 86400000)) : today);
@@ -241,6 +241,16 @@ export default function ReportView() {
           description: 'Recorded expenses by date, category, payment method, staff member and branch reference.',
           columns: ['Date','Category','Description','Amount','Payment Method','Recorded By','Branch Ref'],
           rows: rows.map(row=>({id:row.id,values:[dateText(row.date),row.category,row.note||'—',money(row.amount),row.paymentMethod,row.by,row.branchId||'—']})),
+        };
+      }
+      case 'customer-credit-collections': {
+        const rows = buildCustomerCreditCollectionRows(state.customerCreditPayments || [], state.customers || [], from, to);
+        return {
+          title: 'Customer Credit Collection History',
+          description: 'Recorded customer credit settlements with payment method, linked invoices, collector and branch reference.',
+          note: 'Rows show saved collection records. Unallocated / legacy entries are kept visible; they are not silently assigned to invoices.',
+          columns: ['Collection Date','Customer','Collected Amount','Payment Method','Invoice References','Allocated Amount','Unallocated Amount','Collected By','Branch Ref','Note'],
+          rows: rows.map(row=>({id:row.id,values:[dateText(row.date),row.customerName,money(row.amount),row.paymentMethod,row.invoiceReferences,money(row.allocatedAmount),money(row.unallocatedAmount),row.collectedBy,row.branchId||'—',row.note||'—']})),
         };
       }
       case 'customer-credit-outstanding': {
