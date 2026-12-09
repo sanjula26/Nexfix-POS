@@ -1,7 +1,8 @@
-import type { DaySession, Expense, InventoryUnit, Product, RepairJob, ReverseRequest, Sale, WarrantyClaim } from './types';
+import type { Customer, DaySession, Expense, InventoryUnit, Product, RepairJob, ReverseRequest, Sale, WarrantyClaim } from './types';
 import type { CustomerCreditPayment } from './customerCredit.ts';
 import type { InventoryTransaction } from './inventoryLedger.ts';
 import { getOpenCreditInvoiceBalance } from './customerCredit.ts';
+import { isRevenueBearingSale } from './reporting.ts';
 import { dkey } from './utils.ts';
 
 const inRange = (value: string, from: string, to: string) => {
@@ -213,6 +214,101 @@ export function buildCustomerCreditOutstandingRows(sales: readonly Sale[], payme
       daysSinceInvoice:Math.max(0,daysBetween(sale.date,today)),
     };
   }).filter(row=>row.outstanding>0.009).sort((a,b)=>b.invoiceDate.localeCompare(a.invoiceDate));
+}
+
+
+export interface CustomerSalesReturnRow {
+  id: string;
+  customerName: string;
+  salesBills: number;
+  unitsSold: number;
+  grossSales: number;
+  refundEvents: number;
+  refundAmount: number;
+  netSales: number;
+  creditCollections: number;
+  currentOutstanding: number;
+  lastPurchaseAt: string;
+  lastCollectionAt: string;
+}
+
+/**
+ * Customer activity by recorded event date. Current outstanding is an all-time
+ * snapshot from completed credit invoices and saved allocations; walk-in sales
+ * without a customer ID are intentionally not guessed into customer profiles.
+ */
+export function buildCustomerSalesReturnRows(
+  sales: readonly Sale[],
+  payments: readonly CustomerCreditPayment[],
+  customers: readonly Pick<Customer, 'id' | 'name'>[],
+  from: string,
+  to: string,
+): CustomerSalesReturnRow[] {
+  type MutableRow = Omit<CustomerSalesReturnRow, 'netSales'>;
+  const customerNames = new Map(customers.map(customer => [customer.id, customer.name]));
+  const rows = new Map<string, MutableRow>();
+  const getRow = (customerId: string, fallbackName: string): MutableRow => {
+    const existing = rows.get(customerId);
+    if (existing) return existing;
+    const created: MutableRow = {
+      id: customerId,
+      customerName: customerNames.get(customerId) || fallbackName || 'Unknown customer',
+      salesBills: 0,
+      unitsSold: 0,
+      grossSales: 0,
+      refundEvents: 0,
+      refundAmount: 0,
+      creditCollections: 0,
+      currentOutstanding: 0,
+      lastPurchaseAt: '',
+      lastCollectionAt: '',
+    };
+    rows.set(customerId, created);
+    return created;
+  };
+
+  for (const sale of sales) {
+    if (!sale.customerId) continue;
+    const row = getRow(sale.customerId, sale.customerName);
+    if (isRevenueBearingSale(sale)) {
+      if (inRange(sale.date, from, to)) {
+        row.salesBills += 1;
+        row.unitsSold += sale.items.reduce((sum, item) => sum + safeQty(item.qty), 0);
+        row.grossSales += safeMoney(sale.total);
+        if (!row.lastPurchaseAt || sale.date > row.lastPurchaseAt) row.lastPurchaseAt = sale.date;
+      }
+    }
+    for (const refund of sale.refunds || []) {
+      if (!inRange(refund.date, from, to)) continue;
+      row.refundEvents += 1;
+      row.refundAmount += safeMoney(refund.amount);
+    }
+  }
+
+  for (const payment of payments) {
+    if (!payment.customerId || !inRange(payment.date, from, to)) continue;
+    const row = getRow(payment.customerId, '');
+    row.creditCollections += safeMoney(payment.amount);
+    if (!row.lastCollectionAt || payment.date > row.lastCollectionAt) row.lastCollectionAt = payment.date;
+  }
+
+  for (const sale of sales) {
+    if (!sale.customerId) continue;
+    const outstanding = getOpenCreditInvoiceBalance(sale, payments);
+    if (outstanding > 0.009) getRow(sale.customerId, sale.customerName).currentOutstanding += outstanding;
+  }
+
+  return [...rows.values()]
+    .filter(row => row.salesBills > 0 || row.refundEvents > 0 || row.creditCollections > 0 || row.currentOutstanding > 0.009)
+    .map(row => ({
+      ...row,
+      grossSales: Math.round(row.grossSales * 100) / 100,
+      refundAmount: Math.round(row.refundAmount * 100) / 100,
+      netSales: Math.round((row.grossSales - row.refundAmount) * 100) / 100,
+      creditCollections: Math.round(row.creditCollections * 100) / 100,
+      currentOutstanding: Math.round(row.currentOutstanding * 100) / 100,
+    }))
+    .sort((a, b) => b.netSales - a.netSales || a.customerName.localeCompare(b.customerName));
 }
 
 
