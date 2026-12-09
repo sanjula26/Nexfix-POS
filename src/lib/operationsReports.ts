@@ -39,7 +39,7 @@ export function buildDiscountOverrideRows(sales: readonly Sale[], from: string, 
         item.priceOverridden ? 'price override' : '',
         safeMoney(item.discount) > 0 ? 'line discount Rs ' + safeMoney(item.discount).toFixed(2) : '',
       ].filter(Boolean).join(', ');
-      return item.name + ' ×' + safeQty(item.qty) + ' (' + flags + ')';
+      return item.name + ' ×' + safeQty(item.qty) + ' @ Rs ' + safeMoney(item.price).toFixed(2) + ' / cost Rs ' + safeMoney(item.cost).toFixed(2) + ' (' + flags + ')';
     }).join('; ') || 'Bill-level discount only';
     return [{
       id: sale.id,
