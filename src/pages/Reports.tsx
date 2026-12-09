@@ -268,6 +268,7 @@ export default function Reports() {
       { label: 'Expense Detail', detail: 'Expense records by category, method, staff and branch', path: '/reports/view/expense-detail', permission: 'page:reports', icon: CreditCard },
       { label: 'Customer Credit Outstanding', detail: 'Open credit invoices after recorded settlement allocations', path: '/reports/view/customer-credit-outstanding', permission: 'page:reports', icon: Wallet },
       { label: 'Customer Credit Collections', detail: 'Collection history, payment methods, linked invoices and collectors', path: '/reports/view/customer-credit-collections', permission: 'page:reports', icon: HandCoins },
+      { label: 'Customer Sales & Returns Profile', detail: 'Customer sales, refunds, credit collections and current outstanding', path: '/reports/view/customer-sales-returns', permission: 'page:reports', icon: Users },
       { label: 'Refund & Reversal Audit', detail: 'Refund events, reversal requests, bill value, cash/credit split and reviewer trail', path: '/reports/view/refund-reversal-audit', permission: 'page:reports', icon: ShieldCheck },
     ]},
   ];
