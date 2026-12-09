@@ -357,7 +357,7 @@ export default function ReportView() {
       default:
         return {title:'Report not found',description:'Choose a report from the Report Center.',columns:['Status'],rows:[]};
     }
-  }, [from,to,reportType,state.customers,state.customerCreditPayments,state.exchanges,state.expenses,state.inventoryTransactions,state.products,state.purchaseReturns,state.purchases,state.repairs,state.sales,state.sessions,state.supplierPayments,state.suppliers,state.units,state.warrantyClaims,today]);
+  }, [from,to,reportType,state.customers,state.customerCreditPayments,state.exchanges,state.expenses,state.inventoryTransactions,state.products,state.purchaseReturns,state.purchases,state.repairs,state.reverseRequests,state.sales,state.sessions,state.supplierPayments,state.suppliers,state.units,state.warrantyClaims,today]);
 
   const filtered = useMemo(() => {
     const q=search.trim().toLowerCase();
