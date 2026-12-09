@@ -203,6 +203,7 @@ test('pending Auth callback can be consumed once through trusted renderer IPC', 
   assert.ok(preloadSource.includes("takePendingAuthCallback: () => ipcRenderer.invoke('auth:callback:take')"));
   const settingsSource = fs.readFileSync(path.join(__dirname, '..', 'src', 'pages', 'Settings.tsx'), 'utf8');
   assert.ok(settingsSource.includes('void desktopApi.takePendingAuthCallback?.()'));
+  assert.ok(settingsSource.includes("if (callback.audience !== 'admin' && callback.audience !== 'staff') return;"), 'unknown callback audiences must fail closed');
   assert.ok(settingsSource.includes("if (audience === 'staff')"));
   assert.ok(settingsSource.includes('completeStaffSignIn(code)'));
   assert.ok(settingsSource.includes('const key = `${audience}:${code}`;'));
