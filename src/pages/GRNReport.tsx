@@ -5,7 +5,7 @@ import { usePOS } from '../lib/store';
 import { Badge, EmptyState, PageHeading, SearchInput } from '../components/ui';
 import { dkey, downloadFile, fmtDate, fmtRs, inRange, periodRange, type PeriodKey } from '../lib/utils';
 import { buildSupplierPurchasingSummary } from '../lib/supplierPurchasingReport';
-import { buildPurchaseCostHistoryRows, buildSupplierReturnReportRows } from '../lib/grnReports';
+import { buildPurchaseCostHistoryRows, buildSupplierReturnReportRows, getPurchaseReportDate } from '../lib/grnReports';
 
 const PERIODS: Array<{ key: PeriodKey; label: string }> = [
   { key: 'today', label: 'Today' },
@@ -26,10 +26,10 @@ export default function GRNReport() {
   const rows = useMemo(() => {
     const q = search.trim().toLowerCase();
     return [...state.purchases]
-      .filter(p => inRange(p.date, [from, to]))
+      .filter(p => inRange(getPurchaseReportDate(p), [from, to]))
       .filter(p => status === 'all' || p.status === status)
       .filter(p => !q || p.poNo.toLowerCase().includes(q) || p.supplierName.toLowerCase().includes(q) || (p.supplierInvoiceNo || '').toLowerCase().includes(q))
-      .sort((a, b) => +new Date(b.date) - +new Date(a.date));
+      .sort((a, b) => +new Date(getPurchaseReportDate(b)) - +new Date(getPurchaseReportDate(a)));
   }, [from, search, state.purchases, status, to]);
 
   const received = rows.filter(p => p.status === 'received');
@@ -104,8 +104,8 @@ export default function GRNReport() {
   const exportCsv = () => {
     const esc = (v: unknown) => `"${String(v ?? '').replaceAll('"', '""')}"`;
     const lines = [
-      ['GRN/PO No', 'Date', 'Supplier', 'Supplier Invoice', 'Items', 'Total', 'Status'].map(esc).join(','),
-      ...rows.map(p => [p.poNo, p.date, p.supplierName, p.supplierInvoiceNo || '', p.items.map(i => `${i.name} x${i.qty}`).join(' | '), p.total.toFixed(2), p.status].map(esc).join(',')),
+      ['GRN/PO No', 'Received / PO Date', 'Supplier', 'Supplier Invoice', 'Items', 'Total', 'Status'].map(esc).join(','),
+      ...rows.map(p => [p.poNo, getPurchaseReportDate(p), p.supplierName, p.supplierInvoiceNo || '', p.items.map(i => `${i.name} x${i.qty}`).join(' | '), p.total.toFixed(2), p.status].map(esc).join(',')),
     ];
     downloadFile(`GRN-Report-${dkey(from)}-to-${dkey(to)}.csv`, lines.join('\n'), 'text/csv');
   };
@@ -181,7 +181,7 @@ export default function GRNReport() {
             <div className="rounded-xl bg-raised p-3"><div className="text-xs text-sub">Debit value</div><div className="num text-xl font-extrabold text-rose-600">{fmtRs(debitValue)}</div></div>
           </div>
           {returnRows.length === 0 ? <p className="text-sm text-faint">No supplier debit-note lines match the selected filters.</p> : <div className="overflow-x-auto"><table className="w-full min-w-[1050px]"><thead><tr>
-            <th className="th">Debit Note</th><th className="th">Date</th><th className="th">Supplier</th><th className="th">Source GRN</th><th className="th">Product</th><th className="th text-right">Qty</th><th className="th text-right">Unit Cost</th><th className="th text-right">Line Total</th><th className="th">Reason / By</th>
+            <th className="th">Debit Note</th><th className="th">Received / PO Date</th><th className="th">Supplier</th><th className="th">Source GRN</th><th className="th">Product</th><th className="th text-right">Qty</th><th className="th text-right">Unit Cost</th><th className="th text-right">Line Total</th><th className="th">Reason / By</th>
           </tr></thead><tbody>{returnRows.map(row => <tr key={row.id}>
             <td className="td font-bold text-rose-600">{row.dnNo}</td><td className="td text-xs text-sub">{fmtDate(row.date)}</td><td className="td font-semibold">{row.supplierName}</td><td className="td font-bold text-violet-500">{row.poNo}</td>
             <td className="td text-xs text-sub">{row.productName}<div className="text-[10px]">{row.productId}</div></td><td className="td num text-right">{row.qty}</td><td className="td num text-right">{fmtRs(row.unitCost)}</td><td className="td num text-right font-bold">{fmtRs(row.total)}</td><td className="td text-xs text-sub">{row.reason}<div className="text-[10px]">By: {row.by}</div></td>
@@ -194,7 +194,7 @@ export default function GRNReport() {
           <SearchInput value={search} onChange={setSearch} placeholder="Search GRN/PO, supplier or invoice..." className="max-w-md flex-1" />
           <div className="flex gap-1.5">{(['all', 'pending', 'received'] as const).map(s => <button key={s} className={`btn !text-xs ${status === s ? 'btn-primary' : 'btn-soft'}`} onClick={() => setStatus(s)}>{s === 'all' ? 'All' : s === 'received' ? 'Received' : 'Pending'}</button>)}</div>
         </div>
-        {rows.length === 0 ? <EmptyState icon={<ClipboardList size={26} />} title="No receiving records" sub="No purchase/GRN records match the selected filters." /> : <div className="overflow-x-auto"><table className="w-full min-w-[900px]"><thead><tr><th className="th">GRN / PO</th><th className="th">Date</th><th className="th">Supplier</th><th className="th">Invoice</th><th className="th">Items</th><th className="th">Status</th><th className="th !text-right">Total</th></tr></thead><tbody>{rows.map(p => <tr key={p.id} className="hover:bg-raised/40"><td className="td font-bold text-violet-500">{p.poNo}</td><td className="td text-xs text-sub">{fmtDate(p.date)}</td><td className="td font-semibold">{p.supplierName}</td><td className="td text-xs text-sub">{p.supplierInvoiceNo || '—'}</td><td className="td text-xs text-sub">{p.items.map(i => `${i.name} ×${i.qty}`).join(', ')}</td><td className="td"><Badge tone={p.status === 'received' ? 'emerald' : 'amber'}>{p.status === 'received' ? <PackageCheck size={11} /> : <Clock4 size={11} />}{p.status.toUpperCase()}</Badge></td><td className="td num font-bold text-right">{fmtRs(p.total)}</td></tr>)}</tbody></table></div>}
+        {rows.length === 0 ? <EmptyState icon={<ClipboardList size={26} />} title="No receiving records" sub="No purchase/GRN records match the selected filters." /> : <div className="overflow-x-auto"><table className="w-full min-w-[900px]"><thead><tr><th className="th">GRN / PO</th><th className="th">Date</th><th className="th">Supplier</th><th className="th">Invoice</th><th className="th">Items</th><th className="th">Status</th><th className="th !text-right">Total</th></tr></thead><tbody>{rows.map(p => <tr key={p.id} className="hover:bg-raised/40"><td className="td font-bold text-violet-500">{p.poNo}</td><td className="td text-xs text-sub">{fmtDate(getPurchaseReportDate(p))}</td><td className="td font-semibold">{p.supplierName}</td><td className="td text-xs text-sub">{p.supplierInvoiceNo || '—'}</td><td className="td text-xs text-sub">{p.items.map(i => `${i.name} ×${i.qty}`).join(', ')}</td><td className="td"><Badge tone={p.status === 'received' ? 'emerald' : 'amber'}>{p.status === 'received' ? <PackageCheck size={11} /> : <Clock4 size={11} />}{p.status.toUpperCase()}</Badge></td><td className="td num font-bold text-right">{fmtRs(p.total)}</td></tr>)}</tbody></table></div>}
       </div>
     </div>
   );
