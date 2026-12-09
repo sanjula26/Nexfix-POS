@@ -1,4 +1,4 @@
-import type { DaySession, Expense, InventoryUnit, Product, RepairJob, Sale, WarrantyClaim } from './types';
+import type { DaySession, Expense, InventoryUnit, Product, RepairJob, ReverseRequest, Sale, WarrantyClaim } from './types';
 import type { CustomerCreditPayment } from './customerCredit.ts';
 import { getOpenCreditInvoiceBalance } from './customerCredit.ts';
 import { dkey } from './utils.ts';
@@ -212,4 +212,96 @@ export function buildCustomerCreditOutstandingRows(sales: readonly Sale[], payme
       daysSinceInvoice:Math.max(0,daysBetween(sale.date,today)),
     };
   }).filter(row=>row.outstanding>0.009).sort((a,b)=>b.invoiceDate.localeCompare(a.invoiceDate));
+}
+
+
+export interface RefundReversalReportRow {
+  id: string;
+  eventDate: string;
+  eventType: string;
+  billNo: string;
+  customerName: string;
+  billStatus: string;
+  refundAmount: number;
+  billValueReversed: number;
+  cashAmount: number;
+  creditAmount: number;
+  paymentMethod: string;
+  actor: string;
+  requestedBy: string;
+  reviewedBy: string;
+  reason: string;
+  branchId: string;
+}
+
+/**
+ * Event-level refund and reversal audit. Refund events and approved bill reversals
+ * remain separate so a reversed bill value is never misreported as cash refunded.
+ */
+export function buildRefundReversalRows(
+  sales: readonly Sale[],
+  requests: readonly ReverseRequest[],
+  from: string,
+  to: string,
+): RefundReversalReportRow[] {
+  const rows: RefundReversalReportRow[] = [];
+  for (const sale of sales) {
+    for (const refund of sale.refunds || []) {
+      if (!inRange(refund.date, from, to)) continue;
+      const amount = safeMoney(refund.amount);
+      const cashAmount = Number.isFinite(refund.cashAmount)
+        ? safeMoney(refund.cashAmount)
+        : refund.method === 'cash' ? amount : 0;
+      const creditAmount = Number.isFinite(refund.creditAmount) ? safeMoney(refund.creditAmount) : 0;
+      const paymentMethod = cashAmount > 0 && creditAmount > 0
+        ? 'Cash + customer credit'
+        : cashAmount > 0 ? 'Cash'
+        : creditAmount > 0 ? 'Customer credit'
+        : refund.method || 'Not recorded';
+      rows.push({
+        id: 'refund:' + sale.id + ':' + refund.id,
+        eventDate: refund.date,
+        eventType: 'Customer refund',
+        billNo: sale.billNo,
+        customerName: sale.customerName || 'Walk-in customer',
+        billStatus: sale.status,
+        refundAmount: amount,
+        billValueReversed: 0,
+        cashAmount,
+        creditAmount,
+        paymentMethod,
+        actor: refund.cashierName || refund.by || 'Unassigned',
+        requestedBy: '',
+        reviewedBy: '',
+        reason: '',
+        branchId: refund.branchId || sale.branchId || '',
+      });
+    }
+
+    for (const request of requests.filter(item => item.saleId === sale.id)) {
+      const eventDate = request.status === 'pending'
+        ? request.requestedAt
+        : request.reviewedAt || request.requestedAt;
+      if (!inRange(eventDate, from, to)) continue;
+      rows.push({
+        id: 'reversal:' + request.id,
+        eventDate,
+        eventType: 'Bill reversal request · ' + request.status,
+        billNo: sale.billNo,
+        customerName: sale.customerName || 'Walk-in customer',
+        billStatus: sale.status,
+        refundAmount: 0,
+        billValueReversed: request.status === 'approved' && sale.status === 'reversed' ? safeMoney(sale.total) : 0,
+        cashAmount: 0,
+        creditAmount: 0,
+        paymentMethod: 'Not a cash refund',
+        actor: request.reviewedBy || request.requestedBy || 'Unassigned',
+        requestedBy: request.requestedBy || '',
+        reviewedBy: request.reviewedBy || '',
+        reason: [request.reason, request.reviewNote ? 'Review: ' + request.reviewNote : ''].filter(Boolean).join(' · '),
+        branchId: sale.branchId || '',
+      });
+    }
+  }
+  return rows.sort((a, b) => b.eventDate.localeCompare(a.eventDate) || a.id.localeCompare(b.id));
 }
