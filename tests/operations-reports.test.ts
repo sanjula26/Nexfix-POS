@@ -4,9 +4,10 @@ import {
   buildRepairOperationsRows, buildWarrantyClaimRows, buildWarrantyExpiryRows,
   buildImeiTraceRows, buildDaySessionRows, buildExpenseRows,
   buildCustomerCreditOutstandingRows, buildCustomerCreditCollectionRows, buildDiscountOverrideRows,
+  buildRefundReversalRows,
 } from '../src/lib/operationsReports.ts';
 import type { CustomerCreditPayment } from '../src/lib/customerCredit.ts';
-import type { DaySession, Expense, InventoryUnit, Product, RepairJob, Sale, WarrantyClaim } from '../src/lib/types.ts';
+import type { DaySession, Expense, InventoryUnit, Product, RepairJob, ReverseRequest, Sale, WarrantyClaim } from '../src/lib/types.ts';
 
 test('repair operations report calculates elapsed time and recorded parts/labour values without inventing revenue', () => {
   const job = {
@@ -159,4 +160,58 @@ test('discount and price override review preserves line and bill discounts witho
   assert.equal(rows[1].items, 'Bill-level discount only');
   assert.equal(rows[1].status, 'refunded');
   assert.equal(buildDiscountOverrideRows(sales, '2026-12-08', '2026-12-09').length, 1);
+});
+
+
+test('refund and reversal audit separates actual refund tender from reversed bill value', () => {
+  const sales = [{
+    id: 'sale-refund', billNo: 'NFX-RF-1', date: '2026-12-01T09:00:00.000Z',
+    customerName: 'Customer One', total: 1000, status: 'completed',
+    refunds: [{
+      id: 'refund-1', date: '2026-12-08T10:00:00.000Z', amount: 100,
+      cashAmount: 60, creditAmount: 40, method: 'cash', cashierName: 'Cashier One',
+      branchId: 'branch-a',
+    }],
+  }, {
+    id: 'sale-reversed', billNo: 'NFX-RV-2', date: '2026-12-02T09:00:00.000Z',
+    customerName: 'Customer Two', total: 500, amountPaid: 500, status: 'reversed',
+    refunds: [],
+  }, {
+    id: 'sale-pending', billNo: 'NFX-RV-3', date: '2026-12-03T09:00:00.000Z',
+    customerName: 'Customer Three', total: 250, status: 'completed', refunds: [],
+  }] as Sale[];
+  const requests = [{
+    id: 'request-approved', saleId: 'sale-reversed', billNo: 'NFX-RV-2',
+    reason: 'Duplicate invoice', requestedBy: 'Cashier Two',
+    requestedAt: '2026-12-05T08:00:00.000Z', status: 'approved',
+    reviewedBy: 'Admin', reviewedAt: '2026-12-06T08:00:00.000Z',
+    reviewNote: 'Verified duplicate',
+  }, {
+    id: 'request-pending', saleId: 'sale-pending', billNo: 'NFX-RV-3',
+    reason: 'Wrong customer', requestedBy: 'Cashier Three',
+    requestedAt: '2026-12-09T08:00:00.000Z', status: 'pending',
+  }] as ReverseRequest[];
+  const rows = buildRefundReversalRows(sales, requests, '2026-12-01', '2026-12-09');
+  assert.equal(rows.length, 3);
+  const refund = rows.find(row => row.eventType === 'Customer refund');
+  assert.ok(refund);
+  assert.equal(refund.refundAmount, 100);
+  assert.equal(refund.cashAmount, 60);
+  assert.equal(refund.creditAmount, 40);
+  assert.equal(refund.paymentMethod, 'Cash + customer credit');
+  assert.equal(refund.actor, 'Cashier One');
+  assert.equal(refund.branchId, 'branch-a');
+  const approved = rows.find(row => row.id === 'reversal:request-approved');
+  assert.ok(approved);
+  assert.equal(approved.billValueReversed, 500);
+  assert.equal(approved.refundAmount, 0);
+  assert.equal(approved.paymentMethod, 'Not a cash refund');
+  assert.equal(approved.requestedBy, 'Cashier Two');
+  assert.equal(approved.reviewedBy, 'Admin');
+  assert.match(approved.reason, /Duplicate invoice.*Verified duplicate/);
+  const pending = rows.find(row => row.id === 'reversal:request-pending');
+  assert.ok(pending);
+  assert.equal(pending.billValueReversed, 0);
+  assert.equal(pending.eventType, 'Bill reversal request · pending');
+  assert.equal(buildRefundReversalRows(sales, requests, '2026-12-07', '2026-12-08').length, 1);
 });
