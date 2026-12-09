@@ -6,6 +6,11 @@ import { EmptyState, PageHeading, SearchInput } from '../components/ui';
 import { dkey, downloadFile, fmtDate, fmtRs } from '../lib/utils';
 import ReportPrintButton from '../components/ReportPrintButton';
 import { buildDailySalesSummary } from '../lib/reporting';
+import {
+  buildRepairOperationsRows, buildWarrantyClaimRows, buildWarrantyExpiryRows,
+  buildImeiTraceRows, buildDaySessionRows, buildExpenseRows,
+  buildCustomerCreditOutstandingRows,
+} from '../lib/operationsReports';
 
 type Cell = string | number;
 type ReportRow = { id: string; values: Cell[] };
@@ -157,10 +162,78 @@ export default function ReportView() {
         const payables=Math.max(0,receivedPurchases-supplierPayments);
         return {title:'Balance Overview',description:'Limited operational snapshot from recorded POS data; this is not a complete statutory balance sheet.',note:'This view excludes cash and bank balances, fixed assets, loans, taxes, opening balances and other accounting adjustments. Do not use it as a formal financial statement.',columns:['Balance Component','Recorded Amount','Basis'],rows:[{id:'stock',values:['Inventory at cost',money(stockValue),'Current product stock × current unit cost']},{id:'receivables',values:['Customer credit balances',money(receivables),'Sum of positive customer credit balances']},{id:'payables',values:['Estimated supplier payable',money(payables),'Received purchases less all recorded supplier payments; may need opening-balance reconciliation']}]};
       }
+      case 'repair-operations': {
+        const rows = buildRepairOperationsRows(state.repairs || [], from, to, new Date().toISOString());
+        return {
+          title: 'Repair Operations & Turnaround Report',
+          description: 'Repair jobs grouped by intake date with technician, status, device trace and elapsed time.',
+          note: 'The current repair record stores parts and a labour amount but does not define a separate customer charge/revenue field. This report therefore does not calculate repair revenue or profit.',
+          columns: ['Job No','Received','Customer','Device','IMEI / Serial','Technician','Status','Promised','Completed','Delivered','Elapsed Hours','Parts Cost','Recorded Labour Amount'],
+          rows: rows.map(row=>({id:row.id,values:[row.jobNo,dateText(row.receivedAt),row.customerName,row.device,row.imeiOrSerial||'—',row.technicianName,row.status.toUpperCase(),dateText(row.promisedAt),dateText(row.completedAt),dateText(row.deliveredAt),row.elapsedHours??'—',money(row.partsCost),money(row.labourAmount)]})),
+        };
+      }
+      case 'warranty-claims': {
+        const rows = buildWarrantyClaimRows(state.warrantyClaims || [], from, to);
+        return {
+          title: 'Warranty Claims History',
+          description: 'Warranty claims by created date, including device identifier, status, resolution and closure time.',
+          columns: ['Claim No','Created','Customer','Product','IMEI / Serial','Issue','Status','Closed','Days to Close','Resolution','Created By'],
+          rows: rows.map(row=>({id:row.id,values:[row.claimNo,dateText(row.createdAt),row.customerName,row.productName,row.imeiOrSerial||'—',row.issue,row.status.toUpperCase(),dateText(row.closedAt),row.daysToClose??'Open',row.resolution||'—',row.by]})),
+        };
+      }
+      case 'warranty-expiry': {
+        const rows = buildWarrantyExpiryRows(state.units || [], state.products, from, to, today);
+        return {
+          title: 'Warranty Expiry Report',
+          description: 'Tracked units with a recorded warranty expiry date in the selected range.',
+          note: 'Only unit records with warrantyExpiresAt are included. Product-level warranty months without a saved unit expiry date are not inferred.',
+          columns: ['Product','IMEI / Serial','Unit Status','Warranty Expires','Days to Expiry','Sale Bill','Recorded Unit Cost'],
+          rows: rows.map(row=>({id:row.id,values:[row.productName,row.imeiOrSerial||row.id,row.status.toUpperCase(),dateText(row.warrantyExpiresAt),row.daysToExpiry<0?Math.abs(row.daysToExpiry)+' days expired':row.daysToExpiry+' days',row.saleBillNo||'—',money(row.cost)]})),
+        };
+      }
+      case 'imei-serial-trace': {
+        const rows = buildImeiTraceRows(state.units || [], state.products, from, to);
+        return {
+          title: 'IMEI / Serial Device Trace Report',
+          description: 'Tracked device-unit records with purchase, sale, current status and warranty references.',
+          note: 'This is the current unit-record trace, not a complete event audit. Use Stock Movement History for retained inventory ledger events.',
+          columns: ['Product','IMEI','Serial','Status','Purchase Ref','Sale Bill','Added','Sold','Warranty Expires','Branch Ref'],
+          rows: rows.map(row=>({id:row.id,values:[row.productName,row.imei||'—',row.serial||'—',row.status.toUpperCase(),row.purchaseId||'—',row.saleBillNo||'—',dateText(row.createdAt),dateText(row.soldAt),dateText(row.warrantyExpiresAt),row.branchId||'—']})),
+        };
+      }
+      case 'day-end-reconciliation': {
+        const rows = buildDaySessionRows(state.sessions || [], from, to);
+        return {
+          title: 'Day-End Cash Session Reconciliation',
+          description: 'Cashier sessions with recorded opening float, expected cash, counted closing cash and variance.',
+          note: 'Variance is taken from the saved session or derived as closing minus expected when both values exist. Open sessions have no final counted amount.',
+          columns: ['Date','Cashier','Opening Float','Expected Cash','Counted Closing','Variance','Session Status','Closed At','Closed By','Branch Ref'],
+          rows: rows.map(row=>({id:row.id,values:[dateText(row.date),row.cashierName,money(row.opening),row.expected===null?'—':money(row.expected),row.closing===null?'—':money(row.closing),row.variance===null?'—':money(row.variance),row.status,dateText(row.closedAt),row.closedBy||'—',row.branchId||'—']})),
+        };
+      }
+      case 'expense-detail': {
+        const rows = buildExpenseRows(state.expenses || [], from, to);
+        return {
+          title: 'Expense Detail Report',
+          description: 'Recorded expenses by date, category, payment method, staff member and branch reference.',
+          columns: ['Date','Category','Description','Amount','Payment Method','Recorded By','Branch Ref'],
+          rows: rows.map(row=>({id:row.id,values:[dateText(row.date),row.category,row.note||'—',money(row.amount),row.paymentMethod,row.by,row.branchId||'—']})),
+        };
+      }
+      case 'customer-credit-outstanding': {
+        const rows = buildCustomerCreditOutstandingRows(state.sales || [], state.customerCreditPayments || [], from, to, today);
+        return {
+          title: 'Customer Credit Outstanding by Invoice',
+          description: 'Open invoice balances after recorded payment allocations, grouped by customer and bill.',
+          note: 'Days since invoice is shown for reference only. The current data model has no contractual due date, so this report does not label invoices overdue or create aging buckets.',
+          columns: ['Invoice','Invoice Date','Customer','Invoice Total','Initially Paid','Allocated Settlements','Outstanding','Last Collection','Days Since Invoice'],
+          rows: rows.map(row=>({id:row.id,values:[row.billNo,dateText(row.invoiceDate),row.customerName,money(row.invoiceTotal),money(row.amountPaid),money(row.settledAmount),money(row.outstanding),dateText(row.lastCollectionAt),row.daysSinceInvoice]})),
+        };
+      }
       default:
         return {title:'Report not found',description:'Choose a report from the Report Center.',columns:['Status'],rows:[]};
     }
-  }, [from,to,reportType,state.customers,state.exchanges,state.inventoryTransactions,state.products,state.purchases,state.sales,state.supplierPayments,state.suppliers,state.units,today]);
+  }, [from,to,reportType,state.customers,state.customerCreditPayments,state.exchanges,state.expenses,state.inventoryTransactions,state.products,state.purchases,state.repairs,state.sales,state.sessions,state.supplierPayments,state.suppliers,state.units,state.warrantyClaims,today]);
 
   const filtered = useMemo(() => {
     const q=search.trim().toLowerCase();
