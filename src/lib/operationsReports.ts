@@ -138,7 +138,7 @@ export function buildCustomerCreditOutstandingRows(sales: readonly Sale[], payme
       id:sale.id, billNo:sale.billNo, invoiceDate:sale.date, customerName:sale.customerName,
       invoiceTotal:safeMoney(sale.total), amountPaid:safeMoney(sale.amountPaid),
       settledAmount, outstanding,
-      lastCollectionAt:allocations.map(item=>item.date).sort().at(-1)||'',
+      lastCollectionAt:allocations.map(item=>item.date).sort().slice(-1)[0]||'',
       daysSinceInvoice:Math.max(0,daysBetween(sale.date,today)),
     };
   }).filter(row=>row.outstanding>0.009).sort((a,b)=>b.invoiceDate.localeCompare(a.invoiceDate));
