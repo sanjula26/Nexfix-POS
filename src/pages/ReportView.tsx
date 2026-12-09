@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { Download, FileBarChart } from 'lucide-react';
 import { usePOS } from '../lib/store';
@@ -30,6 +30,14 @@ export default function ReportView() {
   const [from, setFrom] = useState(dkey(new Date(Date.now() - 29 * 86400000)));
   const [to, setTo] = useState(today);
   const [search, setSearch] = useState('');
+
+  useEffect(() => {
+    const allHistory = ['warranty-claims', 'imei-serial-trace', 'customer-credit-outstanding'].includes(reportType);
+    const futureWindow = reportType === 'warranty-expiry';
+    setFrom(allHistory ? '' : futureWindow ? today : dkey(new Date(Date.now() - 29 * 86400000)));
+    setTo(futureWindow ? dkey(new Date(Date.now() + 30 * 86400000)) : today);
+    setSearch('');
+  }, [reportType, today]);
 
   const dataset = useMemo<Dataset>(() => {
     const sales = state.sales.filter(sale => sale.status === 'completed' && inDateRange(sale.date, from, to));
