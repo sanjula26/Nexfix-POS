@@ -36,7 +36,7 @@ export default function GRNReport() {
   const pending = rows.filter(p => p.status === 'pending');
   const supplierSummary = useMemo(() => user?.role === 'admin'
     ? buildSupplierPurchasingSummary(
-      state.purchases.filter(p => inRange(p.date, [from, to])),
+      state.purchases.filter(p => inRange(getPurchaseReportDate(p), [from, to])),
       (state.purchaseReturns || []).filter(r => inRange(r.date, [from, to])),
       (state.supplierPayments || []).filter(p => inRange(p.date, [from, to])),
       state.suppliers,
