@@ -142,24 +142,39 @@ export default function ReportView() {
         return { title: 'Inventory Movement History', description: 'Recorded stock receipts, sales, returns, adjustments and other inventory movements. Quantities are signed: positive adds stock and negative removes stock.', columns: ['Date & Time','Product','Movement','Quantity','Reference','Processed By','Reason'], rows: movements.map(tx=>({id:tx.id,values:[dateText(tx.occurredAt)+' '+new Date(tx.occurredAt).toLocaleTimeString(),state.products.find(p=>p.id===tx.productId)?.name||'Unknown product',tx.type,tx.quantity,tx.referenceNo||tx.referenceId||'—',tx.by||'—',tx.reason||'—']})) };
       }
       case 'supplier-purchase-history': {
-        const map = new Map<string,{name:string;grns:number;units:number;value:number;payments:number}>();
+        const map = new Map<string,{name:string;grns:number;units:number;value:number;returns:number;payments:number}>();
+        const getRow = (id:string,name:string) => {
+          const row=map.get(id)||{name,grns:0,units:0,value:0,returns:0,payments:0};
+          map.set(id,row);
+          return row;
+        };
         purchases.forEach(purchase=>{
-          const key=purchase.supplierId||purchase.supplierName;
-          const row=map.get(key)||{name:purchase.supplierName,grns:0,units:0,value:0,payments:0};
-          row.grns+=1; row.units+=purchase.items.reduce((sum,item)=>sum+item.qty,0); row.value+=purchase.total; map.set(key,row);
+          const row=getRow(purchase.supplierId||purchase.supplierName,purchase.supplierName);
+          row.grns+=1;
+          row.units+=purchase.items.reduce((sum,item)=>sum+item.qty,0);
+          row.value+=purchase.total;
+        });
+        (state.purchaseReturns||[]).filter(item=>inDateRange(item.date,from,to)).forEach(item=>{
+          getRow(item.supplierId,item.supplierName).returns+=item.total;
         });
         (state.supplierPayments||[]).filter(payment=>inDateRange(payment.date,from,to)).forEach(payment=>{
-          const row=map.get(payment.supplierId);
-          if(row) row.payments+=payment.amount;
+          const supplier=state.suppliers.find(item=>item.id===payment.supplierId);
+          getRow(payment.supplierId,supplier?.name||'Unknown supplier').payments+=payment.amount;
         });
-        return { title:'Supplier Purchase Summary', description:'Received GRNs and supplier payments recorded within the selected period. Payment totals are not automatically allocated to individual invoices.', columns:['Supplier','Received GRNs','Units Received','Purchase Value','Payments Recorded'], rows:[...map.entries()].sort((a,b)=>b[1].value-a[1].value).map(([id,v])=>({id,values:[v.name,v.grns,v.units,money(v.value),money(v.payments)]})) };
+        return {
+          title:'Supplier Purchase Summary',
+          description:'Received GRNs, supplier returns and payments recorded within the selected period. Payment totals are not automatically allocated to individual invoices.',
+          columns:['Supplier','Received GRNs','Units Received','Purchase Value','Supplier Returns','Payments Recorded','Net Payable Movement'],
+          rows:[...map.entries()].sort((a,b)=>(b[1].value-b[1].returns-b[1].payments)-(a[1].value-a[1].returns-a[1].payments)).map(([id,v])=>({id,values:[v.name,v.grns,v.units,money(v.value),money(v.returns),money(v.payments),money(v.value-v.returns-v.payments)]})),
+        };
       }
       case 'balance-overview': {
         const stockValue=state.products.filter(p=>p.active&&!p.isService).reduce((sum,p)=>sum+p.stock*p.cost,0);
         const receivables=state.customers.reduce((sum,c)=>sum+Math.max(0,c.creditBalance),0);
         const receivedPurchases=state.purchases.filter(p=>p.status==='received').reduce((sum,p)=>sum+p.total,0);
+        const supplierReturns=(state.purchaseReturns||[]).reduce((sum,item)=>sum+Math.max(0,item.total),0);
         const supplierPayments=(state.supplierPayments||[]).reduce((sum,p)=>sum+p.amount,0);
-        const payables=Math.max(0,receivedPurchases-supplierPayments);
+        const payables=Math.max(0,receivedPurchases-supplierReturns-supplierPayments);
         return {title:'Balance Overview',description:'Limited operational snapshot from recorded POS data; this is not a complete statutory balance sheet.',note:'This view excludes cash and bank balances, fixed assets, loans, taxes, opening balances and other accounting adjustments. Do not use it as a formal financial statement.',columns:['Balance Component','Recorded Amount','Basis'],rows:[{id:'stock',values:['Inventory at cost',money(stockValue),'Current product stock × current unit cost']},{id:'receivables',values:['Customer credit balances',money(receivables),'Sum of positive customer credit balances']},{id:'payables',values:['Estimated supplier payable',money(payables),'Received purchases less all recorded supplier payments; may need opening-balance reconciliation']}]};
       }
       case 'repair-operations': {
@@ -233,7 +248,7 @@ export default function ReportView() {
       default:
         return {title:'Report not found',description:'Choose a report from the Report Center.',columns:['Status'],rows:[]};
     }
-  }, [from,to,reportType,state.customers,state.customerCreditPayments,state.exchanges,state.expenses,state.inventoryTransactions,state.products,state.purchases,state.repairs,state.sales,state.sessions,state.supplierPayments,state.suppliers,state.units,state.warrantyClaims,today]);
+  }, [from,to,reportType,state.customers,state.customerCreditPayments,state.exchanges,state.expenses,state.inventoryTransactions,state.products,state.purchaseReturns,state.purchases,state.repairs,state.sales,state.sessions,state.supplierPayments,state.suppliers,state.units,state.warrantyClaims,today]);
 
   const filtered = useMemo(() => {
     const q=search.trim().toLowerCase();
