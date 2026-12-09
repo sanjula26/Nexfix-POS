@@ -17,6 +17,7 @@ import DatePicker from '../components/DatePicker';
 import { fmtRs, fmtNum, dkey, downloadFile, periodRange, inRange, PeriodKey } from '../lib/utils';
 import { buildInventoryIntelligence } from '../lib/inventoryIntelligence';
 import { isRevenueBearingSale } from '../lib/reporting';
+import { toCsv } from '../lib/csvExport';
 
 const PRIMARY: { key: PeriodKey; label: string }[] = [
   { key: 'today', label: 'Today' },
@@ -181,21 +182,16 @@ export default function Reports() {
     return [...m.values()].sort((a, b) => b.revenue - a.revenue);
   }, [salesA]);
 
-  const csvCell = (value: unknown) => {
-    const text = String(value ?? '');
-    return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
-  };
-
   const exportCsv = () => {
     const rows = [
-      ['Bill No', 'Date', 'Customer', 'Cashier', 'Items', 'Payment', 'Status', 'Total', 'Profit'].map(csvCell).join(','),
+      ['Bill No', 'Date', 'Customer', 'Cashier', 'Items', 'Payment', 'Status', 'Total', 'Profit'],
       ...salesA.map(s => [
         s.billNo, new Date(s.date).toISOString(), s.customerName, s.cashierName,
         s.items.reduce((a, i) => a + i.qty, 0), s.payments && s.payments.length > 1 ? 'SPLIT' : s.payment,
         s.status, s.total.toFixed(2), s.profit.toFixed(2),
-      ].map(csvCell).join(',')),
+      ]),
     ];
-    downloadFile(`nexfix-sales-${dkey(from)}_to_${dkey(to)}.csv`, rows.join('\n'), 'text/csv');
+    downloadFile(`nexfix-sales-${dkey(from)}_to_${dkey(to)}.csv`, toCsv(rows), 'text/csv;charset=utf-8');
   };
 
   const tipStyle = {
@@ -679,8 +675,7 @@ export default function Reports() {
               ['Product', 'SKU', 'Category', 'Brand', 'Current Stock', 'Unit Cost', 'Stock Cost Value', 'Last Sold At', 'Days Since Last Sale', 'Age Basis'],
               ...inventoryInsights.rows.map(row => [row.name, row.sku, row.category, row.brand, row.stock, row.unitCost ?? '', row.stockCostValue ?? '', row.lastSoldAt ?? '', row.daysSinceLastSale ?? '', row.ageSource]),
             ];
-            const csv = rows.map(row => row.map(csvCell).join(',')).join('\n');
-            downloadFile('nexfix-inventory-intelligence.csv', csv, 'text/csv');
+            downloadFile('nexfix-inventory-intelligence.csv', toCsv(rows), 'text/csv;charset=utf-8');
           }}>
             <Download size={14} /> Export Stock Analysis
           </button>
@@ -702,8 +697,7 @@ export default function Reports() {
                   ['Product', 'SKU', 'Current Stock', 'Reorder Level', 'Minimum Gap to Reorder Level'],
                   ...[...inventoryInsights.outOfStock, ...inventoryInsights.lowStock].map(row => [row.name, row.sku, row.stock, row.reorderLevel, row.minimumReorderGap]),
                 ];
-                const csv = rows.map(row => row.map(csvCell).join(',')).join('\n');
-                downloadFile('nexfix-reorder-watch.csv', csv, 'text/csv');
+                downloadFile('nexfix-reorder-watch.csv', toCsv(rows), 'text/csv;charset=utf-8');
               }}>
                 <Download size={13} /> Export Reorder Watch
               </button>

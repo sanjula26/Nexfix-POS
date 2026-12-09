@@ -4,8 +4,7 @@ import { usePOS } from '../lib/store';
 import { Badge, EmptyState, PageHeading, SearchInput } from '../components/ui';
 import { dkey, downloadFile, fmtDate, fmtRs } from '../lib/utils';
 import ReportPrintButton from '../components/ReportPrintButton';
-
-const csv = (value: unknown) => `"${String(value ?? '').replace(/"/g, '""')}"`;
+import { toCsv } from '../lib/csvExport';
 
 export default function PurchaseReturnReport() {
   const { state } = usePOS();
@@ -27,10 +26,10 @@ export default function PurchaseReturnReport() {
   const total = rows.reduce((sum, item) => sum + item.total, 0);
   const exportCsv = () => {
     const lines = [
-      ['Debit Note', 'Date', 'GRN / PO', 'Supplier', 'Items', 'Reason', 'Processed By', 'Total'].map(csv).join(','),
-      ...rows.map(item => [item.dnNo, item.date, item.poNo, item.supplierName, item.items.map(line => `${line.name} x${line.qty}`).join(' | '), item.reason, item.by, item.total.toFixed(2)].map(csv).join(',')),
+      ['Debit Note', 'Date', 'GRN / PO', 'Supplier', 'Items', 'Reason', 'Processed By', 'Total'],
+      ...rows.map(item => [item.dnNo, item.date, item.poNo, item.supplierName, item.items.map(line => `${line.name} x${line.qty}`).join(' | '), item.reason, item.by, item.total.toFixed(2)]),
     ];
-    downloadFile(`NexFix-Supplier-Returns-${from || 'all'}-to-${to || 'all'}.csv`, lines.join('\n'), 'text/csv;charset=utf-8');
+    downloadFile(`NexFix-Supplier-Returns-${from || 'all'}-to-${to || 'all'}.csv`, toCsv(lines), 'text/csv;charset=utf-8');
   };
 
   return (

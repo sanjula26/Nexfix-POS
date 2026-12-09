@@ -6,6 +6,7 @@ import { Badge, EmptyState, PageHeading, SearchInput } from '../components/ui';
 import { dkey, downloadFile, fmtDate, fmtRs, inRange, periodRange, type PeriodKey } from '../lib/utils';
 import { buildSupplierPurchasingSummary } from '../lib/supplierPurchasingReport';
 import { buildPurchaseCostHistoryRows, buildSupplierReturnReportRows, getPurchaseReportDate } from '../lib/grnReports';
+import { toCsv } from '../lib/csvExport';
 
 const PERIODS: Array<{ key: PeriodKey; label: string }> = [
   { key: 'today', label: 'Today' },
@@ -70,44 +71,40 @@ export default function GRNReport() {
   const pendingValue = pending.reduce((sum, p) => sum + Math.max(0, p.total), 0);
 
   const exportSupplierSummaryCsv = () => {
-    const esc = (v: unknown) => `"${String(v ?? '').replaceAll('"', '""')}"`;
     const lines = [
-      ['Supplier', 'PO count', 'Received count', 'Pending count', 'Return count', 'Payment count', 'Received value', 'Pending value', 'Returns', 'Payments', 'Net payable movement (period only)'].map(esc).join(','),
+      ['Supplier', 'PO count', 'Received count', 'Pending count', 'Return count', 'Payment count', 'Received value', 'Pending value', 'Returns', 'Payments', 'Net payable movement (period only)'],
       ...supplierSummary.map(row => [
         row.supplierName, row.purchaseCount, row.receivedCount, row.pendingCount,
         row.returnCount, row.paymentCount, row.receivedValue.toFixed(2),
         row.pendingValue.toFixed(2), row.returnValue.toFixed(2),
         row.paymentValue.toFixed(2), row.netPayableMovement.toFixed(2),
-      ].map(esc).join(',')),
+      ]),
     ];
-    downloadFile(`Supplier-Purchasing-Summary-${dkey(from)}-to-${dkey(to)}.csv`, lines.join('\n'), 'text/csv');
+    downloadFile(`Supplier-Purchasing-Summary-${dkey(from)}-to-${dkey(to)}.csv`, toCsv(lines), 'text/csv;charset=utf-8');
   };
 
   const exportPurchaseCostCsv = () => {
-    const esc = (v: unknown) => `"${String(v ?? '').replaceAll('"', '""')}"`;
     const lines = [
-      ['Date', 'GRN No', 'Supplier', 'Supplier Invoice', 'Product', 'Product ID', 'Purchased Qty', 'Returned Qty', 'Net Qty', 'Unit Cost', 'Purchase Value', 'Return Value', 'Net Cost Value'].map(esc).join(','),
-      ...costRows.map(row => [row.date, row.poNo, row.supplierName, row.supplierInvoiceNo, row.productName, row.productId, row.purchaseQty, row.returnedQty, row.netQty, row.unitCost.toFixed(2), row.purchaseValue.toFixed(2), row.returnedValue.toFixed(2), row.netValue.toFixed(2)].map(esc).join(',')),
+      ['Date', 'GRN No', 'Supplier', 'Supplier Invoice', 'Product', 'Product ID', 'Purchased Qty', 'Returned Qty', 'Net Qty', 'Unit Cost', 'Purchase Value', 'Return Value', 'Net Cost Value'],
+      ...costRows.map(row => [row.date, row.poNo, row.supplierName, row.supplierInvoiceNo, row.productName, row.productId, row.purchaseQty, row.returnedQty, row.netQty, row.unitCost.toFixed(2), row.purchaseValue.toFixed(2), row.returnedValue.toFixed(2), row.netValue.toFixed(2)]),
     ];
-    downloadFile(`Purchase-Cost-History-${dkey(from)}-to-${dkey(to)}.csv`, lines.join('\n'), 'text/csv');
+    downloadFile(`Purchase-Cost-History-${dkey(from)}-to-${dkey(to)}.csv`, toCsv(lines), 'text/csv;charset=utf-8');
   };
 
   const exportSupplierReturnsCsv = () => {
-    const esc = (v: unknown) => `"${String(v ?? '').replaceAll('"', '""')}"`;
     const lines = [
-      ['Debit Note No', 'Date', 'Supplier', 'Source GRN', 'Product', 'Product ID', 'Qty', 'Unit Cost', 'Line Total', 'Reason', 'Created By'].map(esc).join(','),
-      ...returnRows.map(row => [row.dnNo, row.date, row.supplierName, row.poNo, row.productName, row.productId, row.qty, row.unitCost.toFixed(2), row.total.toFixed(2), row.reason, row.by].map(esc).join(',')),
+      ['Debit Note No', 'Date', 'Supplier', 'Source GRN', 'Product', 'Product ID', 'Qty', 'Unit Cost', 'Line Total', 'Reason', 'Created By'],
+      ...returnRows.map(row => [row.dnNo, row.date, row.supplierName, row.poNo, row.productName, row.productId, row.qty, row.unitCost.toFixed(2), row.total.toFixed(2), row.reason, row.by]),
     ];
-    downloadFile(`Supplier-Return-Detail-${dkey(from)}-to-${dkey(to)}.csv`, lines.join('\n'), 'text/csv');
+    downloadFile(`Supplier-Return-Detail-${dkey(from)}-to-${dkey(to)}.csv`, toCsv(lines), 'text/csv;charset=utf-8');
   };
 
   const exportCsv = () => {
-    const esc = (v: unknown) => `"${String(v ?? '').replaceAll('"', '""')}"`;
     const lines = [
-      ['GRN/PO No', 'Received / PO Date', 'Supplier', 'Supplier Invoice', 'Items', 'Total', 'Status'].map(esc).join(','),
-      ...rows.map(p => [p.poNo, getPurchaseReportDate(p), p.supplierName, p.supplierInvoiceNo || '', p.items.map(i => `${i.name} x${i.qty}`).join(' | '), p.total.toFixed(2), p.status].map(esc).join(',')),
+      ['GRN/PO No', 'Received / PO Date', 'Supplier', 'Supplier Invoice', 'Items', 'Total', 'Status'],
+      ...rows.map(p => [p.poNo, getPurchaseReportDate(p), p.supplierName, p.supplierInvoiceNo || '', p.items.map(i => `${i.name} x${i.qty}`).join(' | '), p.total.toFixed(2), p.status]),
     ];
-    downloadFile(`GRN-Report-${dkey(from)}-to-${dkey(to)}.csv`, lines.join('\n'), 'text/csv');
+    downloadFile(`GRN-Report-${dkey(from)}-to-${dkey(to)}.csv`, toCsv(lines), 'text/csv;charset=utf-8');
   };
 
   return (
