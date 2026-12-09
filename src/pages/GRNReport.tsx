@@ -5,6 +5,7 @@ import { usePOS } from '../lib/store';
 import { Badge, EmptyState, PageHeading, SearchInput } from '../components/ui';
 import { dkey, downloadFile, fmtDate, fmtRs, inRange, periodRange, type PeriodKey } from '../lib/utils';
 import { buildSupplierPurchasingSummary } from '../lib/supplierPurchasingReport';
+import { buildPurchaseCostHistoryRows, buildSupplierReturnReportRows } from '../lib/grnReports';
 
 const PERIODS: Array<{ key: PeriodKey; label: string }> = [
   { key: 'today', label: 'Today' },
@@ -41,6 +42,30 @@ export default function GRNReport() {
       state.suppliers,
     )
     : [], [from, state.purchaseReturns, state.purchases, state.supplierPayments, state.suppliers, to, user?.role]);
+
+  const costRows = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return buildPurchaseCostHistoryRows(state.purchases, state.purchaseReturns || [])
+      .filter(row => inRange(row.date, [from, to]))
+      .filter(row => !q || [row.productName, row.productId, row.poNo, row.supplierName, row.supplierInvoiceNo].some(value => value.toLowerCase().includes(q)))
+      .sort((a, b) => +new Date(b.date) - +new Date(a.date));
+  }, [from, search, state.purchaseReturns, state.purchases, to]);
+
+  const returnRows = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return buildSupplierReturnReportRows(state.purchaseReturns || [])
+      .filter(row => inRange(row.date, [from, to]))
+      .filter(row => !q || [row.dnNo, row.poNo, row.supplierName, row.productName, row.productId, row.reason, row.by].some(value => value.toLowerCase().includes(q)))
+      .sort((a, b) => +new Date(b.date) - +new Date(a.date));
+  }, [from, search, state.purchaseReturns, to]);
+
+  const purchaseQty = costRows.reduce((sum, row) => sum + row.purchaseQty, 0);
+  const returnedQty = costRows.reduce((sum, row) => sum + row.returnedQty, 0);
+  const netQty = costRows.reduce((sum, row) => sum + row.netQty, 0);
+  const netCostValue = costRows.reduce((sum, row) => sum + row.netValue, 0);
+  const debitNotes = new Set(returnRows.map(row => row.returnId)).size;
+  const debitValue = returnRows.reduce((sum, row) => sum + row.total, 0);
+  const debitQty = returnRows.reduce((sum, row) => sum + row.qty, 0);
   const receivedValue = received.reduce((sum, p) => sum + Math.max(0, p.total), 0);
   const pendingValue = pending.reduce((sum, p) => sum + Math.max(0, p.total), 0);
 
@@ -56,6 +81,24 @@ export default function GRNReport() {
       ].map(esc).join(',')),
     ];
     downloadFile(`Supplier-Purchasing-Summary-${dkey(from)}-to-${dkey(to)}.csv`, lines.join('\n'), 'text/csv');
+  };
+
+  const exportPurchaseCostCsv = () => {
+    const esc = (v: unknown) => `"${String(v ?? '').replaceAll('"', '""')}"`;
+    const lines = [
+      ['Date', 'GRN No', 'Supplier', 'Supplier Invoice', 'Product', 'Product ID', 'Purchased Qty', 'Returned Qty', 'Net Qty', 'Unit Cost', 'Purchase Value', 'Return Value', 'Net Cost Value'].map(esc).join(','),
+      ...costRows.map(row => [row.date, row.poNo, row.supplierName, row.supplierInvoiceNo, row.productName, row.productId, row.purchaseQty, row.returnedQty, row.netQty, row.unitCost.toFixed(2), row.purchaseValue.toFixed(2), row.returnedValue.toFixed(2), row.netValue.toFixed(2)].map(esc).join(',')),
+    ];
+    downloadFile(`Purchase-Cost-History-${dkey(from)}-to-${dkey(to)}.csv`, lines.join('\n'), 'text/csv');
+  };
+
+  const exportSupplierReturnsCsv = () => {
+    const esc = (v: unknown) => `"${String(v ?? '').replaceAll('"', '""')}"`;
+    const lines = [
+      ['Debit Note No', 'Date', 'Supplier', 'Source GRN', 'Product', 'Product ID', 'Qty', 'Unit Cost', 'Line Total', 'Reason', 'Created By'].map(esc).join(','),
+      ...returnRows.map(row => [row.dnNo, row.date, row.supplierName, row.poNo, row.productName, row.productId, row.qty, row.unitCost.toFixed(2), row.total.toFixed(2), row.reason, row.by].map(esc).join(',')),
+    ];
+    downloadFile(`Supplier-Return-Detail-${dkey(from)}-to-${dkey(to)}.csv`, lines.join('\n'), 'text/csv');
   };
 
   const exportCsv = () => {
@@ -107,6 +150,45 @@ export default function GRNReport() {
         </div>}
         <p className="text-[11px] text-faint mt-3">Net payable movement = received PO value − recorded purchase returns − recorded supplier payments in this date range. Pending POs are shown separately and excluded. This is period movement, not the opening/closing supplier balance. Purchase/return/payment records are not branch-attributed, so this shop-wide view is local-Admin-only.</p>
       </section>}
+      {user?.role === 'admin' && <>
+        <section className="card p-4 mb-5">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <div><h2 className="font-extrabold text-ink">Purchase Cost History</h2><p className="text-xs text-sub">Processed GRN item costs, less recorded supplier returns · local Admin · shop-wide</p></div>
+            <button className="btn btn-outline !text-xs no-print" onClick={exportPurchaseCostCsv}><Download size={13} /> Export cost CSV</button>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-4">
+            <div className="rounded-xl bg-raised p-3"><div className="text-xs text-sub">Received quantity</div><div className="num text-xl font-extrabold">{purchaseQty}</div></div>
+            <div className="rounded-xl bg-raised p-3"><div className="text-xs text-sub">Returned quantity</div><div className="num text-xl font-extrabold text-rose-600">{returnedQty}</div></div>
+            <div className="rounded-xl bg-raised p-3"><div className="text-xs text-sub">Net purchase cost</div><div className="num text-xl font-extrabold">{fmtRs(netCostValue)}</div><div className="text-[11px] text-sub">{netQty} units after recorded returns</div></div>
+          </div>
+          {costRows.length === 0 ? <p className="text-sm text-faint">No processed GRN item costs match the selected filters.</p> : <div className="overflow-x-auto"><table className="w-full min-w-[1050px]"><thead><tr>
+            <th className="th">Received date</th><th className="th">Product</th><th className="th">GRN</th><th className="th">Supplier / Invoice</th><th className="th text-right">Received</th><th className="th text-right">Returned</th><th className="th text-right">Net Qty</th><th className="th text-right">Unit Cost</th><th className="th text-right">Net Cost</th>
+          </tr></thead><tbody>{costRows.map(row => <tr key={row.id}>
+            <td className="td text-xs text-sub">{fmtDate(row.date)}</td><td className="td font-semibold">{row.productName}<div className="text-[10px] text-sub">{row.productId}</div></td>
+            <td className="td font-bold text-violet-500">{row.poNo}</td><td className="td text-xs text-sub">{row.supplierName}<div className="text-[10px]">{row.supplierInvoiceNo || 'No invoice ref'}</div></td>
+            <td className="td num text-right">{row.purchaseQty}</td><td className="td num text-right text-rose-600">{row.returnedQty}</td><td className="td num text-right font-bold">{row.netQty}</td><td className="td num text-right">{fmtRs(row.unitCost)}</td><td className="td num text-right font-bold">{fmtRs(row.netValue)}</td>
+          </tr>)}</tbody></table></div>}
+          <p className="text-[11px] text-faint mt-3">Only processed GRNs are included. Return quantities are matched to their source GRN item index; pending purchase orders are excluded.</p>
+        </section>
+        <section className="card p-4 mb-5">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <div><h2 className="font-extrabold text-ink">Supplier Return / Debit Note Detail</h2><p className="text-xs text-sub">One row per returned product line · source GRN and audit details</p></div>
+            <button className="btn btn-outline !text-xs no-print" onClick={exportSupplierReturnsCsv}><Download size={13} /> Export returns CSV</button>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-4">
+            <div className="rounded-xl bg-raised p-3"><div className="text-xs text-sub">Debit notes</div><div className="num text-xl font-extrabold">{debitNotes}</div></div>
+            <div className="rounded-xl bg-raised p-3"><div className="text-xs text-sub">Returned quantity</div><div className="num text-xl font-extrabold text-rose-600">{debitQty}</div></div>
+            <div className="rounded-xl bg-raised p-3"><div className="text-xs text-sub">Debit value</div><div className="num text-xl font-extrabold text-rose-600">{fmtRs(debitValue)}</div></div>
+          </div>
+          {returnRows.length === 0 ? <p className="text-sm text-faint">No supplier debit-note lines match the selected filters.</p> : <div className="overflow-x-auto"><table className="w-full min-w-[1050px]"><thead><tr>
+            <th className="th">Debit Note</th><th className="th">Date</th><th className="th">Supplier</th><th className="th">Source GRN</th><th className="th">Product</th><th className="th text-right">Qty</th><th className="th text-right">Unit Cost</th><th className="th text-right">Line Total</th><th className="th">Reason / By</th>
+          </tr></thead><tbody>{returnRows.map(row => <tr key={row.id}>
+            <td className="td font-bold text-rose-600">{row.dnNo}</td><td className="td text-xs text-sub">{fmtDate(row.date)}</td><td className="td font-semibold">{row.supplierName}</td><td className="td font-bold text-violet-500">{row.poNo}</td>
+            <td className="td text-xs text-sub">{row.productName}<div className="text-[10px]">{row.productId}</div></td><td className="td num text-right">{row.qty}</td><td className="td num text-right">{fmtRs(row.unitCost)}</td><td className="td num text-right font-bold">{fmtRs(row.total)}</td><td className="td text-xs text-sub">{row.reason}<div className="text-[10px]">By: {row.by}</div></td>
+          </tr>)}</tbody></table></div>}
+          <p className="text-[11px] text-faint mt-3">This is a read-only report. It does not create supplier returns or change stock.</p>
+        </section>
+      </>}
       <div className="card overflow-hidden">
         <div className="p-4 border-b border-line flex flex-wrap gap-3 items-center">
           <SearchInput value={search} onChange={setSearch} placeholder="Search GRN/PO, supplier or invoice..." className="max-w-md flex-1" />
