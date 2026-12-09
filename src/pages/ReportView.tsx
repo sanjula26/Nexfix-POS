@@ -345,7 +345,7 @@ export default function ReportView() {
   },[dataset.rows,search]);
   const exportCsv=()=>downloadFile('NexFix-'+reportType+'-'+(from||'all')+'-to-'+(to||'all')+'.csv','\uFEFF'+[dataset.columns.map(csv).join(','),...filtered.map(row=>row.values.map(csv).join(','))].join('\r\n'),'text/csv;charset=utf-8');
   const exportJson=()=>downloadFile('NexFix-'+reportType+'-'+(from||'all')+'-to-'+(to||'all')+'.json',JSON.stringify({
-    metadata:{report:dataset.title,reportType,dateRange:{from:from||null,to:to||null},generatedAt:new Date().toISOString(),search:search.trim()||null,rowCount:filtered.length},
+    metadata:{report:dataset.title,description:dataset.description,note:dataset.note||null,reportType,dateRange:{from:from||null,to:to||null},generatedAt:new Date().toISOString(),search:search.trim()||null,rowCount:filtered.length},
     columns:dataset.columns,
     rows:filtered.map(row=>Object.fromEntries(dataset.columns.map((column,index)=>[column,row.values[index]??null]))),
   },null,2),'application/json;charset=utf-8');
@@ -353,7 +353,8 @@ export default function ReportView() {
     const filename='NexFix-'+reportType+'-'+(from||'all')+'-to-'+(to||'all');
     const header=dataset.columns.map(column=>'<th>'+htmlEscape(column)+'</th>').join('');
     const body=filtered.map(row=>'<tr>'+row.values.map(value=>'<td>'+htmlEscape(value)+'</td>').join('')+'</tr>').join('');
-    const content='<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+htmlEscape(dataset.title)+'</title><style>body{font:14px Arial,sans-serif;margin:24px;color:#20242b}h1{font-size:22px}p{color:#555}.meta{margin:16px 0;padding:12px;background:#f4f6f8;border-radius:8px}table{border-collapse:collapse;width:100%;font-size:12px}th,td{border:1px solid #d8dde3;padding:8px;text-align:left;vertical-align:top}th{background:#eef1f5}tr:nth-child(even){background:#fafbfc}@media print{body{margin:8mm}table{font-size:10px}}</style></head><body><h1>'+htmlEscape(dataset.title)+'</h1><p>'+htmlEscape(dataset.description)+'</p><div class="meta">Date range: '+htmlEscape(from||'All recorded dates')+' to '+htmlEscape(to||'No end date')+' · Rows: '+filtered.length+' · Generated: '+htmlEscape(new Date().toLocaleString())+'</div><table><thead><tr>'+header+'</tr></thead><tbody>'+body+'</tbody></table></body></html>';
+    const note=dataset.note?'<p class="note">'+htmlEscape(dataset.note)+'</p>':'';
+    const content='<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+htmlEscape(dataset.title)+'</title><style>body{font:14px Arial,sans-serif;margin:24px;color:#20242b}h1{font-size:22px}p{color:#555}.note{padding:12px;background:#fff8e6;border-left:4px solid #d99a22}.meta{margin:16px 0;padding:12px;background:#f4f6f8;border-radius:8px}table{border-collapse:collapse;width:100%;font-size:12px}th,td{border:1px solid #d8dde3;padding:8px;text-align:left;vertical-align:top}th{background:#eef1f5}tr:nth-child(even){background:#fafbfc}@media print{body{margin:8mm}table{font-size:10px}}</style></head><body><h1>'+htmlEscape(dataset.title)+'</h1><p>'+htmlEscape(dataset.description)+'</p>'+note+'<div class="meta">Date range: '+htmlEscape(from||'All recorded dates')+' to '+htmlEscape(to||'No end date')+' · Rows: '+filtered.length+' · Generated: '+htmlEscape(new Date().toLocaleString())+'</div><table><thead><tr>'+header+'</tr></thead><tbody>'+body+'</tbody></table></body></html>';
     downloadFile(filename+'.html',content,'text/html;charset=utf-8');
   };
 
