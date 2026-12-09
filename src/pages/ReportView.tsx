@@ -18,6 +18,9 @@ import {
 type Cell = string | number;
 type ReportRow = { id: string; values: Cell[] };
 type Dataset = { title: string; description: string; columns: string[]; rows: ReportRow[]; note?: string };
+const htmlEscape = (value: unknown) => String(value ?? '').replace(/[&<>"']/g, character => ({
+  '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+}[character] || character));
 const csv = (value: unknown) => {
   const raw = String(value ?? '');
   const firstNonSpace = raw.trimStart().charAt(0);
@@ -346,10 +349,17 @@ export default function ReportView() {
     columns:dataset.columns,
     rows:filtered.map(row=>Object.fromEntries(dataset.columns.map((column,index)=>[column,row.values[index]??null]))),
   },null,2),'application/json;charset=utf-8');
+  const exportHtml=()=>{
+    const filename='NexFix-'+reportType+'-'+(from||'all')+'-to-'+(to||'all');
+    const header=dataset.columns.map(column=>'<th>'+htmlEscape(column)+'</th>').join('');
+    const body=filtered.map(row=>'<tr>'+row.values.map(value=>'<td>'+htmlEscape(value)+'</td>').join('')+'</tr>').join('');
+    const content='<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+htmlEscape(dataset.title)+'</title><style>body{font:14px Arial,sans-serif;margin:24px;color:#20242b}h1{font-size:22px}p{color:#555}.meta{margin:16px 0;padding:12px;background:#f4f6f8;border-radius:8px}table{border-collapse:collapse;width:100%;font-size:12px}th,td{border:1px solid #d8dde3;padding:8px;text-align:left;vertical-align:top}th{background:#eef1f5}tr:nth-child(even){background:#fafbfc}@media print{body{margin:8mm}table{font-size:10px}}</style></head><body><h1>'+htmlEscape(dataset.title)+'</h1><p>'+htmlEscape(dataset.description)+'</p><div class="meta">Date range: '+htmlEscape(from||'All recorded dates')+' to '+htmlEscape(to||'No end date')+' · Rows: '+filtered.length+' · Generated: '+htmlEscape(new Date().toLocaleString())+'</div><table><thead><tr>'+header+'</tr></thead><tbody>'+body+'</tbody></table></body></html>';
+    downloadFile(filename+'.html',content,'text/html;charset=utf-8');
+  };
 
   return (
     <div className="report-print">
-      <PageHeading chip="Reports" chipTone="violet" title={dataset.title} sub={dataset.description} actions={<div className="flex flex-wrap gap-2"><ReportPrintButton/><button className="btn btn-outline" onClick={exportCsv} disabled={!filtered.length}><Download size={14}/> CSV (Excel)</button><button className="btn btn-outline" onClick={exportJson} disabled={!filtered.length}><Download size={14}/> JSON</button></div>}/>
+      <PageHeading chip="Reports" chipTone="violet" title={dataset.title} sub={dataset.description} actions={<div className="flex flex-wrap gap-2"><ReportPrintButton/><button className="btn btn-outline" onClick={exportCsv} disabled={!filtered.length}><Download size={14}/> CSV (Excel)</button><button className="btn btn-outline" onClick={exportJson} disabled={!filtered.length}><Download size={14}/> JSON</button><button className="btn btn-outline" onClick={exportHtml} disabled={!filtered.length}><Download size={14}/> HTML</button></div>}/>
       <div className="card p-4 mb-5 flex flex-wrap items-end gap-3 no-print">
         <label className="text-xs font-semibold text-sub">From date<input type="date" className="input mt-1" value={from} max={to} onChange={event=>setFrom(event.target.value)}/></label>
         <label className="text-xs font-semibold text-sub">To date<input type="date" className="input mt-1" value={to} min={from} onChange={event=>setTo(event.target.value)}/></label>
