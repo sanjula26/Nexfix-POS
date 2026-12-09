@@ -150,6 +150,8 @@ test('discount and price override review preserves line and bill discounts witho
   assert.equal(rows.length, 2);
   assert.equal(rows[0].billNo, 'NFX-OVR-1');
   assert.equal(rows[0].overrideLines, 1);
+  assert.match(rows[0].items, /@ Rs 900\.00 \/ cost Rs 700\.00/);
+  assert.match(rows[0].items, /price override/);
   assert.equal(rows[0].discountedLines, 1);
   assert.equal(rows[0].lineDiscount, 20);
   assert.equal(rows[0].billDiscount, 15);
