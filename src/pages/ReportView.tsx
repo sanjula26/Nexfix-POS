@@ -395,9 +395,10 @@ export default function ReportView() {
           <button type="button" className="btn btn-outline text-xs" onClick={()=>applyDatePreset('month')}>This month</button>
           <button type="button" className="btn btn-outline text-xs" onClick={()=>applyDatePreset('all')}>All time</button>
         </div>
-        <div className="flex-1 min-w-[220px]"><SearchInput value={search} onChange={setSearch} placeholder="Search this report..."/></div>
+
       </div>}
-      {isCurrentSnapshot && <div className="card p-3 mb-5 text-sm text-sub">Current snapshot — date range filtering is not available for this report.</div>}
+      <div className="card p-3 mb-5 text-sm text-sub">{isCurrentSnapshot ? 'Current snapshot — date range filtering is not available for this report.' : 'Search the currently filtered report rows.'}</div>
+      <div className="mb-5 no-print"><SearchInput value={search} onChange={setSearch} placeholder="Search this report..."/></div>
       {dataset.note && <div className="card p-4 mb-5 border-amber-400/40 text-sm text-amber-800">{dataset.note}</div>}
       {glossary.length > 0 && <details className="card p-4 mb-5 no-print">
         <summary className="cursor-pointer text-sm font-bold text-ink">How to read this report</summary>
