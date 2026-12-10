@@ -5,6 +5,7 @@ import { usePOS } from '../lib/store';
 import { EmptyState, PageHeading, SearchInput } from '../components/ui';
 import { dkey, downloadFile, fmtDate, fmtRs } from '../lib/utils';
 import ReportPrintButton from '../components/ReportPrintButton';
+import { toCsv } from '../lib/csvExport';
 import { buildDailySalesSummary, isRevenueBearingSale } from '../lib/reporting';
 import {
   buildRepairOperationsRows, buildWarrantyClaimRows, buildWarrantyExpiryRows,
@@ -21,12 +22,6 @@ type Dataset = { title: string; description: string; columns: string[]; rows: Re
 const htmlEscape = (value: unknown) => String(value ?? '').replace(/[&<>"']/g, character => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
 }[character] || character));
-const csv = (value: unknown) => {
-  const raw = String(value ?? '');
-  const firstNonSpace = raw.trimStart().charAt(0);
-  const safe = typeof value === 'string' && firstNonSpace !== '' && '=+-@'.includes(firstNonSpace) ? "'" + raw : raw;
-  return '"' + safe.replace(/"/g, '""') + '"';
-};
 const money = (value: number) => fmtRs(Number.isFinite(value) ? value : 0);
 const dateText = (value: string) => value ? fmtDate(value) : '—';
 const inDateRange = (value: string, from: string, to: string) => {
@@ -366,7 +361,7 @@ export default function ReportView() {
     return dataset.rows.filter(row=>!q||row.values.some(value=>String(value).toLowerCase().includes(q)));
   },[dataset.rows,search]);
   const glossary = buildReportGlossary(dataset);
-  const exportCsv=()=>downloadFile('NexFix-'+reportType+'-'+exportPeriod+'.csv','\uFEFF'+[dataset.columns.map(csv).join(','),...filtered.map(row=>row.values.map(csv).join(','))].join('\r\n'),'text/csv;charset=utf-8');
+  const exportCsv=()=>downloadFile('NexFix-'+reportType+'-'+exportPeriod+'.csv',toCsv([dataset.columns,...filtered.map(row=>row.values)]),'text/csv;charset=utf-8');
   const exportJson=()=>downloadFile('NexFix-'+reportType+'-'+exportPeriod+'.json',JSON.stringify({
     metadata:{report:dataset.title,description:dataset.description,note:dataset.note||null,glossary,reportType,dateRange:isCurrentSnapshot?null:{from:from||null,to:to||null},snapshot:isCurrentSnapshot,generatedAt:new Date().toISOString(),search:search.trim()||null,rowCount:filtered.length},
     columns:dataset.columns,
