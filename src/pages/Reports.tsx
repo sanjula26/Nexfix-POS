@@ -42,7 +42,8 @@ export default function Reports() {
   const { state, user, can } = usePOS();
   const navigate = useNavigate();
   const [period, setPeriod] = useState<PeriodKey>('week');
-  const [custom, setCustom] = useState({ from: dkey(new Date(Date.now() - 6 * 86400000)), to: dkey(new Date()) });
+  const [reportNow] = useState(() => new Date());
+  const [custom, setCustom] = useState({ from: dkey(new Date(reportNow.getTime() - 6 * 86400000)), to: dkey(reportNow) });
   const [compareMode, setCompareMode] = useState<CompareMode>('previous');
   const [compareFrom, setCompareFrom] = useState('');
   const [compareTo, setCompareTo] = useState('');
@@ -116,7 +117,7 @@ export default function Reports() {
     const out: { d: string; revenue: number; profit: number; compareRevenue: number | null; compareProfit: number | null }[] = [];
     for (let i = 0; i < days; i++) {
       const day = new Date(from.getTime() + i * 86400000);
-      if (day.getTime() > Date.now() + 43200000) break;
+      if (day.getTime() > reportNow.getTime() + 43200000) break;
       const key = dkey(day);
       const rows = salesA.filter(s => dkey(s.date) === key);
       let cmpRevenue: number | null = null;
@@ -139,7 +140,7 @@ export default function Reports() {
       });
     }
     return out;
-  }, [salesA, salesB, from, spanMs, compareRange]);
+  }, [salesA, salesB, from, spanMs, compareRange, reportNow]);
 
   const topProducts = useMemo(() => {
     const m = new Map<string, { name: string; qty: number; revenue: number }>();
