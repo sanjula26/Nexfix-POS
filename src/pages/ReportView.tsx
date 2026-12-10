@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { Download, FileBarChart } from 'lucide-react';
 import { usePOS } from '../lib/store';
@@ -24,6 +24,15 @@ const htmlEscape = (value: unknown) => String(value ?? '').replace(/[&<>"']/g, c
 }[character] || character));
 const money = (value: number) => fmtRs(Number.isFinite(value) ? value : 0);
 const dateText = (value: string) => value ? fmtDate(value) : '—';
+const getReportDateDefaults = (reportType: string, now: Date) => {
+  const today = dkey(now);
+  const allHistory = ['warranty-claims', 'imei-serial-trace', 'customer-credit-outstanding', 'customer-credit-collections'].includes(reportType);
+  const futureWindow = reportType === 'warranty-expiry';
+  return {
+    from: allHistory ? '' : dkey(new Date(now.getTime() - 29 * 86400000)),
+    to: futureWindow ? dkey(new Date(now.getTime() + 30 * 86400000)) : today,
+  };
+};
 const inDateRange = (value: string, from: string, to: string) => {
   const day = dkey(value);
   return (!from || day >= from) && (!to || day <= to);
@@ -52,30 +61,37 @@ const buildReportGlossary = (dataset: Dataset): { term: string; meaning: string 
 export default function ReportView() {
   const { reportType = '' } = useParams();
   const { state } = usePOS();
-  const today = dkey(new Date());
+  const [reportNow] = useState(() => new Date());
+  const today = dkey(reportNow);
   const isCurrentSnapshot = ['item-wise-stock', 'expired-items', 'balance-overview'].includes(reportType);
-  const [from, setFrom] = useState(dkey(new Date(Date.now() - 29 * 86400000)));
-  const [to, setTo] = useState(today);
+  const [filters, setFilters] = useState(() => ({
+    reportType,
+    ...getReportDateDefaults(reportType, reportNow),
+    search: '',
+  }));
+
+  // Reset filters only when the route's report type changes. This guarded render-time
+  // update avoids a cascading effect render and keeps each report's default window in sync.
+  if (filters.reportType !== reportType) {
+    setFilters({ reportType, ...getReportDateDefaults(reportType, reportNow), search: '' });
+  }
+
+  const { from, to, search } = filters;
+  const setFrom = (value: string) => setFilters(current => ({ ...current, from: value }));
+  const setTo = (value: string) => setFilters(current => ({ ...current, to: value }));
+  const setSearch = (value: string) => setFilters(current => ({ ...current, search: value }));
   const exportPeriod = isCurrentSnapshot ? 'current-snapshot' : (from || 'all') + '-to-' + (to || 'all');
-  const [search, setSearch] = useState('');
   const applyDatePreset = (preset: '7d' | '30d' | '90d' | 'month' | 'all') => {
     const now = new Date();
+    const currentDay = dkey(now);
     const start = preset === 'all'
       ? ''
       : preset === 'month'
         ? dkey(new Date(now.getFullYear(), now.getMonth(), 1))
         : dkey(new Date(now.getTime() - (Number(preset.replace('d', '')) - 1) * 86400000));
     setFrom(start);
-    setTo(today);
+    setTo(currentDay);
   };
-
-  useEffect(() => {
-    const allHistory = ['warranty-claims', 'imei-serial-trace', 'customer-credit-outstanding', 'customer-credit-collections'].includes(reportType);
-    const futureWindow = reportType === 'warranty-expiry';
-    setFrom(allHistory ? '' : dkey(new Date(Date.now() - 29 * 86400000)));
-    setTo(futureWindow ? dkey(new Date(Date.now() + 30 * 86400000)) : today);
-    setSearch('');
-  }, [reportType, today]);
 
   const dataset = useMemo<Dataset>(() => {
     const sales = state.sales.filter(sale => isRevenueBearingSale(sale) && inDateRange(sale.date, from, to));
