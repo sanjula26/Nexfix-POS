@@ -1,0 +1,426 @@
+import { useMemo, useState } from 'react';
+import { useParams } from 'react-router-dom';
+import { Download, FileBarChart } from 'lucide-react';
+import { usePOS } from '../lib/store';
+import { EmptyState, PageHeading, SearchInput } from '../components/ui';
+import { dkey, downloadFile, fmtDate, fmtRs } from '../lib/utils';
+import ReportPrintButton from '../components/ReportPrintButton';
+import { toCsv } from '../lib/csvExport';
+import { buildDailySalesSummary, isRevenueBearingSale } from '../lib/reporting';
+import {
+  buildRepairOperationsRows, buildWarrantyClaimRows, buildWarrantyExpiryRows,
+  buildImeiTraceRows, buildDaySessionRows, buildExpenseRows,
+  buildCustomerCreditOutstandingRows, buildCustomerCreditCollectionRows, buildCustomerSalesReturnRows, buildDiscountOverrideRows,
+  buildRefundReversalRows,
+  buildStockAdjustmentRows,
+  buildRepairPartsConsumptionRows,
+} from '../lib/operationsReports';
+
+type Cell = string | number;
+type ReportRow = { id: string; values: Cell[] };
+type Dataset = { title: string; description: string; columns: string[]; rows: ReportRow[]; note?: string };
+const htmlEscape = (value: unknown) => String(value ?? '').replace(/[&<>"']/g, character => ({
+  '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+}[character] || character));
+const money = (value: number) => fmtRs(Number.isFinite(value) ? value : 0);
+const dateText = (value: string) => value ? fmtDate(value) : '—';
+const getReportDateDefaults = (reportType: string, now: Date) => {
+  const today = dkey(now);
+  const allHistory = ['warranty-claims', 'imei-serial-trace', 'customer-credit-outstanding', 'customer-credit-collections'].includes(reportType);
+  const futureWindow = reportType === 'warranty-expiry';
+  return {
+    from: allHistory ? '' : dkey(new Date(now.getTime() - 29 * 86400000)),
+    to: futureWindow ? dkey(new Date(now.getTime() + 30 * 86400000)) : today,
+  };
+};
+const inDateRange = (value: string, from: string, to: string) => {
+  const day = dkey(value);
+  return (!from || day >= from) && (!to || day <= to);
+};
+
+/** Plain-language definitions are shown only when a report contains the related metric. */
+const buildReportGlossary = (dataset: Dataset): { term: string; meaning: string }[] => {
+  const context = [dataset.title, dataset.description, ...dataset.columns, dataset.note || ''].join(' ').toLowerCase();
+  const definitions: { matches: RegExp; term: string; meaning: string }[] = [
+    { matches: /sales value|gross sales|net sales|revenue/, term: 'Sales value', meaning: 'The sales amount included by this report. Check the report description and note for which bill statuses and dates are counted.' },
+    { matches: /gross profit|recorded profit|profit/, term: 'Profit', meaning: 'POS-recorded gross profit before shop operating expenses and tax. It is not the same as net profit.' },
+    { matches: /on hand|stock cost value|stock retail value|current stock/, term: 'On-hand stock', meaning: 'The quantity currently recorded in POS. Stock values use current product cost or selling price, not a historical stock snapshot.' },
+    { matches: /refund|reversal|return/, term: 'Refunds and reversals', meaning: 'Refund amounts come from saved refund records. A bill reversal or exchange adjustment is a different event and is not automatically cash refunded.' },
+    { matches: /outstanding|allocated settlements|credit balance/, term: 'Outstanding balance', meaning: 'The remaining customer amount after saved payment allocations. Read the report note to see whether this is a current all-time snapshot or selected-period activity.' },
+    { matches: /days since invoice/, term: 'Days since invoice', meaning: 'Elapsed calendar days from the invoice date. It is not an overdue-days calculation because a contractual due date is not stored.' },
+    { matches: /variance|expected cash|closing cash/, term: 'Cash variance', meaning: 'Counted closing cash minus expected cash. A positive value is over the expected amount; a negative value is short.' },
+    { matches: /turnaround|elapsed hours|completed at|delivered at/, term: 'Repair turnaround', meaning: 'Elapsed time from repair intake to the recorded completion or delivery time. It is not proof that a promised service deadline was met.' },
+    { matches: /warranty expires|warranty expiry/, term: 'Warranty expiry', meaning: 'Based on the expiry date saved on the tracked device unit. Missing unit expiry dates are not inferred from product-level warranty settings.' },
+    { matches: /imei|serial/, term: 'IMEI / serial', meaning: 'A device identifier stored against an individual tracked unit. It helps trace that unit, but this view may not include every historical event.' },
+  ];
+  return definitions.filter(definition => definition.matches.test(context))
+    .slice(0, 6)
+    .map(({ term, meaning }) => ({ term, meaning }));
+};
+
+export default function ReportView() {
+  const { reportType = '' } = useParams();
+  const { state } = usePOS();
+  const [reportNow] = useState(() => new Date());
+  const today = dkey(reportNow);
+  const isCurrentSnapshot = ['item-wise-stock', 'expired-items', 'balance-overview'].includes(reportType);
+  const [filters, setFilters] = useState(() => ({
+    reportType,
+    ...getReportDateDefaults(reportType, reportNow),
+    search: '',
+  }));
+
+  // Reset filters only when the route's report type changes. This guarded render-time
+  // update avoids a cascading effect render and keeps each report's default window in sync.
+  if (filters.reportType !== reportType) {
+    setFilters({ reportType, ...getReportDateDefaults(reportType, reportNow), search: '' });
+  }
+
+  const { from, to, search } = filters;
+  const setFrom = (value: string) => setFilters(current => ({ ...current, from: value }));
+  const setTo = (value: string) => setFilters(current => ({ ...current, to: value }));
+  const setSearch = (value: string) => setFilters(current => ({ ...current, search: value }));
+  const exportPeriod = isCurrentSnapshot ? 'current-snapshot' : (from || 'all') + '-to-' + (to || 'all');
+  const applyDatePreset = (preset: '7d' | '30d' | '90d' | 'month' | 'all') => {
+    const now = new Date();
+    const currentDay = dkey(now);
+    const start = preset === 'all'
+      ? ''
+      : preset === 'month'
+        ? dkey(new Date(now.getFullYear(), now.getMonth(), 1))
+        : dkey(new Date(now.getTime() - (Number(preset.replace('d', '')) - 1) * 86400000));
+    setFrom(start);
+    setTo(currentDay);
+  };
+
+  const dataset = useMemo<Dataset>(() => {
+    const sales = state.sales.filter(sale => isRevenueBearingSale(sale) && inDateRange(sale.date, from, to));
+    const purchases = state.purchases.filter(purchase => purchase.status === 'received' && inDateRange(purchase.processedAt || purchase.date, from, to));
+    const groupedItems = () => {
+      const map = new Map<string, { name: string; qty: number; revenue: number; cost: number; profit: number }>();
+      sales.forEach(sale => sale.items.forEach(item => {
+        const key = item.productId || item.name;
+        const current = map.get(key) || { name: item.name, qty: 0, revenue: 0, cost: 0, profit: 0 };
+        const revenue = item.qty * item.price - (item.discount || 0);
+        const cost = item.qty * item.cost;
+        current.qty += item.qty; current.revenue += revenue; current.cost += cost; current.profit += revenue - cost;
+        map.set(key, current);
+      }));
+      return [...map.entries()].map(([id, value]) => ({ id, ...value }));
+    };
+
+    switch (reportType) {
+      case 'date-wise-sales': {
+        const daily = buildDailySalesSummary(state.sales, state.exchanges || [], from, to);
+        return {
+          title: 'Date Wise Sales Report',
+          description: 'Gross bills and refunds are assigned to their recorded dates. Recorded profit is the POS value before refund cost adjustments.',
+          columns: ['Date', 'Bills', 'Units Sold', 'Gross Sales', 'Refunds', 'Net Sales', 'Recorded Profit'],
+          rows: daily.map(row => ({
+            id: row.day,
+            values: [dateText(row.day), row.bills, row.units, money(row.grossSales), money(row.refunds), money(row.netSales), money(row.recordedProfit)],
+          })),
+        };
+      }
+      case 'item-wise-sales':
+      case 'item-sales-date-range':
+      case 'item-wise-profits': {
+        const items = groupedItems().sort((a,b)=>reportType==='item-wise-profits'?b.profit-a.profit:b.revenue-a.revenue);
+        return { title: reportType === 'item-wise-profits' ? 'Item Wise Profit Report' : reportType === 'item-sales-date-range' ? 'Item Sales — Date Range Report' : 'Item Wise Sales Report', description: 'Product-level totals calculated from completed sale lines. Discounts recorded on each line are deducted from sales value.', note: 'Sales Value and Line Gross Profit reflect item-line amounts after line discounts. They exclude bill-level discounts, loyalty value redeemed, trade-in value, shipping and tax; they are not the bill’s final net sales or the recorded sale.profit total.', columns: ['Item','Quantity Sold','Sales Value','Cost Value','Line Gross Profit'], rows: items.map(item=>({id:item.id,values:[item.name,item.qty,money(item.revenue),money(item.cost),money(item.profit)]})) };
+      }
+      case 'discount-override-review': {
+        const rows = buildDiscountOverrideRows(state.sales || [], from, to);
+        return {
+          title: 'Discount & Price Override Review',
+          description: 'Recorded bill/line discounts and sale price-override flags by bill and cashier, including the original bill status.',
+          note: 'Price-override flags show that the recorded sale price differed from the product price at sale time. No approver is inferred because the sale record has no structured approval field. Line discounts and bill discounts are displayed separately; recorded refunds are shown for review.',
+          columns: ['Date','Bill','Cashier','Customer','Bill Status','Reviewed Items','Override Lines','Discounted Lines','Line Discount','Bill Discount','Bill Total','Recorded Refunds'],
+          rows: rows.map(row=>({id:row.id,values:[dateText(row.date),row.billNo,row.cashierName,row.customerName,row.status.toUpperCase(),row.items,row.overrideLines,row.discountedLines,money(row.lineDiscount),money(row.billDiscount),money(row.billTotal),money(row.recordedRefunds)]})),
+        };
+      }
+      case 'refund-reversal-audit': {
+        const rows = buildRefundReversalRows(state.sales || [], state.reverseRequests || [], from, to);
+        return {
+          title: 'Refund & Reversal Audit Register',
+          description: 'A dated audit trail of customer refund events and bill-reversal requests, including who requested or reviewed each reversal.',
+          note: 'Refund Amount / Cash Refund / Credit Adjustment come only from saved refund events. An approved bill reversal is shown separately as Bill Value Reversed; it is not counted as cash refunded. Exchange adjustments are not added to refund totals. Older reversed bills without a saved reversal request have no reliable reversal timestamp and are not included.',
+          columns: ['Event Date','Event Type','Bill','Customer','Bill Status','Refund Amount','Bill Value Reversed','Cash Refund','Credit Adjustment','Payment Method','Actor','Requested By','Reviewed By','Reason','Branch Ref'],
+          rows: rows.map(row=>({id:row.id,values:[dateText(row.eventDate),row.eventType,row.billNo,row.customerName,row.billStatus.toUpperCase(),money(row.refundAmount),money(row.billValueReversed),money(row.cashAmount),money(row.creditAmount),row.paymentMethod,row.actor||'—',row.requestedBy||'—',row.reviewedBy||'—',row.reason||'—',row.branchId||'—']})),
+        };
+      }
+      case 'cashier-wise-sales': {
+        const map = new Map<string, { name: string; bills: number; units: number; sales: number; profit: number }>();
+        sales.forEach(sale => {
+          const key = sale.cashierId || sale.cashierName || 'unknown';
+          const row = map.get(key) || { name: sale.cashierName || 'Unassigned cashier', bills: 0, units: 0, sales: 0, profit: 0 };
+          row.bills += 1;
+          row.units += sale.items.reduce((sum, item) => sum + item.qty, 0);
+          row.sales += sale.total;
+          row.profit += sale.profit;
+          map.set(key, row);
+        });
+        return { title: 'Cashier Performance Report', description: 'Completed sales grouped by the cashier recorded on each bill.', columns: ['Cashier', 'Bills', 'Units Sold', 'Sales Value', 'Recorded Profit'], rows: [...map.entries()].sort((a,b)=>b[1].sales-a[1].sales).map(([id,v])=>({id,values:[v.name,v.bills,v.units,money(v.sales),money(v.profit)]})) };
+      }
+      case 'payment-breakdown': {
+        const map = new Map<string, { transactions: number; amount: number }>();
+        sales.forEach(sale => {
+          const legs = sale.payments?.length ? sale.payments : [{ method: sale.payment, amount: sale.total }];
+          legs.forEach(leg => {
+            const row = map.get(leg.method) || { transactions: 0, amount: 0 };
+            row.transactions += 1;
+            row.amount += Number(leg.amount) || 0;
+            map.set(leg.method, row);
+          });
+        });
+        return { title: 'Payment Method Breakdown', description: 'Recorded tender amounts from completed bills. Split payments are separated by payment leg.', columns: ['Payment Method', 'Payment Legs', 'Recorded Amount'], rows: [...map.entries()].sort((a,b)=>b[1].amount-a[1].amount).map(([method,v])=>({id:method,values:[method.toUpperCase(),v.transactions,money(v.amount)]})) };
+      }
+      case 'sales-by-hour': {
+        const map = new Map<number, { bills: number; sales: number; units: number }>();
+        sales.forEach(sale => {
+          const hour = new Date(sale.date).getHours();
+          const row = map.get(hour) || { bills: 0, sales: 0, units: 0 };
+          row.bills += 1; row.sales += sale.total;
+          row.units += sale.items.reduce((sum,item)=>sum+item.qty,0);
+          map.set(hour,row);
+        });
+        return { title: 'Sales by Hour Report', description: 'Completed sales grouped by the local hour recorded on each bill.', columns: ['Hour', 'Bills', 'Units Sold', 'Sales Value'], rows: [...map.entries()].sort((a,b)=>a[0]-b[0]).map(([hour,v])=>({id:String(hour),values:[String(hour).padStart(2,'0')+':00 – '+String((hour+1)%24).padStart(2,'0')+':00',v.bills,v.units,money(v.sales)]})) };
+      }
+      case 'date-wise-profits': {
+        const map = new Map<string,{sales:number;profit:number;bills:number}>();
+        sales.forEach(sale=>{const day=dkey(sale.date);const v=map.get(day)||{sales:0,profit:0,bills:0};v.sales+=sale.total;v.profit+=sale.profit;v.bills+=1;map.set(day,v);});
+        return { title:'Date Wise Profit Report',description:'Recorded sale profit grouped by bill date. Only completed bills are included.',columns:['Date','Bills','Sales Value','Recorded Profit'],rows:[...map.entries()].sort((a,b)=>a[0].localeCompare(b[0])).map(([day,v])=>({id:day,values:[dateText(day),v.bills,money(v.sales),money(v.profit)]})) };
+      }
+      case 'member-wise-sales': {
+        const map=new Map<string,{name:string;bills:number;units:number;sales:number}>();
+        sales.forEach(sale=>{const key=sale.customerId||sale.customerName||'walk-in';const v=map.get(key)||{name:sale.customerName||'Walk-in customer',bills:0,units:0,sales:0};v.bills+=1;v.units+=sale.items.reduce((sum,item)=>sum+item.qty,0);v.sales+=sale.total;map.set(key,v);});
+        return {title:'Member Wise Sales Report',description:'Sales grouped by the customer/member recorded on each completed bill.',columns:['Customer / Member','Bills','Units','Sales Value'],rows:[...map.entries()].sort((a,b)=>b[1].sales-a[1].sales).map(([id,v])=>({id,values:[v.name,v.bills,v.units,money(v.sales)]}))};
+      }
+      case 'category-wise-sales': {
+        const map=new Map<string,{qty:number;sales:number;profit:number}>();
+        sales.forEach(sale=>sale.items.forEach(item=>{const category=state.products.find(p=>p.id===item.productId)?.category||'Uncategorised';const v=map.get(category)||{qty:0,sales:0,profit:0};v.qty+=item.qty;v.sales+=item.qty*item.price-(item.discount||0);v.profit+=item.qty*(item.price-item.cost)-(item.discount||0);map.set(category,v);}));
+        return {title:'Category Wise Sales Report',description:'Completed sale lines grouped by the current product category.',note:'Sales Value and Line Gross Profit reflect item-line amounts after line discounts. They exclude bill-level discounts, loyalty value redeemed, trade-in value, shipping and tax; they are not the bill’s final net sales or the recorded sale.profit total.',columns:['Category','Units Sold','Sales Value','Line Gross Profit'],rows:[...map.entries()].sort((a,b)=>b[1].sales-a[1].sales).map(([id,v])=>({id,values:[id,v.qty,money(v.sales),money(v.profit)]}))};
+      }
+      case 'supplier-wise-sales': {
+        const map=new Map<string,{qty:number;sales:number;profit:number}>();
+        sales.forEach(sale=>sale.items.forEach(item=>{const product=state.products.find(p=>p.id===item.productId);const supplier=state.suppliers.find(s=>s.id===product?.supplierId)?.name||'Unassigned supplier';const v=map.get(supplier)||{qty:0,sales:0,profit:0};v.qty+=item.qty;v.sales+=item.qty*item.price-(item.discount||0);v.profit+=item.qty*(item.price-item.cost)-(item.discount||0);map.set(supplier,v);}));
+        return {title:'Supplier Wise Sales Report',description:'Sales grouped by each product’s assigned supplier. This is sales value of those products, not supplier payment history.',note:'Sales Value and Line Gross Profit reflect item-line amounts after line discounts. They exclude bill-level discounts, loyalty value redeemed, trade-in value, shipping and tax; they are not the bill’s final net sales or the recorded sale.profit total.',columns:['Supplier','Units Sold','Sales Value','Line Gross Profit'],rows:[...map.entries()].sort((a,b)=>b[1].sales-a[1].sales).map(([id,v])=>({id,values:[id,v.qty,money(v.sales),money(v.profit)]}))};
+      }
+      case 'item-wise-stock': {
+        const products=state.products.filter(p=>p.active&&!p.isService).sort((a,b)=>a.name.localeCompare(b.name));
+        return {title:'Item Wise Stock Report',description:'Current stock by product. Values use the product’s current recorded cost and selling price.',note:'Current on-hand snapshot only; historical stock quantities and values cannot be reconstructed from the available records.',columns:['Item','SKU','Category','On Hand','Unit Cost','Stock Cost Value','Selling Price','Stock Retail Value'],rows:products.map(p=>({id:p.id,values:[p.name,p.sku,p.category,p.stock,money(p.cost),money(p.stock*p.cost),money(p.price),money(p.stock*p.price)]}))};
+      }
+      case 'expired-items': {
+        const expired=(state.units||[]).filter(unit=>unit.status==='in_stock'&&unit.expiryDate&&dkey(unit.expiryDate)<today).sort((a,b)=>(a.expiryDate||'').localeCompare(b.expiryDate||''));
+        return {title:'Expired Items Report',description:'Tracked individual units currently in stock whose recorded expiry date has passed. Untracked batch expiry is not included.',note:'Current snapshot of tracked units in stock; the selected date range does not change current unit status.',columns:['Product','IMEI / Serial','Expiry Date','Current Status','Cost'],rows:expired.map(unit=>({id:unit.id,values:[state.products.find(p=>p.id===unit.productId)?.name||'Unknown product',[unit.imei,unit.serial].filter(Boolean).join(' / ')||unit.id,dateText(unit.expiryDate||''),unit.status,money(unit.cost||0)]}))};
+      }
+      case 'grn-selling': {
+        const map=new Map<string,{name:string;received:number;purchaseCost:number;sold:number;salesValue:number;stock:number}>();
+        purchases.forEach(purchase=>purchase.items.forEach(item=>{const v=map.get(item.productId)||{name:item.name,received:0,purchaseCost:0,sold:0,salesValue:0,stock:state.products.find(p=>p.id===item.productId)?.stock||0};v.received+=item.qty;v.purchaseCost+=item.qty*item.cost;map.set(item.productId,v);}));
+        sales.forEach(sale=>sale.items.forEach(item=>{const v=map.get(item.productId)||{name:item.name,received:0,purchaseCost:0,sold:0,salesValue:0,stock:state.products.find(p=>p.id===item.productId)?.stock||0};v.sold+=item.qty;v.salesValue+=item.qty*item.price-(item.discount||0);map.set(item.productId,v);}));
+        return {title:'GRN And Selling Report',description:'Compares received purchase quantities and completed sale quantities for the selected period, alongside current stock.',columns:['Item','Received Qty','Purchase Cost','Sold Qty','Sales Value','Current Stock'],rows:[...map.entries()].sort((a,b)=>a[1].name.localeCompare(b[1].name)).map(([id,v])=>({id,values:[v.name,v.received,money(v.purchaseCost),v.sold,money(v.salesValue),v.stock]}))};
+      }
+      case 'inventory-movements': {
+        const movements = (state.inventoryTransactions || []).filter(tx => inDateRange(tx.occurredAt, from, to)).sort((a,b)=>b.occurredAt.localeCompare(a.occurredAt));
+        return { title: 'Inventory Movement History', description: 'Recorded stock receipts, sales, returns, adjustments and other inventory movements. Quantities are signed: positive adds stock and negative removes stock.', columns: ['Date & Time','Product','Movement','Quantity','Reference','Processed By','Reason'], rows: movements.map(tx=>({id:tx.id,values:[dateText(tx.occurredAt)+' '+new Date(tx.occurredAt).toLocaleTimeString(),state.products.find(p=>p.id===tx.productId)?.name||'Unknown product',tx.type,tx.quantity,tx.referenceNo||tx.referenceId||'—',tx.by||'—',tx.reason||'—']})) };
+      }
+      case 'stock-adjustment-register': {
+        const rows = buildStockAdjustmentRows(state.inventoryTransactions || [], state.products || [], from, to);
+        return {
+          title: 'Stock Adjustment & Unit Deletion Register',
+          description: 'A dated register of manual stock increases/decreases and tracked inventory-unit deletions, using the immutable inventory ledger.',
+          note: 'Only STOCK_ADJUSTMENT and UNIT_DELETE ledger events are included; receipts, sales, refunds, exchanges and supplier returns are kept separate. The current ledger does not store a historical unit-cost snapshot or a structured reason for manual adjustments, so this report shows signed quantities only and labels generic reasons as Not captured at source. It is not yet a monetary shrinkage valuation.',
+          columns: ['Date & Time','Product','Event Type','Signed Quantity','Direction','Reference','Recorded By','Reason','Tracked Units'],
+          rows: rows.map(row=>({id:row.id,values:[dateText(row.date)+' '+new Date(row.date).toLocaleTimeString(),row.productName,row.eventType,row.quantity,row.direction,row.reference||'—',row.by,row.reason,row.trackedUnitCount||'—']})),
+        };
+      }
+      case 'supplier-purchase-history': {
+        const map = new Map<string,{name:string;grns:number;units:number;value:number;returns:number;payments:number}>();
+        const getRow = (id:string,name:string) => {
+          const row=map.get(id)||{name,grns:0,units:0,value:0,returns:0,payments:0};
+          map.set(id,row);
+          return row;
+        };
+        purchases.forEach(purchase=>{
+          const row=getRow(purchase.supplierId||purchase.supplierName,purchase.supplierName);
+          row.grns+=1;
+          row.units+=purchase.items.reduce((sum,item)=>sum+item.qty,0);
+          row.value+=purchase.total;
+        });
+        (state.purchaseReturns||[]).filter(item=>inDateRange(item.date,from,to)).forEach(item=>{
+          getRow(item.supplierId,item.supplierName).returns+=item.total;
+        });
+        (state.supplierPayments||[]).filter(payment=>inDateRange(payment.date,from,to)).forEach(payment=>{
+          const supplier=state.suppliers.find(item=>item.id===payment.supplierId);
+          getRow(payment.supplierId,supplier?.name||'Unknown supplier').payments+=payment.amount;
+        });
+        return {
+          title:'Supplier Purchase Summary',
+          description:'Received GRNs, supplier returns and payments recorded within the selected period. Payment totals are not automatically allocated to individual invoices.',
+          columns:['Supplier','Received GRNs','Units Received','Purchase Value','Supplier Returns','Payments Recorded','Net Payable Movement'],
+          rows:[...map.entries()].sort((a,b)=>(b[1].value-b[1].returns-b[1].payments)-(a[1].value-a[1].returns-a[1].payments)).map(([id,v])=>({id,values:[v.name,v.grns,v.units,money(v.value),money(v.returns),money(v.payments),money(v.value-v.returns-v.payments)]})),
+        };
+      }
+      case 'balance-overview': {
+        const stockValue=state.products.filter(p=>p.active&&!p.isService).reduce((sum,p)=>sum+p.stock*p.cost,0);
+        const receivables=state.customers.reduce((sum,c)=>sum+Math.max(0,c.creditBalance),0);
+        const receivedPurchases=state.purchases.filter(p=>p.status==='received').reduce((sum,p)=>sum+p.total,0);
+        const supplierReturns=(state.purchaseReturns||[]).reduce((sum,item)=>sum+Math.max(0,item.total),0);
+        const supplierPayments=(state.supplierPayments||[]).reduce((sum,p)=>sum+p.amount,0);
+        const payables=Math.round((receivedPurchases-supplierReturns-supplierPayments)*100)/100;
+        return {title:'Balance Overview',description:'Limited operational snapshot from recorded POS data; this is not a complete statutory balance sheet.',note:'Current operational snapshot, not a historical balance report. It excludes cash and bank balances, fixed assets, loans, taxes, opening balances and other accounting adjustments. Do not use it as a formal financial statement.',columns:['Balance Component','Recorded Amount','Basis'],rows:[{id:'stock',values:['Inventory at cost',money(stockValue),'Current product stock × current unit cost']},{id:'receivables',values:['Customer credit balances',money(receivables),'Sum of positive customer credit balances']},{id:'payables',values:['Net supplier balance',money(payables),'Received purchases less recorded supplier returns and payments; negative can indicate supplier credit; opening balances may be missing']}]};
+      }
+      case 'repair-operations': {
+        const rows = buildRepairOperationsRows(state.repairs || [], from, to, new Date().toISOString());
+        return {
+          title: 'Repair Operations & Turnaround Report',
+          description: 'Repair jobs grouped by intake date with technician, status, device trace and elapsed time.',
+          note: 'The current repair record stores parts and a labour amount but does not define a separate customer charge/revenue field. This report therefore does not calculate repair revenue or profit.',
+          columns: ['Job No','Received','Customer','Device','IMEI / Serial','Technician','Status','Promised','Completed','Delivered','Elapsed Hours','Parts Cost','Recorded Labour Amount'],
+          rows: rows.map(row=>({id:row.id,values:[row.jobNo,dateText(row.receivedAt),row.customerName,row.device,row.imeiOrSerial||'—',row.technicianName,row.status.toUpperCase(),dateText(row.promisedAt),dateText(row.completedAt),dateText(row.deliveredAt),row.elapsedHours??'—',money(row.partsCost),money(row.labourAmount)]})),
+        };
+      }
+      case 'repair-parts-consumption': {
+        const rows = buildRepairPartsConsumptionRows(state.repairs || [], state.inventoryTransactions || [], state.products || [], from, to);
+        return {
+          title: 'Repair Parts Consumption Report',
+          description: 'Parts actually deducted from stock for delivered repair jobs, linked to the job, device, technician and ledger reference.',
+          note: 'Only recorded REPAIR_PARTS inventory-ledger events are included; planned or unposted parts are excluded. The ledger does not retain a historical part-cost snapshot, so this report does not estimate parts cost or repair profit.',
+          columns: ['Deduction Date','Job No','Customer','Device','IMEI / Serial','Technician','Part','Quantity Used','Deducted By','Stock Reference'],
+          rows: rows.map(row=>({id:row.id,values:[dateText(row.date),row.jobNo,row.customerName,row.device,row.imeiOrSerial||'—',row.technicianName,row.partName,row.quantityUsed,row.deductedBy,row.reference||'—']})),
+        };
+      }
+      case 'warranty-claims': {
+        const rows = buildWarrantyClaimRows(state.warrantyClaims || [], from, to);
+        return {
+          title: 'Warranty Claims History',
+          description: 'Warranty claims by created date, including device identifier, status, resolution and closure time.',
+          columns: ['Claim No','Created','Customer','Product','IMEI / Serial','Issue','Status','Closed','Days to Close','Resolution','Created By'],
+          rows: rows.map(row=>({id:row.id,values:[row.claimNo,dateText(row.createdAt),row.customerName,row.productName,row.imeiOrSerial||'—',row.issue,row.status.toUpperCase(),dateText(row.closedAt),row.daysToClose??'Open',row.resolution||'—',row.by]})),
+        };
+      }
+      case 'warranty-expiry': {
+        const rows = buildWarrantyExpiryRows(state.units || [], state.products, from, to, today);
+        return {
+          title: 'Warranty Expiry Report',
+          description: 'Tracked units with a recorded warranty expiry date in the selected range.',
+          note: 'Only unit records with warrantyExpiresAt are included. Product-level warranty months without a saved unit expiry date are not inferred.',
+          columns: ['Product','IMEI / Serial','Unit Status','Warranty Expires','Days to Expiry','Sale Bill','Recorded Unit Cost'],
+          rows: rows.map(row=>({id:row.id,values:[row.productName,row.imeiOrSerial||row.id,row.status.toUpperCase(),dateText(row.warrantyExpiresAt),row.daysToExpiry<0?Math.abs(row.daysToExpiry)+' days expired':row.daysToExpiry+' days',row.saleBillNo||'—',money(row.cost)]})),
+        };
+      }
+      case 'imei-serial-trace': {
+        const rows = buildImeiTraceRows(state.units || [], state.products, from, to);
+        return {
+          title: 'IMEI / Serial Device Trace Report',
+          description: 'Tracked device-unit records with purchase, sale, current status and warranty references.',
+          note: 'This is the current unit-record trace, not a complete event audit. Use Stock Movement History for retained inventory ledger events.',
+          columns: ['Product','IMEI','Serial','Status','Purchase Ref','Sale Bill','Added','Sold','Warranty Expires','Branch Ref'],
+          rows: rows.map(row=>({id:row.id,values:[row.productName,row.imei||'—',row.serial||'—',row.status.toUpperCase(),row.purchaseId||'—',row.saleBillNo||'—',dateText(row.createdAt),dateText(row.soldAt),dateText(row.warrantyExpiresAt),row.branchId||'—']})),
+        };
+      }
+      case 'day-end-reconciliation': {
+        const rows = buildDaySessionRows(state.sessions || [], from, to);
+        return {
+          title: 'Day-End Cash Session Reconciliation',
+          description: 'Cashier sessions with recorded opening float, expected cash, counted closing cash and variance.',
+          note: 'Variance is taken from the saved session or derived as closing minus expected when both values exist. Open sessions have no final counted amount.',
+          columns: ['Date','Cashier','Opening Float','Expected Cash','Counted Closing','Variance','Session Status','Closed At','Closed By','Branch Ref'],
+          rows: rows.map(row=>({id:row.id,values:[dateText(row.date),row.cashierName,money(row.opening),row.expected===null?'—':money(row.expected),row.closing===null?'—':money(row.closing),row.variance===null?'—':money(row.variance),row.status,dateText(row.closedAt),row.closedBy||'—',row.branchId||'—']})),
+        };
+      }
+      case 'expense-detail': {
+        const rows = buildExpenseRows(state.expenses || [], from, to);
+        return {
+          title: 'Expense Detail Report',
+          description: 'Recorded expenses by date, category, payment method, staff member and branch reference.',
+          columns: ['Date','Category','Description','Amount','Payment Method','Recorded By','Branch Ref'],
+          rows: rows.map(row=>({id:row.id,values:[dateText(row.date),row.category,row.note||'—',money(row.amount),row.paymentMethod,row.by,row.branchId||'—']})),
+        };
+      }
+      case 'customer-sales-returns': {
+        const rows = buildCustomerSalesReturnRows(state.sales || [], state.customerCreditPayments || [], state.customers || [], from, to);
+        return {
+          title: 'Customer Sales & Returns Profile',
+          description: 'Registered-customer sales, recorded refunds and credit collections for the selected dates, with current open credit shown separately.',
+          note: 'Selected dates filter sales, refund events and credit collections. Current outstanding is an all-time snapshot from completed credit invoices after saved allocations. Credit collections include saved legacy/unallocated customer settlements. Walk-in sales without a customer ID are excluded; exchange adjustments are not treated as refund events.',
+          columns: ['Customer','Sales Bills','Units Sold','Gross Sales','Refund Events','Refund Amount','Net Sales','Credit Collections','Current Outstanding','Last Purchase (Range)','Last Collection (Range)'],
+          rows: rows.map(row=>({id:row.id,values:[row.customerName,row.salesBills,row.unitsSold,money(row.grossSales),row.refundEvents,money(row.refundAmount),money(row.netSales),money(row.creditCollections),money(row.currentOutstanding),dateText(row.lastPurchaseAt),dateText(row.lastCollectionAt)]})),
+        };
+      }
+      case 'customer-credit-collections': {
+        const rows = buildCustomerCreditCollectionRows(state.customerCreditPayments || [], state.customers || [], from, to);
+        return {
+          title: 'Customer Credit Collection History',
+          description: 'Recorded customer credit settlements with payment method, linked invoices, collector and branch reference.',
+          note: 'Rows show saved collection records. Unallocated / legacy entries are kept visible; they are not silently assigned to invoices.',
+          columns: ['Collection Date','Customer','Collected Amount','Payment Method','Invoice References','Allocated Amount','Unallocated Amount','Collected By','Branch Ref','Note'],
+          rows: rows.map(row=>({id:row.id,values:[dateText(row.date),row.customerName,money(row.amount),row.paymentMethod,row.invoiceReferences,money(row.allocatedAmount),money(row.unallocatedAmount),row.collectedBy,row.branchId||'—',row.note||'—']})),
+        };
+      }
+      case 'customer-credit-outstanding': {
+        const rows = buildCustomerCreditOutstandingRows(state.sales || [], state.customerCreditPayments || [], from, to, today);
+        return {
+          title: 'Customer Credit Outstanding by Invoice',
+          description: 'Open invoice balances after recorded payment allocations, grouped by customer and bill.',
+          note: 'Days since invoice is shown for reference only. The current data model has no contractual due date, so this report does not label invoices overdue or create aging buckets.',
+          columns: ['Invoice','Invoice Date','Customer','Invoice Total','Initially Paid','Allocated Settlements','Outstanding','Last Collection','Days Since Invoice'],
+          rows: rows.map(row=>({id:row.id,values:[row.billNo,dateText(row.invoiceDate),row.customerName,money(row.invoiceTotal),money(row.amountPaid),money(row.settledAmount),money(row.outstanding),dateText(row.lastCollectionAt),row.daysSinceInvoice]})),
+        };
+      }
+      default:
+        return {title:'Report not found',description:'Choose a report from the Report Center.',columns:['Status'],rows:[]};
+    }
+  }, [from,to,reportType,state.customers,state.customerCreditPayments,state.exchanges,state.expenses,state.inventoryTransactions,state.products,state.purchaseReturns,state.purchases,state.repairs,state.reverseRequests,state.sales,state.sessions,state.supplierPayments,state.suppliers,state.units,state.warrantyClaims,today]);
+
+  const filtered = useMemo(() => {
+    const q=search.trim().toLowerCase();
+    return dataset.rows.filter(row=>!q||row.values.some(value=>String(value).toLowerCase().includes(q)));
+  },[dataset.rows,search]);
+  const glossary = buildReportGlossary(dataset);
+  const exportCsv=()=>downloadFile('NexFix-'+reportType+'-'+exportPeriod+'.csv',toCsv([dataset.columns,...filtered.map(row=>row.values)]),'text/csv;charset=utf-8');
+  const exportJson=()=>downloadFile('NexFix-'+reportType+'-'+exportPeriod+'.json',JSON.stringify({
+    metadata:{report:dataset.title,description:dataset.description,note:dataset.note||null,glossary,reportType,dateRange:isCurrentSnapshot?null:{from:from||null,to:to||null},snapshot:isCurrentSnapshot,generatedAt:new Date().toISOString(),search:search.trim()||null,rowCount:filtered.length},
+    columns:dataset.columns,
+    rows:filtered.map(row=>Object.fromEntries(dataset.columns.map((column,index)=>[column,row.values[index]??null]))),
+  },null,2),'application/json;charset=utf-8');
+  const exportHtml=()=>{
+    const filename='NexFix-'+reportType+'-'+exportPeriod;
+    const header=dataset.columns.map(column=>'<th>'+htmlEscape(column)+'</th>').join('');
+    const body=filtered.map(row=>'<tr>'+row.values.map(value=>'<td>'+htmlEscape(value)+'</td>').join('')+'</tr>').join('');
+    const note=dataset.note?'<p class="note">'+htmlEscape(dataset.note)+'</p>':'';
+    const guide=glossary.length?'<section class="guide"><h2>How to read this report</h2><ul>'+glossary.map(item=>'<li><strong>'+htmlEscape(item.term)+':</strong> '+htmlEscape(item.meaning)+'</li>').join('')+'</ul></section>':'';
+    const content='<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+htmlEscape(dataset.title)+'</title><style>body{font:14px Arial,sans-serif;margin:24px;color:#20242b}h1{font-size:22px}p{color:#555}.note{padding:12px;background:#fff8e6;border-left:4px solid #d99a22}.meta{margin:16px 0;padding:12px;background:#f4f6f8;border-radius:8px}.guide{margin:16px 0;padding:12px;background:#f4f6f8;border-radius:8px}.guide h2{font-size:16px}.guide li{margin:6px 0}table{border-collapse:collapse;width:100%;font-size:12px}th,td{border:1px solid #d8dde3;padding:8px;text-align:left;vertical-align:top}th{background:#eef1f5}tr:nth-child(even){background:#fafbfc}@media print{body{margin:8mm}table{font-size:10px}}</style></head><body><h1>'+htmlEscape(dataset.title)+'</h1><p>'+htmlEscape(dataset.description)+'</p>'+note+guide+'<div class="meta">'+(isCurrentSnapshot?'Current snapshot · Date range not applicable':'Date range: '+htmlEscape(from||'All recorded dates')+' to '+htmlEscape(to||'No end date'))+' · Rows: '+filtered.length+' · Generated: '+htmlEscape(new Date().toLocaleString())+'</div><table><thead><tr>'+header+'</tr></thead><tbody>'+body+'</tbody></table></body></html>';
+    downloadFile(filename+'.html',content,'text/html;charset=utf-8');
+  };
+
+  return (
+    <div className="report-print">
+      <PageHeading chip="Reports" chipTone="violet" title={dataset.title} sub={dataset.description} actions={<div className="flex flex-wrap gap-2"><ReportPrintButton/><button className="btn btn-outline" onClick={exportCsv} disabled={!filtered.length}><Download size={14}/> CSV (opens in Excel)</button><button className="btn btn-outline" onClick={exportJson} disabled={!filtered.length}><Download size={14}/> JSON</button><button className="btn btn-outline" onClick={exportHtml} disabled={!filtered.length}><Download size={14}/> HTML</button></div>}/>
+      {!isCurrentSnapshot && <div className="card p-4 mb-5 flex flex-wrap items-end gap-3 no-print">
+        <label className="text-xs font-semibold text-sub">From date<input type="date" className="input mt-1" value={from} max={to} onChange={event=>setFrom(event.target.value)}/></label>
+        <label className="text-xs font-semibold text-sub">To date<input type="date" className="input mt-1" value={to} min={from} onChange={event=>setTo(event.target.value)}/></label>
+        <div className="flex flex-wrap gap-1.5">
+          <button type="button" className="btn btn-outline text-xs" onClick={()=>applyDatePreset('7d')}>7 days</button>
+          <button type="button" className="btn btn-outline text-xs" onClick={()=>applyDatePreset('30d')}>30 days</button>
+          <button type="button" className="btn btn-outline text-xs" onClick={()=>applyDatePreset('90d')}>90 days</button>
+          <button type="button" className="btn btn-outline text-xs" onClick={()=>applyDatePreset('month')}>This month</button>
+          <button type="button" className="btn btn-outline text-xs" onClick={()=>applyDatePreset('all')}>All time</button>
+        </div>
+
+      </div>}
+      <div className="card p-3 mb-5 text-sm text-sub">{isCurrentSnapshot ? 'Current snapshot — date range filtering is not available for this report.' : 'Search the currently filtered report rows.'}</div>
+      <div className="mb-5 no-print"><SearchInput value={search} onChange={setSearch} placeholder="Search this report..."/></div>
+      {dataset.note && <div className="card p-4 mb-5 border-amber-400/40 text-sm text-amber-800">{dataset.note}</div>}
+      {glossary.length > 0 && <details className="card p-4 mb-5 no-print">
+        <summary className="cursor-pointer text-sm font-bold text-ink">How to read this report</summary>
+        <dl className="mt-3 grid gap-3 sm:grid-cols-2">
+          {glossary.map(item => <div key={item.term}><dt className="text-xs font-bold text-ink">{item.term}</dt><dd className="mt-1 text-xs text-sub">{item.meaning}</dd></div>)}
+        </dl>
+      </details>}
+      <div className="card overflow-hidden">
+        {filtered.length===0?<div className="p-6"><EmptyState icon={<FileBarChart size={25}/>} title="No report rows found" sub="Try another date range or search term."/></div>:<div className="overflow-x-auto"><table className="w-full min-w-[760px]"><thead><tr>{dataset.columns.map(column=><th className="th" key={column}>{column}</th>)}</tr></thead><tbody>{filtered.map(row=><tr key={row.id}>{row.values.map((value,index)=><td className={index===0?'td font-semibold':'td'} key={index}>{value}</td>)}</tr>)}</tbody></table></div>}
+      </div>
+      <p className="mt-3 text-xs text-sub">Showing {filtered.length} of {dataset.rows.length} rows · Based on the currently stored POS records.</p>
+    </div>
+  );
+}

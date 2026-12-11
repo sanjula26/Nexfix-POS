@@ -1,0 +1,332 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {
+  buildRepairOperationsRows, buildWarrantyClaimRows, buildWarrantyExpiryRows,
+  buildImeiTraceRows, buildDaySessionRows, buildExpenseRows,
+  buildCustomerCreditOutstandingRows, buildCustomerCreditCollectionRows, buildCustomerSalesReturnRows, buildDiscountOverrideRows,
+  buildRefundReversalRows,
+  buildStockAdjustmentRows,
+  buildRepairPartsConsumptionRows,
+} from '../src/lib/operationsReports.ts';
+import type { CustomerCreditPayment } from '../src/lib/customerCredit.ts';
+import type { InventoryTransaction } from '../src/lib/inventoryLedger.ts';
+import type { Customer, DaySession, Expense, InventoryUnit, Product, RepairJob, ReverseRequest, Sale, WarrantyClaim } from '../src/lib/types.ts';
+
+test('repair operations report calculates elapsed time and recorded parts/labour values without inventing revenue', () => {
+  const job = {
+    id:'repair-1', jobNo:'REP-001', customerName:'Test Customer', deviceType:'Phone',
+    deviceBrand:'Samsung', deviceModel:'A55', imei:'123456789012345',
+    parts:[{name:'Screen',qty:2,cost:50}], laborCost:80, status:'delivered',
+    receivedAt:'2026-12-01T10:00:00.000Z', deliveredAt:'2026-12-03T10:00:00.000Z',
+    technicianName:'Tech One', by:'Admin',
+  } as RepairJob;
+  const rows = buildRepairOperationsRows([job], '2026-12-01', '2026-12-03', '2026-12-04T00:00:00.000Z');
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].elapsedHours, 48);
+  assert.equal(rows[0].partsCost, 100);
+  assert.equal(rows[0].labourAmount, 80);
+  assert.equal(rows[0].imeiOrSerial, '123456789012345');
+});
+
+test('warranty expiry and IMEI trace reports use recorded unit dates and identifiers', () => {
+  const units = [{
+    id:'unit-1', productId:'phone-1', imei:'356000000000001', serial:'SN-1',
+    status:'sold', createdAt:'2026-12-01T10:00:00.000Z',
+    warrantyExpiresAt:'2026-12-10T00:00:00.000Z', saleBillNo:'NFX-001',
+  }, {
+    id:'unit-2', productId:'phone-1', status:'in_stock', createdAt:'2026-12-02T10:00:00.000Z',
+  }] as InventoryUnit[];
+  const products = [{id:'phone-1',name:'Phone X'} as Product];
+  const expiry = buildWarrantyExpiryRows(units,products,'2026-12-01','2026-12-31','2026-12-09');
+  assert.equal(expiry.length,1);
+  assert.equal(expiry[0].daysToExpiry,1);
+  const trace = buildImeiTraceRows(units,products,'2026-12-01','2026-12-31');
+  assert.equal(trace.length,1);
+  assert.equal(trace[0].saleBillNo,'NFX-001');
+  assert.equal(trace[0].imei,'356000000000001');
+});
+
+test('warranty claims report shows close duration and resolution', () => {
+  const claims = [{
+    id:'claim-1', claimNo:'WC-001', productName:'Phone X', customerName:'Customer',
+    imeiOrSerial:'IMEI-1', issueDescription:'Charging fault', status:'repaired',
+    createdAt:'2026-12-01T10:00:00.000Z', closedAt:'2026-12-03T10:00:00.000Z',
+    resolutionNotes:'Charging port replaced', by:'Admin',
+  }] as WarrantyClaim[];
+  const rows = buildWarrantyClaimRows(claims,'2026-12-01','2026-12-31');
+  assert.equal(rows[0].daysToClose,2);
+  assert.equal(rows[0].resolution,'Charging port replaced');
+});
+
+test('day session report uses stored variance or derives it from expected and counted cash', () => {
+  const sessions = [{
+    id:'session-1', date:'2026-12-01', cashierId:'c1', cashierName:'Cashier One',
+    opening:100, expected:1000, closing:980, variance:-20, closed:true,
+  }, {
+    id:'session-2', date:'2026-12-02', cashierId:'c2', cashierName:'Cashier Two',
+    opening:100, expected:500, closing:525, closed:true,
+  }] as DaySession[];
+  const rows = buildDaySessionRows(sessions,'2026-12-01','2026-12-31');
+  assert.equal(rows[0].variance,25);
+  assert.equal(rows[1].variance,-20);
+});
+
+test('expense detail report filters by recorded date and preserves payment attribution', () => {
+  const expenses = [{
+    id:'expense-1', date:'2026-12-02', category:'Transport', note:'Supplier pickup',
+    amount:1500, by:'Admin', paymentMethod:'cash', branchId:'branch-a',
+  }] as Expense[];
+  const rows = buildExpenseRows(expenses,'2026-12-01','2026-12-03');
+  assert.equal(rows.length,1);
+  assert.equal(rows[0].amount,1500);
+  assert.equal(rows[0].paymentMethod,'cash');
+  assert.equal(rows[0].branchId,'branch-a');
+});
+
+test('customer credit outstanding report subtracts allocated settlements without claiming due-date aging', () => {
+  const sales = [{
+    id:'sale-1', billNo:'NFX-001', date:'2026-12-01T10:00:00.000Z',
+    customerId:'customer-1', customerName:'Customer One', total:1000, amountPaid:200,
+    status:'completed', items:[], cashierId:'c1', cashierName:'Cashier', subtotal:1000,
+    discount:0, tax:0, payment:'credit', change:0, profit:200,
+  }] as Sale[];
+  const payments = [{
+    id:'payment-1', customerId:'customer-1', amount:300, method:'cash',
+    date:'2026-12-05T10:00:00.000Z', by:'Cashier',
+    allocations:[{saleId:'sale-1',billNo:'NFX-001',amount:300}],
+  }] as CustomerCreditPayment[];
+  const rows = buildCustomerCreditOutstandingRows(sales,payments,'2026-12-01','2026-12-31','2026-12-10');
+  assert.equal(rows.length,1);
+  assert.equal(rows[0].outstanding,500);
+  assert.equal(rows[0].settledAmount,300);
+  assert.equal(rows[0].lastCollectionAt,'2026-12-05T10:00:00.000Z');
+  assert.equal(rows[0].daysSinceInvoice,9);
+});
+
+ 
+test('customer credit collection history preserves payment dates, invoice allocations and legacy unallocated payments', () => {
+  const customers = [{ id: 'customer-1', name: 'Customer One' }];
+  const payments = [{
+    id: 'payment-2', customerId: 'customer-1', amount: 500, method: 'cash',
+    methods: [{ method: 'cash', amount: 300 }, { method: 'card', amount: 200 }],
+    date: '2026-12-05T10:00:00.000Z', by: 'Cashier Two', branchId: 'branch-a',
+    allocations: [
+      { saleId: 'sale-1', billNo: 'NFX-001', amount: 300 },
+      { saleId: 'sale-2', billNo: 'NFX-002', amount: 150 },
+    ],
+  }, {
+    id: 'payment-1', customerId: 'customer-1', amount: 100, method: 'bank',
+    date: '2026-12-03T10:00:00.000Z', by: 'Admin',
+  }] as CustomerCreditPayment[];
+  const rows = buildCustomerCreditCollectionRows(payments, customers, '2026-12-01', '2026-12-31');
+  assert.equal(rows.length, 2);
+  assert.equal(rows[0].id, 'payment-2');
+  assert.equal(rows[0].customerName, 'Customer One');
+  assert.equal(rows[0].paymentMethod, 'cash + card');
+  assert.equal(rows[0].invoiceReferences, 'NFX-001, NFX-002');
+  assert.equal(rows[0].allocatedAmount, 450);
+  assert.equal(rows[0].unallocatedAmount, 50);
+  assert.equal(rows[0].branchId, 'branch-a');
+  assert.equal(rows[1].invoiceReferences, 'Unallocated / legacy');
+  assert.equal(rows[1].unallocatedAmount, 100);
+  assert.equal(buildCustomerCreditCollectionRows(payments, customers, '2026-12-04', '2026-12-31').length, 1);
+});
+
+test('discount and price override review preserves line and bill discounts without inferring approvals', () => {
+  const sales = [{
+    id: 'sale-override', billNo: 'NFX-OVR-1', date: '2026-12-08T10:00:00.000Z',
+    cashierId: 'cashier-1', cashierName: 'Cashier One', customerName: 'Customer',
+    items: [
+      { productId: 'p1', name: 'Phone', qty: 1, price: 900, cost: 700, priceOverridden: true, discount: 20 },
+      { productId: 'p2', name: 'Case', qty: 2, price: 50, cost: 20 },
+    ],
+    subtotal: 1000, discount: 15, tax: 0, total: 965, payment: 'cash',
+    amountPaid: 965, change: 0, profit: 225, status: 'completed',
+    refunds: [{ id: 'refund-1', date: '2026-12-09T09:00:00.000Z', amount: 10 }],
+  }, {
+    id: 'sale-bill-discount', billNo: 'NFX-OVR-2', date: '2026-12-07T10:00:00.000Z',
+    cashierId: 'cashier-2', cashierName: 'Cashier Two', customerName: 'Walk-in',
+    items: [{ productId: 'p3', name: 'Mouse', qty: 1, price: 100, cost: 60 }],
+    subtotal: 100, discount: 5, tax: 0, total: 95, payment: 'cash',
+    amountPaid: 95, change: 0, profit: 40, status: 'refunded',
+  }] as Sale[];
+  const rows = buildDiscountOverrideRows(sales, '2026-12-01', '2026-12-09');
+  assert.equal(rows.length, 2);
+  assert.equal(rows[0].billNo, 'NFX-OVR-1');
+  assert.equal(rows[0].overrideLines, 1);
+  assert.match(rows[0].items, /@ Rs 900\.00 \/ cost Rs 700\.00/);
+  assert.match(rows[0].items, /price override/);
+  assert.equal(rows[0].discountedLines, 1);
+  assert.equal(rows[0].lineDiscount, 20);
+  assert.equal(rows[0].billDiscount, 15);
+  assert.equal(rows[0].recordedRefunds, 10);
+  assert.equal(rows[1].items, 'Bill-level discount only');
+  assert.equal(rows[1].status, 'refunded');
+  assert.equal(buildDiscountOverrideRows(sales, '2026-12-08', '2026-12-09').length, 1);
+});
+
+
+test('refund and reversal audit separates actual refund tender from reversed bill value', () => {
+  const sales = [{
+    id: 'sale-refund', billNo: 'NFX-RF-1', date: '2026-12-01T09:00:00.000Z',
+    customerName: 'Customer One', total: 1000, status: 'completed',
+    refunds: [{
+      id: 'refund-1', date: '2026-12-08T10:00:00.000Z', amount: 100,
+      cashAmount: 60, creditAmount: 40, method: 'cash', cashierName: 'Cashier One',
+      branchId: 'branch-a',
+    }],
+  }, {
+    id: 'sale-reversed', billNo: 'NFX-RV-2', date: '2026-12-02T09:00:00.000Z',
+    customerName: 'Customer Two', total: 500, amountPaid: 500, status: 'reversed',
+    refunds: [],
+  }, {
+    id: 'sale-pending', billNo: 'NFX-RV-3', date: '2026-12-03T09:00:00.000Z',
+    customerName: 'Customer Three', total: 250, status: 'completed', refunds: [],
+  }] as Sale[];
+  const requests = [{
+    id: 'request-approved', saleId: 'sale-reversed', billNo: 'NFX-RV-2',
+    reason: 'Duplicate invoice', requestedBy: 'Cashier Two',
+    requestedAt: '2026-12-05T08:00:00.000Z', status: 'approved',
+    reviewedBy: 'Admin', reviewedAt: '2026-12-06T08:00:00.000Z',
+    reviewNote: 'Verified duplicate',
+  }, {
+    id: 'request-pending', saleId: 'sale-pending', billNo: 'NFX-RV-3',
+    reason: 'Wrong customer', requestedBy: 'Cashier Three',
+    requestedAt: '2026-12-09T08:00:00.000Z', status: 'pending',
+  }] as ReverseRequest[];
+  const rows = buildRefundReversalRows(sales, requests, '2026-12-01', '2026-12-09');
+  assert.equal(rows.length, 3);
+  const refund = rows.find(row => row.eventType === 'Customer refund');
+  assert.ok(refund);
+  assert.equal(refund.refundAmount, 100);
+  assert.equal(refund.cashAmount, 60);
+  assert.equal(refund.creditAmount, 40);
+  assert.equal(refund.paymentMethod, 'Cash + customer credit');
+  assert.equal(refund.actor, 'Cashier One');
+  assert.equal(refund.branchId, 'branch-a');
+  const approved = rows.find(row => row.id === 'reversal:request-approved');
+  assert.ok(approved);
+  assert.equal(approved.billValueReversed, 500);
+  assert.equal(approved.refundAmount, 0);
+  assert.equal(approved.paymentMethod, 'Not a cash refund');
+  assert.equal(approved.requestedBy, 'Cashier Two');
+  assert.equal(approved.reviewedBy, 'Admin');
+  assert.match(approved.reason, /Duplicate invoice.*Verified duplicate/);
+  const pending = rows.find(row => row.id === 'reversal:request-pending');
+  assert.ok(pending);
+  assert.equal(pending.billValueReversed, 0);
+  assert.equal(pending.eventType, 'Bill reversal request · pending');
+  assert.equal(buildRefundReversalRows(sales, requests, '2026-12-07', '2026-12-08').length, 1);
+});
+
+
+test('stock adjustment register includes only ledger adjustments and tracked-unit deletions without inventing value or reason', () => {
+  const transactions = [{
+    id: 'adjust-up', type: 'STOCK_ADJUSTMENT', productId: 'p1', quantity: 5,
+    occurredAt: '2026-12-08T10:00:00.000Z', by: 'Admin', reason: 'Stock adjustment',
+  }, {
+    id: 'adjust-down', type: 'STOCK_ADJUSTMENT', productId: 'p1', quantity: -2,
+    occurredAt: '2026-12-07T10:00:00.000Z', by: 'Manager', reason: 'Stock adjustment',
+  }, {
+    id: 'unit-delete', type: 'UNIT_DELETE', productId: 'p2', quantity: -1,
+    occurredAt: '2026-12-09T10:00:00.000Z', by: 'Admin', reason: 'Inventory unit deleted',
+    referenceId: 'unit-1', unitIds: ['unit-1'],
+  }, {
+    id: 'sale', type: 'SALE', productId: 'p1', quantity: -4,
+    occurredAt: '2026-12-09T11:00:00.000Z', by: 'Cashier',
+  }] as InventoryTransaction[];
+  const products = [{ id: 'p1', name: 'Phone X' }, { id: 'p2', name: 'Phone Y' }] as Product[];
+  const rows = buildStockAdjustmentRows(transactions, products, '2026-12-07', '2026-12-09');
+  assert.equal(rows.length, 3);
+  assert.equal(rows[0].id, 'unit-delete');
+  assert.equal(rows[0].eventType, 'Tracked unit deletion');
+  assert.equal(rows[0].quantity, -1);
+  assert.equal(rows[0].trackedUnitCount, 1);
+  assert.equal(rows[0].reason, 'Inventory unit deleted');
+  assert.equal(rows[1].quantity, 5);
+  assert.equal(rows[1].direction, 'Stock increased');
+  assert.equal(rows[1].reason, 'Not captured at source');
+  assert.equal(rows[2].quantity, -2);
+  assert.equal(rows[2].direction, 'Stock decreased');
+  assert.equal(rows[2].by, 'Manager');
+  assert.equal(buildStockAdjustmentRows(transactions, products, '2026-12-08', '2026-12-08').length, 1);
+});
+
+
+test('repair parts report includes only posted inventory-ledger deductions and links job/device/technician', () => {
+  const repairs = [{
+    id: 'repair-1', jobNo: 'REP-001', customerName: 'Customer One',
+    deviceType: 'Phone', deviceBrand: 'Brand', deviceModel: 'Model X',
+    imei: '123456789012345', parts: [{ productId: 'part-1', name: 'Charging Port', qty: 1, cost: 250 }],
+    technicianName: 'Tech One', status: 'delivered', receivedAt: '2026-12-08T08:00:00.000Z',
+  }] as RepairJob[];
+  const transactions = [{
+    id: 'repair-part-1', type: 'REPAIR_PARTS', productId: 'part-1', quantity: -1,
+    occurredAt: '2026-12-09T10:00:00.000Z', by: 'Admin',
+    referenceId: 'repair-1', referenceNo: 'REP-001', reason: 'Repair parts consumed on delivery',
+  }, {
+    id: 'sale-1', type: 'SALE', productId: 'part-1', quantity: -2,
+    occurredAt: '2026-12-09T11:00:00.000Z', by: 'Cashier',
+  }] as InventoryTransaction[];
+  const products = [{ id: 'part-1', name: 'Charging Port SKU' }] as Product[];
+  const rows = buildRepairPartsConsumptionRows(repairs, transactions, products, '2026-12-09', '2026-12-09');
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].jobNo, 'REP-001');
+  assert.equal(rows[0].customerName, 'Customer One');
+  assert.equal(rows[0].device, 'Brand Model X Phone');
+  assert.equal(rows[0].imeiOrSerial, '123456789012345');
+  assert.equal(rows[0].technicianName, 'Tech One');
+  assert.equal(rows[0].partName, 'Charging Port');
+  assert.equal(rows[0].quantityUsed, 1);
+  assert.equal(rows[0].deductedBy, 'Admin');
+  assert.equal(rows[0].reference, 'REP-001');
+  assert.equal(buildRepairPartsConsumptionRows(repairs, transactions, products, '2026-12-08', '2026-12-08').length, 0);
+});
+
+
+test('customer sales and returns profile separates invoice sales, refund events, collections and all-time open credit', () => {
+  const sales = [{
+    id: 'sale-current', billNo: 'NFX-001', date: '2026-12-03T10:00:00.000Z',
+    customerId: 'customer-1', customerName: 'Customer One', total: 1000, amountPaid: 200,
+    status: 'completed', items: [{ qty: 2 }], refunds: [],
+  }, {
+    id: 'sale-exchange', billNo: 'NFX-002', date: '2026-12-04T10:00:00.000Z',
+    customerId: 'customer-1', customerName: 'Customer One', total: 400, amountPaid: 400,
+    status: 'exchanged', items: [{ qty: 1 }], refunds: [],
+  }, {
+    id: 'sale-refunded', billNo: 'NFX-OLD', date: '2026-11-20T10:00:00.000Z',
+    customerId: 'customer-1', customerName: 'Customer One', total: 300, amountPaid: 300,
+    status: 'refunded', items: [{ qty: 1 }],
+    refunds: [{ id: 'refund-old', date: '2026-12-08T10:00:00.000Z', amount: 150, cashAmount: 100, creditAmount: 50 }],
+  }, {
+    id: 'sale-reversed', billNo: 'NFX-REV', date: '2026-12-05T10:00:00.000Z',
+    customerId: 'customer-1', customerName: 'Customer One', total: 500, amountPaid: 500,
+    status: 'reversed', items: [{ qty: 1 }], refunds: [],
+  }, {
+    id: 'walk-in', billNo: 'NFX-WALK', date: '2026-12-05T10:00:00.000Z',
+    customerName: 'Walk-in customer', total: 200, amountPaid: 200,
+    status: 'completed', items: [{ qty: 1 }], refunds: [],
+  }] as unknown as Sale[];
+  const payments = [{
+    id: 'collection-1', customerId: 'customer-1', amount: 100, method: 'cash',
+    date: '2026-12-09T10:00:00.000Z',
+    allocations: [{ saleId: 'sale-current', billNo: 'NFX-001', amount: 100 }],
+  }, {
+    id: 'collection-2', customerId: 'customer-1', amount: 50, method: 'bank',
+    date: '2026-12-08T10:00:00.000Z',
+  }] as CustomerCreditPayment[];
+  const customers = [{ id: 'customer-1', name: 'Customer One', phone: '', createdAt: '2026-01-01', creditBalance: 0, loyaltyPoints: 0 }] as Customer[];
+  const rows = buildCustomerSalesReturnRows(sales, payments, customers, '2026-12-01', '2026-12-10');
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].customerName, 'Customer One');
+  assert.equal(rows[0].salesBills, 2);
+  assert.equal(rows[0].unitsSold, 3);
+  assert.equal(rows[0].grossSales, 1400);
+  assert.equal(rows[0].refundEvents, 1);
+  assert.equal(rows[0].refundAmount, 150);
+  assert.equal(rows[0].netSales, 1250);
+  assert.equal(rows[0].creditCollections, 150);
+  assert.equal(rows[0].currentOutstanding, 700);
+  assert.equal(rows[0].lastPurchaseAt, '2026-12-04T10:00:00.000Z');
+  assert.equal(rows[0].lastCollectionAt, '2026-12-09T10:00:00.000Z');
+});

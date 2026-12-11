@@ -1,0 +1,65 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { buildDailySalesSummary, isRevenueBearingSale } from '../src/lib/reporting.ts';
+import type { Exchange, Sale, SaleRefund } from '../src/lib/types.ts';
+
+const makeSale = (overrides: Partial<Sale> = {}): Sale => ({
+  id: 'sale-1',
+  billNo: 'NFX-001',
+  date: '2026-12-01T10:00:00.000Z',
+  cashierId: 'cashier-1',
+  cashierName: 'Cashier',
+  customerName: 'Customer',
+  items: [{ productId: 'p1', name: 'Phone', qty: 2, price: 100, cost: 60 }],
+  subtotal: 200,
+  discount: 0,
+  tax: 0,
+  total: 200,
+  payment: 'cash',
+  amountPaid: 200,
+  change: 0,
+  profit: 80,
+  status: 'completed',
+  refunds: [],
+  ...overrides,
+} as Sale);
+
+test('daily sales assigns each refund to its recorded refund date', () => {
+  const sale = makeSale({
+    refunds: [{ id: 'refund-1', date: '2026-12-02T09:00:00.000Z', amount: 35 } as SaleRefund],
+  });
+  const rows = buildDailySalesSummary([sale], [], '2026-12-01', '2026-12-02');
+  assert.equal(rows.length, 2);
+  assert.deepEqual(rows.map(row => [row.day, row.grossSales, row.refunds, row.netSales]), [
+    ['2026-12-01', 200, 0, 200],
+    ['2026-12-02', 0, 35, -35],
+  ]);
+  assert.equal(rows[0].bills, 1);
+  assert.equal(rows[0].units, 2);
+  assert.equal(rows.reduce((sum, row) => sum + row.netSales, 0), 165);
+});
+
+test('legacy fully-refunded bills without refund events are reconciled on bill date', () => {
+  const sale = makeSale({ status: 'refunded', total: 120, refunds: [] });
+  const rows = buildDailySalesSummary([sale], [], '2026-12-01', '2026-12-01');
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].grossSales, 120);
+  assert.equal(rows[0].refunds, 120);
+  assert.equal(rows[0].netSales, 0);
+  assert.equal(rows[0].bills, 0);
+});
+
+test('exchange refunds are assigned to the exchange date', () => {
+  const exchange = { id: 'exchange-1', date: '2026-12-03T11:00:00.000Z', refund: 50 } as Exchange;
+  const rows = buildDailySalesSummary([], [exchange], '2026-12-03', '2026-12-03');
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].refunds, 50);
+  assert.equal(rows[0].netSales, -50);
+});
+
+test('revenue summaries include completed and exchanged bills but exclude refunded and reversed bills', () => {
+  assert.equal(isRevenueBearingSale(makeSale({ status: 'completed' })), true);
+  assert.equal(isRevenueBearingSale(makeSale({ status: 'exchanged' })), true);
+  assert.equal(isRevenueBearingSale(makeSale({ status: 'refunded' })), false);
+  assert.equal(isRevenueBearingSale(makeSale({ status: 'reversed' })), false);
+});

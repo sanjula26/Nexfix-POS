@@ -259,7 +259,7 @@ function AdminUnlockModal() {
   const [busy, setBusy] = useState(false);
   const [shakeKey, setShakeKey] = useState(0);
   const [lockUntil, setLockUntil] = useState<number | null>(null);
-  const [now, setNow] = useState(Date.now());
+  const [now, setNow] = useState(() => new Date().getTime());
   const idleRef = useRef<number | undefined>(undefined);
 
   const lockSecsLeft = lockUntil ? Math.max(0, Math.ceil((lockUntil - now) / 1000)) : 0;
@@ -426,7 +426,7 @@ export default function AppLayout() {
   const [unlockBusy, setUnlockBusy] = useState(false);
   const [unlockAttempts, setUnlockAttempts] = useState(0);
   const [unlockLockedUntil, setUnlockLockedUntil] = useState(0);
-  const [unlockNow, setUnlockNow] = useState(Date.now());
+  const [unlockNow, setUnlockNow] = useState(() => new Date().getTime());
   const [sensitiveCredential, setSensitiveCredential] = useState('');
   const [sensitiveError, setSensitiveError] = useState('');
   const [sensitiveBusy, setSensitiveBusy] = useState(false);

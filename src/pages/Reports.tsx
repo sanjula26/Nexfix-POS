@@ -1,17 +1,23 @@
 import { useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   BarChart3, CalendarDays, Download, Banknote, TrendingUp, Trophy,
   ReceiptText, Wallet, CreditCard, Banknote as Bank, Smartphone, Landmark, HandCoins,
   ArrowRight, ArrowDownRight, ArrowUpRight, Minus, GitCompareArrows, CalendarX2,
+  PackageCheck, Boxes, AlertTriangle, RotateCcw, ClipboardList, Users, Wrench, ShieldCheck,
 } from 'lucide-react';
 import {
   ResponsiveContainer, AreaChart, Area, XAxis, YAxis, Tooltip, CartesianGrid,
   BarChart, Bar, PieChart, Pie, Cell, Legend,
 } from 'recharts';
 import { usePOS } from '../lib/store';
+import ReportPrintButton from '../components/ReportPrintButton';
 import { Badge, Avatar, EmptyState } from '../components/ui';
 import DatePicker from '../components/DatePicker';
 import { fmtRs, fmtNum, dkey, downloadFile, periodRange, inRange, PeriodKey } from '../lib/utils';
+import { buildInventoryIntelligence } from '../lib/inventoryIntelligence';
+import { isRevenueBearingSale } from '../lib/reporting';
+import { toCsv } from '../lib/csvExport';
 
 const PRIMARY: { key: PeriodKey; label: string }[] = [
   { key: 'today', label: 'Today' },
@@ -33,15 +39,18 @@ type CompareMode = 'none' | 'previous' | 'custom' | 'lastmonth' | 'lastyear';
 const endOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate(), 23, 59, 59, 999);
 
 export default function Reports() {
-  const { state } = usePOS();
+  const { state, user, can } = usePOS();
+  const navigate = useNavigate();
   const [period, setPeriod] = useState<PeriodKey>('week');
-  const [custom, setCustom] = useState({ from: dkey(new Date(Date.now() - 6 * 86400000)), to: dkey(new Date()) });
+  const [reportNow] = useState(() => new Date());
+  const [custom, setCustom] = useState({ from: dkey(new Date(reportNow.getTime() - 6 * 86400000)), to: dkey(reportNow) });
   const [compareMode, setCompareMode] = useState<CompareMode>('previous');
   const [compareFrom, setCompareFrom] = useState('');
   const [compareTo, setCompareTo] = useState('');
   const [chartMetric, setChartMetric] = useState<'revenue' | 'profit'>('revenue');
 
   const [from, to] = useMemo(() => periodRange(period, custom), [period, custom]);
+  const inventoryInsights = useMemo(() => buildInventoryIntelligence(state.products, state.sales), [state.products, state.sales]);
   const spanMs = to.getTime() - from.getTime();
 
   const shiftRange = (start: Date, end: Date, months = 0, years = 0): [Date, Date] => {
@@ -74,11 +83,11 @@ export default function Reports() {
 
   /* ---------- datasets ---------- */
   const salesA = useMemo(
-    () => state.sales.filter(s => s.status !== 'refunded' && inRange(s.date, [from, to])),
+    () => state.sales.filter(s => isRevenueBearingSale(s) && inRange(s.date, [from, to])),
     [state.sales, from, to],
   );
   const salesB = useMemo(
-    () => (compareRange ? state.sales.filter(s => s.status !== 'refunded' && inRange(s.date, compareRange)) : []),
+    () => (compareRange ? state.sales.filter(s => isRevenueBearingSale(s) && inRange(s.date, compareRange)) : []),
     [state.sales, compareRange],
   );
   const expensesA = state.expenses.filter(e => inRange(e.date, [from, to]));
@@ -108,7 +117,7 @@ export default function Reports() {
     const out: { d: string; revenue: number; profit: number; compareRevenue: number | null; compareProfit: number | null }[] = [];
     for (let i = 0; i < days; i++) {
       const day = new Date(from.getTime() + i * 86400000);
-      if (day.getTime() > Date.now() + 43200000) break;
+      if (day.getTime() > reportNow.getTime() + 43200000) break;
       const key = dkey(day);
       const rows = salesA.filter(s => dkey(s.date) === key);
       let cmpRevenue: number | null = null;
@@ -131,7 +140,7 @@ export default function Reports() {
       });
     }
     return out;
-  }, [salesA, salesB, from, spanMs, compareRange]);
+  }, [salesA, salesB, from, spanMs, compareRange, reportNow]);
 
   const topProducts = useMemo(() => {
     const m = new Map<string, { name: string; qty: number; revenue: number }>();
@@ -174,21 +183,16 @@ export default function Reports() {
     return [...m.values()].sort((a, b) => b.revenue - a.revenue);
   }, [salesA]);
 
-  const csvCell = (value: unknown) => {
-    const text = String(value ?? '');
-    return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
-  };
-
   const exportCsv = () => {
     const rows = [
-      ['Bill No', 'Date', 'Customer', 'Cashier', 'Items', 'Payment', 'Status', 'Total', 'Profit'].map(csvCell).join(','),
+      ['Bill No', 'Date', 'Customer', 'Cashier', 'Items', 'Payment', 'Status', 'Total', 'Profit'],
       ...salesA.map(s => [
         s.billNo, new Date(s.date).toISOString(), s.customerName, s.cashierName,
         s.items.reduce((a, i) => a + i.qty, 0), s.payments && s.payments.length > 1 ? 'SPLIT' : s.payment,
         s.status, s.total.toFixed(2), s.profit.toFixed(2),
-      ].map(csvCell).join(',')),
+      ]),
     ];
-    downloadFile(`nexfix-sales-${dkey(from)}_to_${dkey(to)}.csv`, rows.join('\n'), 'text/csv');
+    downloadFile(`nexfix-sales-${dkey(from)}_to_${dkey(to)}.csv`, toCsv(rows), 'text/csv;charset=utf-8');
   };
 
   const tipStyle = {
@@ -212,18 +216,116 @@ export default function Reports() {
   const customRangeError = period === 'custom' && custom.from > custom.to;
   const customCompareError = compareMode === 'custom' && compareFrom && compareTo && compareFrom > compareTo;
 
+  const reportGroups = [
+    { title: 'Sales Reports', description: 'Sales by date, product, invoice and customer returns', items: [
+      { label: 'Date Wise Sales', detail: 'Daily sales totals for a selected date range', path: '/reports/view/date-wise-sales', permission: 'page:reports', icon: CalendarDays },
+      { label: 'Item Wise Sales', detail: 'Quantity, sales value and cost by product', path: '/reports/view/item-wise-sales', permission: 'page:reports', icon: PackageCheck },
+      { label: 'Cashier Performance', detail: 'Bills, units, sales and recorded profit by cashier', path: '/reports/view/cashier-wise-sales', permission: 'page:reports', icon: Users },
+      { label: 'Payment Breakdown', detail: 'Cash, card, bank, mobile and credit payment totals', path: '/reports/view/payment-breakdown', permission: 'page:reports', icon: Wallet },
+      { label: 'Discount & Price Override Review', detail: 'Review bill discounts, line discounts and recorded price overrides by cashier', path: '/reports/view/discount-override-review', permission: 'page:reports', icon: ShieldCheck },
+      { label: 'Sales by Hour', detail: 'Find the busiest hours using completed bills', path: '/reports/view/sales-by-hour', permission: 'page:reports', icon: CalendarDays },
+      { label: 'Day End Reports', detail: 'Cashier sign-offs and tender breakdown', path: '/day-close-report', permission: 'page:reports', adminOnly: true, icon: ReceiptText },
+      { label: 'Invoice Wise Sales', detail: 'Search bills, view invoices and reprint receipts', path: '/sales', permission: 'page:sales', icon: ReceiptText },
+      { label: 'Returns', detail: 'Review customer exchanges and return history', path: '/exchanges', permission: 'page:exchanges', icon: RotateCcw },
+    ]},
+    { title: 'Stock Reports', description: 'Current stock, expiry, receiving and product movement', items: [
+      { label: 'Stock Balance', detail: 'Current products, quantities and stock values', path: '/inventory', permission: 'page:inventory', icon: Boxes },
+      { label: 'Item Wise Stock', detail: 'Stock quantity and value for each product', path: '/reports/view/item-wise-stock', permission: 'page:reports', icon: PackageCheck },
+      { label: 'Expired Items', detail: 'Tracked units whose recorded expiry date has passed', path: '/reports/view/expired-items', permission: 'page:reports', icon: AlertTriangle },
+      { label: 'Low Stock Items', detail: 'Products at or below their reorder level', path: '/low-stock', permission: 'page:reports', icon: AlertTriangle },
+      { label: 'GRN Reports', detail: 'Received and pending goods-received records', path: '/grn-report', permission: 'page:purchases', icon: ClipboardList },
+      { label: 'GRN And Selling Reports', detail: 'Compare received quantities, sold quantities and current stock', path: '/reports/view/grn-selling', permission: 'page:reports', icon: GitCompareArrows },
+      { label: 'Stock Movement History', detail: 'Receipts, sales, returns and manual stock adjustments', path: '/reports/view/inventory-movements', permission: 'page:inventory', icon: ClipboardList },
+      { label: 'Stock Adjustment Register', detail: 'Signed manual stock changes and tracked-unit deletions from the immutable ledger', path: '/reports/view/stock-adjustment-register', permission: 'page:reports', icon: ClipboardList },
+    ]},
+    { title: 'Profit Reports', description: 'Gross profit based on recorded sale line costs and prices', items: [
+      { label: 'Item Wise Profits', detail: 'Gross profit grouped by product', path: '/reports/view/item-wise-profits', permission: 'page:reports', icon: TrendingUp },
+      { label: 'Date Wise Profits', detail: 'Recorded profit grouped by sale date', path: '/reports/view/date-wise-profits', permission: 'page:reports', icon: CalendarDays },
+      { label: 'Sales & Profit Analytics', detail: 'Charts and trends for the selected reporting period', path: '#analytics', permission: 'page:reports', icon: TrendingUp, current: true },
+      { label: 'Balance Sheet Overview', detail: 'Limited POS balance snapshot — not a full accounting statement', path: '/reports/view/balance-overview', permission: 'page:reports', icon: Landmark },
+    ]},
+    { title: 'More Reports', description: 'Customers, categories, expenses and supplier activity', items: [
+      { label: 'Member Wise Sales', detail: 'Sales grouped by customer or walk-in member', path: '/reports/view/member-wise-sales', permission: 'page:reports', icon: Users },
+      { label: 'Category Wise Sales', detail: 'Sales totals grouped by product category', path: '/reports/view/category-wise-sales', permission: 'page:reports', icon: Boxes },
+      { label: 'Expenses Report', detail: 'Review expenses, categories and payment methods', path: '/expenses', permission: 'page:expenses', icon: CreditCard },
+      { label: 'Item Tracking', detail: 'Find IMEI, serial number and tracked unit status', path: '/units', permission: 'page:units', icon: Smartphone },
+      { label: 'Item Sales (Date Range)', detail: 'Product sales between selected dates', path: '/reports/view/item-sales-date-range', permission: 'page:reports', icon: CalendarDays },
+      { label: 'Supplier Wise Sales', detail: 'Sales and gross profit grouped by product supplier', path: '/reports/view/supplier-wise-sales', permission: 'page:reports', icon: HandCoins },
+      { label: 'Supplier Purchase History', detail: 'Received GRNs, purchased quantities and recorded payments', path: '/reports/view/supplier-purchase-history', permission: 'page:purchases', icon: HandCoins },
+      { label: 'Supplier Returns', detail: 'Debit notes and goods returned to suppliers', path: '/purchase-return-report', permission: 'page:purchases', icon: RotateCcw },
+      { label: 'Supplier Payments', detail: 'Supplier payments and outstanding balances', path: '/supplier-payments', permission: 'page:suppliers', icon: Wallet },
+    ]},
+    { title: 'Service & Finance Controls', description: 'Repair operations, device warranty, cash sessions, expenses and customer credit', items: [
+      { label: 'Repair Operations', detail: 'Job status, technician, device trace and turnaround time', path: '/reports/view/repair-operations', permission: 'page:reports', icon: Wrench },
+      { label: 'Repair Parts Consumption', detail: 'Actual stock deductions by repair job, device, IMEI and technician', path: '/reports/view/repair-parts-consumption', permission: 'page:reports', icon: Wrench },
+      { label: 'Warranty Claims', detail: 'Claim history, resolution and closure time', path: '/reports/view/warranty-claims', permission: 'page:reports', icon: ShieldCheck },
+      { label: 'Warranty Expiry', detail: 'Tracked units with upcoming or expired warranty dates', path: '/reports/view/warranty-expiry', permission: 'page:reports', icon: ShieldCheck },
+      { label: 'IMEI / Serial Trace', detail: 'Device unit history from receipt through sale and warranty', path: '/reports/view/imei-serial-trace', permission: 'page:reports', icon: Smartphone },
+      { label: 'Cash Session Reconciliation', detail: 'Opening float, expected cash, closing cash and variance', path: '/reports/view/day-end-reconciliation', permission: 'page:reports', icon: ClipboardList },
+      { label: 'Expense Detail', detail: 'Expense records by category, method, staff and branch', path: '/reports/view/expense-detail', permission: 'page:reports', icon: CreditCard },
+      { label: 'Customer Credit Outstanding', detail: 'Open credit invoices after recorded settlement allocations', path: '/reports/view/customer-credit-outstanding', permission: 'page:reports', icon: Wallet },
+      { label: 'Customer Credit Collections', detail: 'Collection history, payment methods, linked invoices and collectors', path: '/reports/view/customer-credit-collections', permission: 'page:reports', icon: HandCoins },
+      { label: 'Customer Sales & Returns Profile', detail: 'Customer sales, refunds, credit collections and current outstanding', path: '/reports/view/customer-sales-returns', permission: 'page:reports', icon: Users },
+      { label: 'Refund & Reversal Audit', detail: 'Refund events, reversal requests, bill value, cash/credit split and reviewer trail', path: '/reports/view/refund-reversal-audit', permission: 'page:reports', icon: ShieldCheck },
+    ]},
+  ];
+
+  const canOpenReportItem = (item: (typeof reportGroups)[number]['items'][number]) => {
+    const adminOnlyView = ('adminOnly' in item && item.adminOnly) || item.path.startsWith('/reports/view/');
+    return adminOnlyView ? user?.role === 'admin' : can(item.permission || 'page:reports');
+  };
+
   return (
-    <div>
+    <div className="report-print">
       <div className="flex flex-wrap items-start justify-between gap-4 mb-6">
         <div>
           <Badge tone="violet" className="uppercase mb-2"><BarChart3 size={11} /> Analytics</Badge>
           <h1 className="text-[26px] sm:text-3xl font-extrabold text-ink tracking-tight">Reports &amp; Analytics</h1>
           <p className="text-sm text-sub mt-1">Sales, profit, inventory insights with date picker</p>
         </div>
-        <button className="btn btn-outline-emerald bg-surface" onClick={exportCsv}>
-          <Download size={15} /> Export CSV
-        </button>
+        <div className="flex flex-wrap gap-2">
+          <ReportPrintButton />
+          <button className="btn btn-outline-emerald bg-surface" onClick={exportCsv}>
+            <Download size={15} /> Export CSV
+          </button>
+        </div>
       </div>
+
+      {user?.role === 'admin' && (
+        <section className="card p-5 mb-6 no-print" aria-label="Report Center">
+          <div className="flex flex-wrap items-end justify-between gap-2 mb-5">
+            <div><h2 className="text-lg font-extrabold text-ink">Report Center</h2><p className="text-sm text-sub mt-1">Choose a section to open the report or business records you need.</p></div>
+            <Badge tone="blue">{reportGroups.reduce((n, group) => n + group.items.filter(canOpenReportItem).length, 0)} available views</Badge>
+          </div>
+          <div className="space-y-5">
+            {reportGroups.map(group => {
+              const available = group.items.filter(canOpenReportItem);
+              if (!available.length) return null;
+              return (
+                <section key={group.title}>
+                  <div className="flex items-center gap-3 mb-3"><div className="h-px flex-1 bg-line" /><div className="text-xs font-extrabold uppercase tracking-wider text-sub">{group.title}</div><div className="h-px flex-1 bg-line" /></div>
+                  <p className="text-xs text-faint mb-3 text-center">{group.description}</p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
+                    {available.map(item => {
+                      const Icon = item.icon;
+                      return (
+                        <button key={item.label} type="button"
+                          onClick={() => ('current' in item && item.current) ? document.getElementById('reports-analytics')?.scrollIntoView({ behavior: 'smooth', block: 'start' }) : navigate(item.path)}
+                          className="group flex items-center gap-3 rounded-xl border border-line bg-raised/60 p-4 text-left transition-all hover:border-violet-500/50 hover:bg-violet-500/[0.06] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500">
+                          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-violet-500/10 text-violet-600"><Icon size={20} /></span>
+                          <span className="min-w-0 flex-1"><span className="block text-sm font-bold text-ink">{item.label}</span><span className="mt-1 block text-xs leading-relaxed text-sub">{item.detail}</span></span>
+                          <ArrowRight size={16} className="shrink-0 text-faint transition-transform group-hover:translate-x-1" />
+                        </button>
+                      );
+                    })}
+                  </div>
+                </section>
+              );
+            })}
+          </div>
+          <p className="mt-4 text-xs text-sub">Detailed report views are Admin-only until server-enforced branch-level report isolation is verified.</p>
+        </section>
+      )}
 
       {/* ============ machine performance ============ */}
       <div className={machineRows.length > 0 ? 'card p-5 mb-6' : 'card px-5 py-3 mb-6'}>
@@ -260,6 +362,7 @@ export default function Reports() {
         )}
       </div>
 
+      <div id="reports-analytics" className="scroll-mt-4" />
       {/* ============ date filter + compare panel ============ */}
       <div className="card p-5 mb-6">
         {/* primary quick tabs */}
@@ -562,6 +665,67 @@ export default function Reports() {
             </tbody>
           </table>
         </div>
+      {user?.role === 'admin' && <div className="card p-5 mt-5">
+        <div className="flex flex-wrap items-start justify-between gap-3 mb-4">
+          <div>
+            <h3 className="font-bold text-ink">Inventory Intelligence</h3>
+            <p className="text-xs text-faint mt-1">Local Admin view · shop-wide product stock field, not a branch-level stock report</p>
+          </div>
+          <button className="btn btn-outline-emerald bg-surface" onClick={() => {
+            const rows = [
+              ['Product', 'SKU', 'Category', 'Brand', 'Current Stock', 'Unit Cost', 'Stock Cost Value', 'Last Sold At', 'Days Since Last Sale', 'Age Basis'],
+              ...inventoryInsights.rows.map(row => [row.name, row.sku, row.category, row.brand, row.stock, row.unitCost ?? '', row.stockCostValue ?? '', row.lastSoldAt ?? '', row.daysSinceLastSale ?? '', row.ageSource]),
+            ];
+            downloadFile('nexfix-inventory-intelligence.csv', toCsv(rows), 'text/csv;charset=utf-8');
+          }}>
+            <Download size={14} /> Export Stock Analysis
+          </button>
+        </div>
+        <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3 mb-4">
+          <div className="rounded-xl bg-raised p-3"><div className="text-xs text-faint">Stock Units</div><div className="num text-lg font-extrabold text-ink">{fmtNum(inventoryInsights.stockUnits)}</div></div>
+          <div className="rounded-xl bg-raised p-3"><div className="text-xs text-faint">Stock Cost Value*</div><div className="num text-lg font-extrabold text-ink">{fmtRs(inventoryInsights.valuedStockCost, false)}</div></div>
+          <div className="rounded-xl bg-raised p-3"><div className="text-xs text-faint">No sale ≥ 90 days</div><div className="num text-lg font-extrabold text-ink">{fmtNum(inventoryInsights.deadStock90.length)}</div></div>
+          <div className="rounded-xl bg-raised p-3"><div className="text-xs text-faint">Never sold (known age)</div><div className="num text-lg font-extrabold text-ink">{fmtNum(inventoryInsights.neverSold.length)}</div></div>
+          <div className="rounded-xl bg-raised p-3"><div className="text-xs text-faint">Out of stock</div><div className="num text-lg font-extrabold text-ink">{fmtNum(inventoryInsights.outOfStock.length)}</div></div>
+          <div className="rounded-xl bg-raised p-3"><div className="text-xs text-faint">Below reorder level</div><div className="num text-lg font-extrabold text-ink">{fmtNum(inventoryInsights.lowStock.length)}</div></div>
+        </div>
+        {(inventoryInsights.outOfStock.length > 0 || inventoryInsights.lowStock.length > 0) && (
+          <div className="mb-5">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+              <h4 className="text-sm font-bold text-ink">Reorder Watch</h4>
+              <button className="btn btn-outline !text-xs" onClick={() => {
+                const rows = [
+                  ['Product', 'SKU', 'Current Stock', 'Reorder Level', 'Minimum Gap to Reorder Level'],
+                  ...[...inventoryInsights.outOfStock, ...inventoryInsights.lowStock].map(row => [row.name, row.sku, row.stock, row.reorderLevel, row.minimumReorderGap]),
+                ];
+                downloadFile('nexfix-reorder-watch.csv', toCsv(rows), 'text/csv;charset=utf-8');
+              }}>
+                <Download size={13} /> Export Reorder Watch
+              </button>
+            </div>
+            <p className="text-[11px] text-faint mb-2">Minimum gap shows units needed to reach the configured reorder level. It is not a demand forecast or final purchase quantity.</p>
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[620px] text-sm">
+                <thead><tr className="text-left text-[10px] uppercase tracking-wider text-faint border-b border-line"><th className="py-2">Product</th><th className="py-2">SKU</th><th className="py-2 text-right">Current Stock</th><th className="py-2 text-right">Reorder Level</th><th className="py-2 text-right">Minimum Gap</th></tr></thead>
+                <tbody>
+                  {[...inventoryInsights.outOfStock, ...inventoryInsights.lowStock].map(row => <tr key={row.productId} className="border-b border-line last:border-0"><td className="py-2 font-semibold">{row.name}</td><td className="py-2 text-sub">{row.sku || '—'}</td><td className="py-2 text-right num">{fmtNum(row.stock)}</td><td className="py-2 text-right num">{fmtNum(row.reorderLevel)}</td><td className="py-2 text-right num font-semibold">{fmtNum(row.minimumReorderGap)}</td></tr>)}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+        {inventoryInsights.unvaluedStockItems > 0 && <p className="text-xs text-amber-700 mb-3">{inventoryInsights.unvaluedStockItems} stocked item(s) have missing/invalid cost and are excluded from the stock cost total.</p>}
+        <p className="text-[11px] text-faint mb-3">*Current product quantity × current product cost; not a historical valuation. Ageing uses retained completed-sale records and product creation date for never-sold items. Missing older sales can make an item appear older than it is. Branch-level stock is intentionally not inferred from this shop-wide field while Issue #259 remains open.</p>
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[620px] text-sm">
+            <thead><tr className="text-left text-[10px] uppercase tracking-wider text-faint border-b border-line"><th className="py-2">Product</th><th className="py-2">SKU</th><th className="py-2 text-right">Stock</th><th className="py-2 text-right">Cost Value</th><th className="py-2 text-right">Days Since Sale / Created</th></tr></thead>
+            <tbody>
+              {inventoryInsights.rows.filter(row => row.daysSinceLastSale !== null && row.daysSinceLastSale >= 30).slice(0, 20).map(row => <tr key={row.productId} className="border-b border-line last:border-0"><td className="py-2 font-semibold">{row.name}</td><td className="py-2 text-sub">{row.sku || '—'}</td><td className="py-2 text-right num">{fmtNum(row.stock)}</td><td className="py-2 text-right num">{row.stockCostValue === null ? 'Unvalued' : fmtRs(row.stockCostValue, false)}</td><td className="py-2 text-right num">{row.daysSinceLastSale}d</td></tr>)}
+              {inventoryInsights.rows.filter(row => row.daysSinceLastSale !== null && row.daysSinceLastSale >= 30).length === 0 && <tr><td className="py-5 text-center text-faint" colSpan={5}>No stock ageing beyond 30 days in retained records</td></tr>}
+            </tbody>
+          </table>
+        </div>
+      </div>}
       </div>
     </div>
   );
