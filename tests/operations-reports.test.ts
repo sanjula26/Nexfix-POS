@@ -506,8 +506,8 @@ test('sales and profit outlook projects calendar-day run rate and confidence fro
   assert.equal(forecast.sellingDays, 30);
   assert.equal(forecast.actualSalesExTax, 30000);
   assert.equal(forecast.actualRecordedProfit, 6000);
-  assert.equal(forecast.averageDailyRevenue, 166.67);
-  assert.equal(forecast.forecast30DayRevenue, 5000);
+  assert.equal(forecast.averageDailySalesExTax, 166.67);
+  assert.equal(forecast.forecast30DaySalesExTax, 5000);
   assert.equal(forecast.forecast90DayRecordedProfit, 3000);
   assert.equal(forecast.confidence, 'high');
 });
