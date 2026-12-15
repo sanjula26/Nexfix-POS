@@ -45,4 +45,7 @@ test('commission and future-planning screens are discoverable and keep paginatio
   assert.ok(commission.includes('...rows.map(s=>[s.billNo'), 'CSV must export all filtered bills, not only the visible page');
   assert.ok(commission.includes('staffById'), 'commission lookups must use the indexed staff map');
   assert.ok(catalog.includes("path: '/reports/view/future-planning'"));
+  const view = read('../src/pages/ReportView.tsx');
+  assert.ok(view.includes('const toMs = new Date(today + \'T23:59:59.999\').getTime()'));
+  assert.ok(view.includes('!isPlanningHistory && <label'), 'future planning must not offer a historical end date when only current stock is available');
 });
