@@ -233,6 +233,76 @@ export function getCustomerCreditAgeingBand(daysSinceInvoice: number): string {
 }
 
 
+export interface CustomerStatementActivityRow {
+  id: string;
+  date: string;
+  customerId: string;
+  customerName: string;
+  eventType: 'Invoice' | 'Initial payment' | 'Allocated credit collection' | 'Unallocated credit collection';
+  reference: string;
+  debit: number;
+  credit: number;
+  paymentMethod: string;
+  recordedBy: string;
+  note: string;
+}
+
+/**
+ * Customer account activity register from saved invoices and settlement records.
+ * It intentionally does not calculate an opening/running balance: opening balances,
+ * refunds/returns and historical migration completeness are not reliably reconstructable.
+ */
+export function buildCustomerStatementRows(
+  sales: readonly Sale[],
+  payments: readonly CustomerCreditPayment[],
+  from: string,
+  to: string,
+): CustomerStatementActivityRow[] {
+  const rows: CustomerStatementActivityRow[] = [];
+  for (const sale of sales) {
+    if (sale.status !== 'completed' || !sale.customerId || !inRange(sale.date, from, to)) continue;
+    rows.push({
+      id: sale.id + ':invoice', date: sale.date, customerId: sale.customerId,
+      customerName: sale.customerName || 'Unknown customer', eventType: 'Invoice',
+      reference: sale.billNo, debit: safeMoney(sale.total), credit: 0,
+      paymentMethod: sale.payment || 'Unspecified', recordedBy: sale.cashierName || 'Unassigned',
+      note: 'Completed POS invoice',
+    });
+    if (safeMoney(sale.amountPaid) > 0) rows.push({
+      id: sale.id + ':initial-payment', date: sale.date, customerId: sale.customerId,
+      customerName: sale.customerName || 'Unknown customer', eventType: 'Initial payment',
+      reference: sale.billNo, debit: 0, credit: safeMoney(sale.amountPaid),
+      paymentMethod: (sale.payments || []).map(leg => leg.method).filter(Boolean).join(' + ') || sale.payment || 'Unspecified',
+      recordedBy: sale.cashierName || 'Unassigned', note: 'Initial amount recorded on invoice',
+    });
+  }
+  for (const payment of payments) {
+    if (!payment.customerId || !inRange(payment.date, from, to)) continue;
+    const allocations = (payment.allocations || []).filter(item => safeMoney(item.amount) > 0);
+    for (const allocation of allocations) rows.push({
+      id: payment.id + ':' + allocation.saleId, date: payment.date, customerId: payment.customerId,
+      customerName: 'Customer ' + payment.customerId, eventType: 'Allocated credit collection',
+      reference: allocation.billNo || allocation.saleId, debit: 0, credit: safeMoney(allocation.amount),
+      paymentMethod: payment.methods?.map(leg => leg.method).filter(Boolean).join(' + ') || payment.method,
+      recordedBy: payment.by || 'Unassigned', note: payment.note || 'Allocated to invoice',
+    });
+    const allocated = allocations.reduce((sum, item) => sum + safeMoney(item.amount), 0);
+    const unallocated = Math.max(0, Math.round((safeMoney(payment.amount) - allocated) * 100) / 100);
+    if (unallocated > 0.009 || allocations.length === 0) rows.push({
+      id: payment.id + ':unallocated', date: payment.date, customerId: payment.customerId,
+      customerName: 'Customer ' + payment.customerId, eventType: 'Unallocated credit collection',
+      reference: payment.id.slice(0, 12).toUpperCase(), debit: 0, credit: unallocated > 0.009 ? unallocated : safeMoney(payment.amount),
+      paymentMethod: payment.methods?.map(leg => leg.method).filter(Boolean).join(' + ') || payment.method,
+      recordedBy: payment.by || 'Unassigned', note: payment.note || 'Legacy / unallocated settlement; not assigned to an invoice',
+    });
+  }
+  const customerNames = new Map<string, string>();
+  for (const sale of sales) if (sale.customerId && sale.customerName) customerNames.set(sale.customerId, sale.customerName);
+  return rows.map(row => ({ ...row, customerName: customerNames.get(row.customerId) || row.customerName }))
+    .sort((a, b) => a.date.localeCompare(b.date) || a.customerName.localeCompare(b.customerName) || a.reference.localeCompare(b.reference) || a.id.localeCompare(b.id));
+}
+
+
 export interface CustomerSalesReturnRow {
   id: string;
   customerName: string;
