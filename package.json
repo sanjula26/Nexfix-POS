@@ -25,7 +25,8 @@
     "react-dom": "^19.2.0",
     "react-router-dom": "^7.18.7",
     "recharts": "^3.10.1",
-    "electron-updater": "^6.8.9"
+    "electron-updater": "^6.8.9",
+    "excel-bridge": "2.1.0"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.1",
@@ -77,5 +78,8 @@
       "artifactName": "Nexfix-POS-${version}-${arch}-portable.${ext}"
     },
     "icon": "build/icon.ico"
+  },
+  "overrides": {
+    "fflate": "0.8.4"
   }
 }
