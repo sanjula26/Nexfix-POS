@@ -203,3 +203,11 @@ Crystal Reports remains a separate Windows x64/.NET Framework helper integration
 - The Salesman Performance & Commission page now uses the shared report language preference and 25/50/100/250-row pagination. Its summary KPI totals and CSV export still cover all filtered sales bills; only the visible table page is paginated. Salesman lookups use a memoized ID map rather than repeated linear user searches per bill.
 - The future-planning detail excludes inactive products and non-stock services. It defaults to a 90-calendar-day history; the run-rate uses a 14-day lead-time assumption and 30-day target cover. It exposes low/insufficient-history confidence and does not invent demand during stockout periods.
 - New catalogue regression coverage asserts the salesman commission shortcut is connected to its existing App route, that its table uses pagination, and that the future-planning shortcut is present.
+
+
+### Future Planning date-window accuracy correction — 2026-12-15
+
+- The Future Stock & Demand Planning detail now exposes **History From** only; the history window always ends today. It no longer offers a historical end-date selector that could imply an old stock snapshot exists.
+- This matches the available data: demand can be calculated over a selected historical lookback, but on-hand stock is only a current snapshot. Stock cover, estimated stockout date and reorder suggestion therefore refer to current stock as of the report date, not stock at a past `To` date.
+- The detail excludes inactive products and service items. Its note states the current-stock limitation, 14-day lead-time assumption and 30-day target stock cover.
+- Added a catalogue regression assertion to prevent reintroducing a misleading historical end-date control while using current stock.
