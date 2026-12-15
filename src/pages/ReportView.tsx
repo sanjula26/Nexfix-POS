@@ -13,7 +13,7 @@ import {
   buildCustomerCreditOutstandingRows, buildCustomerCreditCollectionRows, buildCustomerSalesReturnRows, buildDiscountOverrideRows,
   buildRefundReversalRows,
   buildStockAdjustmentRows,
-  buildRepairPartsConsumptionRows,
+  buildRepairPartsConsumptionRows, getCustomerCreditAgeingBand,
 } from '../lib/operationsReports';
 
 type Cell = string | number;
@@ -26,7 +26,7 @@ const money = (value: number) => fmtRs(Number.isFinite(value) ? value : 0);
 const dateText = (value: string) => value ? fmtDate(value) : '—';
 const getReportDateDefaults = (reportType: string, now: Date) => {
   const today = dkey(now);
-  const allHistory = ['warranty-claims', 'warranty-expiry', 'imei-serial-trace', 'customer-credit-outstanding', 'customer-credit-collections'].includes(reportType);
+  const allHistory = ['warranty-claims', 'warranty-expiry', 'imei-serial-trace', 'customer-credit-outstanding', 'customer-credit-collections', 'customer-credit-ageing'].includes(reportType);
   const futureWindow = reportType === 'warranty-expiry';
   return {
     from: allHistory ? '' : dkey(new Date(now.getTime() - 29 * 86400000)),
@@ -365,6 +365,16 @@ export default function ReportView() {
           note: 'Days since invoice is shown for reference only. The current data model has no contractual due date, so this report does not label invoices overdue or create aging buckets.',
           columns: ['Invoice','Invoice Date','Customer','Invoice Total','Initially Paid','Allocated Settlements','Outstanding','Last Collection','Days Since Invoice'],
           rows: rows.map(row=>({id:row.id,values:[row.billNo,dateText(row.invoiceDate),row.customerName,money(row.invoiceTotal),money(row.amountPaid),money(row.settledAmount),money(row.outstanding),dateText(row.lastCollectionAt),row.daysSinceInvoice]})),
+        };
+      }
+      case 'customer-credit-ageing': {
+        const rows = buildCustomerCreditOutstandingRows(state.sales || [], state.customerCreditPayments || [], from, to, today);
+        return {
+          title: 'Customer Credit Ageing by Invoice Date',
+          description: 'Open customer credit balances grouped into age bands calculated from each invoice date.',
+          note: 'Age bands measure days since invoice, not days overdue. NexFix does not currently store contractual due dates, so this report must not be used as a legal overdue/penalty calculation. Only invoices with a remaining outstanding balance are included.',
+          columns: ['Age Band','Days Since Invoice','Invoice','Invoice Date','Customer','Invoice Total','Initially Paid','Allocated Settlements','Outstanding','Last Collection'],
+          rows: rows.map(row=>({id:row.id,values:[getCustomerCreditAgeingBand(row.daysSinceInvoice),row.daysSinceInvoice,row.billNo,dateText(row.invoiceDate),row.customerName,money(row.invoiceTotal),money(row.amountPaid),money(row.settledAmount),money(row.outstanding),dateText(row.lastCollectionAt)]})),
         };
       }
       default:
