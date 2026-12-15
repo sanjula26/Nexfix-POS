@@ -361,7 +361,7 @@ export default function ReportView() {
         const historyDays = Number.isFinite(fromMs) && Number.isFinite(toMs) && toMs >= fromMs
           ? Math.max(1, Math.min(3650, Math.floor((toMs - fromMs) / 86400000) + 1))
           : 90;
-        const plan = buildFuturePlanning(state.products || [], state.sales || [], state.exchanges || [], reportNow, historyDays, 14, 30);
+        const plan = buildFuturePlanning((state.products || []).filter(product => product.active && !product.isService), state.sales || [], state.exchanges || [], reportNow, historyDays, 14, 30);
         return {
           title: 'Future Stock & Demand Planning',
           description: 'Evidence-aware 30/60/90-day product demand and reorder planning from retained completed sales.',
