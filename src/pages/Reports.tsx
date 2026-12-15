@@ -486,6 +486,7 @@ export default function Reports() {
           ] : [['No comparable recorded sales history', '', '', '', '']],
           numberColumns: [1, 2, 3],
         },
+        {
           name: 'Demand Planning',
           headers: ['Product', 'SKU', 'Category', 'Brand', 'Current Stock', 'Units Sold In History', 'History Days', 'Active Selling Days', 'Avg Units / Day', 'Forecast 30d', 'Forecast 60d', 'Forecast 90d', 'Stock Cover Days', 'Estimated Stockout Date', 'Suggested Reorder Qty', 'Unit Cost (LKR)', 'Stock Cost Value (LKR)', 'Estimated Reorder Cash (LKR)', 'Confidence', 'Confidence Reason'],
           rows: futurePlanning.rows.map(row => [row.name, row.sku, row.category, row.brand, row.currentStock, row.unitsSold, futurePlanning.historyDays, row.activeSellingDays, row.averageUnitsPerDay, row.forecast30Days, row.forecast60Days, row.forecast90Days, row.daysOfStockCover, excelDate(row.estimatedStockoutDate), row.suggestedReorderQty, row.unitCost, row.stockCostValue, row.estimatedCashToReorder, row.confidence, row.confidenceReason]),
