@@ -967,13 +967,14 @@ export function buildCashierPeriodComparison(
 
       (sale.refunds || []).forEach(refund => {
         if (!inRange(refund.date, start, end)) return;
+        const refundActor = (refund.by || '').trim();
         const key = resolveCashierKey(refund.cashierId, refund.cashierName)
-          || ((refund.by || '').trim()
-            ? 'refund-actor:' + (refund.by || '').trim().toLocaleLowerCase()
+          || (refundActor
+            ? 'refund-actor:' + refundActor.toLocaleLowerCase()
             : 'unattributed-refunds');
         const name = (refund.cashierName || '').trim()
           || (refund.cashierId ? latestNameById.get(refund.cashierId) || 'Cashier ' + refund.cashierId : '')
-          || ((refund.by || '').trim() ? 'Refund recorded by: ' + refund.by.trim() : 'Unattributed refunds');
+          || (refundActor ? 'Refund recorded by: ' + refundActor : 'Unattributed refunds');
         const totals = ensureRow(key, name)[period];
         totals.refundsRecorded += safeMoney(refund.amount);
         totals.refundEvents += 1;
