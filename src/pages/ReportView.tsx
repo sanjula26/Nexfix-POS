@@ -7,6 +7,7 @@ import { dkey, downloadFile, fmtDate, fmtRs } from '../lib/utils';
 import ReportPrintButton from '../components/ReportPrintButton';
 import { toCsv } from '../lib/csvExport';
 import { buildDailySalesSummary, isRevenueBearingSale } from '../lib/reporting';
+import { buildSalesProfitForecast } from '../lib/salesProfitForecast';
 import {
   buildRepairOperationsRows, buildWarrantyClaimRows, buildWarrantyExpiryRows,
   buildImeiTraceRows, buildDaySessionRows, buildExpenseRows,
@@ -27,9 +28,10 @@ const dateText = (value: string) => value ? fmtDate(value) : '—';
 const getReportDateDefaults = (reportType: string, now: Date) => {
   const today = dkey(now);
   const allHistory = ['warranty-claims', 'warranty-expiry', 'imei-serial-trace', 'customer-credit-outstanding', 'customer-credit-collections', 'customer-credit-ageing', 'customer-statement', 'supplier-payable-ageing', 'supplier-account-statement'].includes(reportType);
+  const extendedHistory = reportType === 'sales-profit-forecast';
   const futureWindow = reportType === 'warranty-expiry';
   return {
-    from: allHistory ? '' : dkey(new Date(now.getTime() - 29 * 86400000)),
+    from: allHistory ? '' : dkey(new Date(now.getTime() - (extendedHistory ? 179 : 29) * 86400000)),
     to: futureWindow ? dkey(new Date(now.getTime() + 30 * 86400000)) : today,
   };
 };
@@ -110,6 +112,22 @@ export default function ReportView() {
     };
 
     switch (reportType) {
+      case 'sales-profit-forecast': {
+        const forecast = buildSalesProfitForecast(state.sales || [], from, to);
+        return {
+          title: 'Sales & Profit Outlook',
+          description: 'A transparent 30/60/90-day calendar-day run-rate projection based on recorded sales in the selected history period.',
+          note: 'This is a baseline estimate, not a seasonal or AI prediction. It uses completed and exchanged bills and their saved sale totals / recorded gross profit; refunded and reversed bills are excluded. Later refund events are not deducted from forecast profit because the POS does not store a reliable returned-item cost/profit adjustment. Operating expenses, future purchases, tax, stockout effects, promotions and seasonal patterns are not forecast. Use a longer history and review the confidence label before making buying or staffing decisions.',
+          columns: ['Metric','Actual in Selected History','Average / Calendar Day','Next 30 Days','Next 60 Days','Next 90 Days','Confidence'],
+          rows: [
+            {id:'revenue',values:['Recorded bill revenue',money(forecast.actualRevenue),money(forecast.averageDailyRevenue),money(forecast.forecast30DayRevenue),money(forecast.forecast60DayRevenue),money(forecast.forecast90DayRevenue),forecast.confidence]},
+            {id:'profit',values:['Recorded gross profit',money(forecast.actualRecordedProfit),money(forecast.averageDailyRecordedProfit),money(forecast.forecast30DayRecordedProfit),money(forecast.forecast60DayRecordedProfit),money(forecast.forecast90DayRecordedProfit),forecast.confidence]},
+            {id:'bills',values:['Completed / exchanged bills',forecast.billCount,forecast.historyDays ? Math.round(forecast.billCount / forecast.historyDays * 100) / 100 : 0,'—','—','—',forecast.confidence]},
+            {id:'days',values:['Distinct selling days',forecast.sellingDays,'—','—','—','—',forecast.confidence]},
+            {id:'history',values:['History calendar days',forecast.historyDays,'—','—','—','—',forecast.confidence]},
+          ],
+        };
+      }
       case 'date-wise-sales': {
         const daily = buildDailySalesSummary(state.sales, state.exchanges || [], from, to);
         return {
