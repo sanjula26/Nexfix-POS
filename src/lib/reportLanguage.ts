@@ -298,7 +298,25 @@ const translations: Record<string, string> = Object.fromEntries([
   ["This report totals only the Sale.tax values stored on recognized sales. It does not calculate line-level taxable supplies, tax rates, TIN compliance, credit-note/refund tax adjustments or a VAT return. Refunded and reversed bills are excluded; later refunds against older bills do not reduce the originally recorded tax value here. Use this as an operational POS summary only, not for statutory filing.", "මෙම වාර්තාව ගණනය කරන්නේ පිළිගත් විකුණුම් බිල්පත්වල සුරක්ෂිත Sale.tax අගයන් පමණි. භාණ්ඩ පේළි අනුව බදු අය කළ හැකි වටිනාකම, බදු අනුපාත, TIN නීතිමය අනුකූලතාව, Credit Note/Refund බදු සංශෝධන හෝ VAT return එකක් මෙය ගණනය නොකරයි. ආපසු ගෙවූ සහ අවලංගු කළ බිල්පත් ඉවත් කර ඇත. පැරණි බිල්පතකට පසුව කළ ආපසු ගෙවීමක් මෙහි මුල් බදු අගය අඩු නොකරයි. මෙය POS මෙහෙයුම් සාරාංශයක් පමණක් වන අතර නීතිමය ගොනු කිරීම සඳහා භාවිතා නොකරන්න."],
   ["Bill Total", "බිල් එකතුව"],
   ["Recorded Tax", "සුරක්ෂිත බදු මුදල"],
-  ["Bill", "බිල්පත"]
+  ["Bill", "බිල්පත"],
+  ["Salesman Performance & Commission", "විකුණුම් නියෝජිත කාර්යසාධනය සහ කොමිස්"],
+  ["Bill-wise salesman sales, saved commission rates and estimated commission; not payroll", "විකුණුම් නියෝජිතයා අනුව බිල්, සුරක්ෂිත කොමිස් අනුපාත සහ ඇස්තමේන්තු කොමිස්; වැටුප් ගණනයක් නොවේ"],
+  ["Future Stock & Demand Planning", "අනාගත තොග සහ ඉල්ලුම් සැලසුම්කරණය"],
+  ["30/60/90-day demand run-rate, stock cover, reorder suggestions and confidence", "දින 30/60/90 ඉල්ලුම, තොග ආවරණය, නැවත ඇණවුම් යෝජනා සහ විශ්වාස මට්ටම"],
+  ["Evidence-aware 30/60/90-day product demand and reorder planning from retained completed sales.", "සුරක්ෂිත විකුණුම් ඉතිහාසය මත පදනම් වූ දින 30/60/90 භාණ්ඩ ඉල්ලුම සහ නැවත ඇණවුම් සැලසුම්කරණය."],
+  ["This is a calendar-day run-rate estimate, not an AI/seasonal forecast. It uses retained completed-sale quantities and recorded exchanges, and does not infer demand while an item was out of stock. Stock cover and reorder quantity are estimates using the current on-hand quantity, a 14-day lead-time assumption and a 30-day target cover. Confidence must be reviewed before buying. Products with no recent sales are shown separately as insufficient history rather than assigned invented demand.", "මෙය දින දර්ශන දින අනුව සාමාන්‍ය විකුණුම් වේගය මත කළ ඇස්තමේන්තුවකි; AI හෝ කාලානුරූප පුරෝකථනයක් නොවේ. සුරක්ෂිත සම්පූර්ණ කළ විකුණුම් සහ හුවමාරු භාවිතා කරයි. භාණ්ඩය තොගයේ නොතිබූ කාලයේ ඉල්ලුම අනුමාන නොකරයි. තොග ආවරණය සහ නැවත ඇණවුම් ප්‍රමාණය වත්මන් තොගය, දින 14ක සැපයුම් කාල උපකල්පනය සහ දින 30ක ඉලක්ක ආවරණය මත ගණනය කළ ඇස්තමේන්තු වේ. මිලදී ගැනීමට පෙර විශ්වාස මට්ටම බලන්න. මෑත විකුණුම් නොමැති භාණ්ඩ සඳහා කල්පිත ඉල්ලුමක් නොදමා ප්‍රමාණවත් ඉතිහාසයක් නැති බව පෙන්වයි."],
+  ["Selling Days", "විකුණුම් සිදු වූ දින"],
+  ["Average Units / Day", "දිනකට සාමාන්‍ය ඒකක"],
+  ["Forecast 30 Days", "දින 30 පුරෝකථනය"],
+  ["Forecast 60 Days", "දින 60 පුරෝකථනය"],
+  ["Forecast 90 Days", "දින 90 පුරෝකථනය"],
+  ["Stock Cover Days", "තොග පවතින දින"],
+  ["Estimated Stockout Date", "තොග අවසන් විය හැකි දිනය"],
+  ["Suggested Reorder Qty", "නැවත ඇණවුම් කළ යුතු ප්‍රමාණය"],
+  ["Estimated Reorder Cash", "නැවත ඇණවුමට ඇස්තමේන්තු මුදල"],
+  ["Confidence Reason", "විශ්වාස මට්ටමට හේතුව"],
+  ["SKU", "SKU"],
+  ["Not costed", "පිරිවැය දක්වා නැත"]
 ]) as Record<string, string>;
 
 export const tReport = (value: string, language: ReportLanguage): string =>
