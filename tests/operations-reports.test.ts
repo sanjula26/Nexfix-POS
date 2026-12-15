@@ -504,7 +504,7 @@ test('sales and profit outlook projects calendar-day run rate and confidence fro
   assert.equal(forecast.historyDays, 180);
   assert.equal(forecast.billCount, 30);
   assert.equal(forecast.sellingDays, 30);
-  assert.equal(forecast.actualRevenue, 30000);
+  assert.equal(forecast.actualSalesExTax, 30000);
   assert.equal(forecast.actualRecordedProfit, 6000);
   assert.equal(forecast.averageDailyRevenue, 166.67);
   assert.equal(forecast.forecast30DayRevenue, 5000);
@@ -525,7 +525,7 @@ test('sales and profit outlook excludes refunded and reversed bills and flags th
     {...base, id: 'reversed', billNo: 'REV', status: 'reversed'},
   ] as Sale[], '2026-01-01', '2026-01-30');
   assert.equal(forecast.billCount, 1);
-  assert.equal(forecast.actualRevenue, 100);
+  assert.equal(forecast.actualSalesExTax, 100);
   assert.equal(forecast.actualRecordedProfit, 20);
   assert.equal(forecast.confidence, 'insufficient-history');
 });
@@ -541,5 +541,5 @@ test('sales and profit outlook uses earliest retained sale for an all-history ra
   assert.equal(forecast.from, '2026-01-10');
   assert.equal(forecast.to, '2026-01-20');
   assert.equal(forecast.historyDays, 11);
-  assert.equal(forecast.actualRevenue, 500);
+  assert.equal(forecast.actualSalesExTax, 500);
 });
