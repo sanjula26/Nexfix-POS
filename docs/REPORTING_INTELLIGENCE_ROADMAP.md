@@ -31,6 +31,13 @@ Status: research-backed implementation plan, reviewed 2026-12-15. This document 
   https://www.ird.gov.lk/en/publications/Gazette_Documents/2026_2500_106_E.pdf  
   https://www.ird.gov.lk/en/publications/Gazette_Documents/2026_2481-22_E.pdf
 
+- Lightspeed Retail X-Series sales summary supports custom date ranges, sales/revenue/gross-profit/margin/discount/tax measures, comparison with the same period in the previous year, and XLSX/CSV exports. Its documentation warns that product comparison totals can be misleading when only products sold in both periods are included.  
+  https://x-series-support.lightspeedhq.com/hc/en-us/articles/25534089010715-Using-the-sales-summary-report
+- Lightspeed individual sales performance reports compare staff sales, COGS, gross profit, margin and tax across date ranges.  
+  https://x-series-support.lightspeedhq.com/hc/en-us/articles/25533691932315-Using-the-individual-sales-performance-report
+- Microsoft Business Central analysis reports compare turnover, quantities, gross profit and percentage across periods, with drill-down to underlying transactions.  
+  https://learn.microsoft.com/en-us/dynamics365/business-central/bi-how-create-analysis-views-reports
+
 ## Implemented on PR #320
 
 ### Sales & Profit Outlook
@@ -44,11 +51,22 @@ Status: research-backed implementation plan, reviewed 2026-12-15. This document 
 - Explicitly excludes refunded/reversed bills and does not subtract later refund/exchange events from projected profit because returned-item cost/profit adjustments are not reliably stored. It does not forecast operating expenses, tax, future purchases, stockout effects, promotions or seasonality.
 - This is a transparent baseline run-rate estimate, not an AI/seasonal model, net-profit forecast or statutory financial statement.
 
+### Sales Period Comparison
+
+- Added `buildSalesPeriodComparison` in `src/lib/operationsReports.ts`.
+- Added Admin-only detail route `/reports/view/sales-period-comparison`, Report Center shortcut, Summary metadata and `Sales Period Comparison` XLSX sheet.
+- Compares the selected inclusive calendar-day range with the immediately preceding equal-length range. It reports gross bill sales (tax inclusive), recorded refunds/exchange credits, net sales after recorded refunds, completed/exchanged bill count, units sold, average gross bill value and saved gross profit.
+- Refunds and exchange credits are assigned to their recorded event date; legacy fully-refunded bills without refund records are reconciled on the original bill date using the shared daily sales logic. The previous-period range is displayed explicitly.
+- When the prior period is zero, percentage change is shown as `N/A (base is zero)` rather than Infinity or a misleading percentage.
+- Recorded gross profit is not adjusted for later refund/exchange cost changes because reliable returned-item cost/profit adjustments are not stored. Net sales are tax-inclusive and can be negative when current-period refunds relate to older bills.
+- The initial version compares the immediately previous equal-length period; same dates last year, weekday-aligned comparisons, product/category/staff dimensions and drill-down are future enhancements after their date and identity semantics are verified.
+- Regression tests cover month-length windows, refund event dates, legacy full-refund fallback, exchange credits, zero-data prior periods, invalid ranges and all-history date inference.
+
 ## Next candidates — only after data readiness checks
 
 | Priority | Candidate | Why useful | Data gate before implementation |
 | --- | --- | --- | --- |
-| High | Period comparison: same month/year, previous period, category/brand/supplier/staff | Retail benchmark reports compare periods and dimensions to reveal trends and performance changes. | Verify retained sales dates, stable identifiers, exchange/refund treatment and local-time boundaries. |
+| High | Same-period-last-year and dimensional comparison (product/category/brand/supplier/staff) | Retail benchmarks support previous-year comparisons, dimensions and drill-down to transactions. | Initial equal-length previous-period comparison is implemented. Verify year/weekday alignment, historical category snapshots, stable cashier/product identities and refund treatment before expanding dimensions. |
 | High | Tax invoice compliance review / recorded tax summary | Sri Lanka VAT record keeping and the revised invoice format make accurate invoice metadata and audit trail important. | Current Sale has a sale-level tax amount and Customer has an optional TIN field, but Supplier has no TIN field; Settings has a taxRegistrationNo value that still needs a verified 9-digit TIN contract. SaleItem has no saved VAT rate/category or line-level taxable base, SaleRefund has no tax component, and the current bill number is not a dedicated Gazette-format tax-invoice serial. A reliable tax invoice/report therefore still needs explicit supplier/purchaser TIN handling, invoice serial/date, date of supply, VAT-only line selection, net supply value, VAT amount and inclusive total, plus linked credit/debit note and refund tax adjustments. Do not infer these from a single Sale.tax total or label an output as a VAT return/legal compliance report without tax review. |
 | High | Inventory sell-through | Shows the proportion of available stock sold during a selected period and helps prioritize replenishment. | Need reliable opening stock at period start, dated receipts, sales, returns and adjustments per branch. Do not substitute today's stock for historical closing stock. |
 | High | Historical inventory valuation / COGS reconciliation | Supports stock valuation and accounting reconciliation. | Need a complete dated inventory/value ledger, cost-at-receipt or weighted-average cost history, returns and adjustments. Current product cost × current stock is only a snapshot. |
