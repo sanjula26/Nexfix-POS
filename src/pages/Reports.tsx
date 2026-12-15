@@ -27,7 +27,7 @@ import {
   buildRepairOperationsRows, buildRepairPartsConsumptionRows,
   buildWarrantyClaimRows, buildWarrantyExpiryRows, buildImeiTraceRows,
   buildDiscountOverrideRows, buildDaySessionRows, buildExpenseRows,
-  buildCustomerCreditCollectionRows, buildCustomerCreditOutstandingRows, buildCustomerStatementRows, getCustomerCreditAgeingBand,
+  buildCustomerCreditCollectionRows, buildCustomerCreditOutstandingRows, buildCustomerStatementRows, buildSupplierPayableAgeingRows, getCustomerCreditAgeingBand,
   buildCustomerSalesReturnRows, buildRefundReversalRows, buildStockAdjustmentRows,
 } from '../lib/operationsReports';
 import { buildSupplierPurchasingSummary } from '../lib/supplierPurchasingReport';
@@ -305,6 +305,7 @@ export default function Reports() {
       const creditCollectionRows = buildCustomerCreditCollectionRows(state.customerCreditPayments || [], state.customers || [], reportFrom, reportTo);
       const creditOutstandingRows = buildCustomerCreditOutstandingRows(state.sales || [], state.customerCreditPayments || [], reportFrom, reportTo, dkey(new Date()));
       const customerStatementRows = buildCustomerStatementRows(state.sales || [], state.customerCreditPayments || [], reportFrom, reportTo, state.customers || []);
+      const supplierPayableAgeingRows = buildSupplierPayableAgeingRows(state.purchases || [], state.supplierPayments || [], state.purchaseReturns || [], reportFrom, reportTo, dkey(new Date()));
       const customerProfileRows = buildCustomerSalesReturnRows(state.sales || [], state.customerCreditPayments || [], state.customers || [], reportFrom, reportTo);
       const refundAuditRows = buildRefundReversalRows(state.sales || [], state.reverseRequests || [], reportFrom, reportTo);
       const stockAdjustmentRows = buildStockAdjustmentRows(state.inventoryTransactions || [], state.products || [], reportFrom, reportTo);
@@ -512,6 +513,12 @@ export default function Reports() {
           dateColumns: [0], moneyColumns: [4, 5],
         },
         {
+          name: 'Supplier Payable Ageing',
+          headers: ['Age Band', 'Days Since GRN Receipt', 'Supplier', 'PO / GRN Reference', 'Supplier Invoice', 'Received Date', 'Invoice Total (LKR)', 'Linked Returns (LKR)', 'Linked Payments (LKR)', 'Outstanding (LKR)'],
+          rows: supplierPayableAgeingRows.map(row => [row.ageBand, row.daysSinceReceived, row.supplierName, row.purchaseOrder, row.supplierInvoiceNo, excelDate(row.receivedAt), row.invoiceTotal, row.returnValue, row.linkedPayments, row.outstanding]),
+          dateColumns: [5], numberColumns: [1], moneyColumns: [6, 7, 8, 9],
+        },
+        {
           name: 'Customer Sales Returns',
           headers: ['Customer', 'Sales Bills', 'Units Sold', 'Gross Sales (LKR)', 'Refund Events', 'Refund Amount (LKR)', 'Net Sales (LKR)', 'Credit Collections (LKR)', 'Current Outstanding (LKR)', 'Last Purchase', 'Last Collection'],
           rows: customerProfileRows.map(row => [row.customerName, row.salesBills, row.unitsSold, row.grossSales, row.refundEvents, row.refundAmount, row.netSales, row.creditCollections, row.currentOutstanding, excelDate(row.lastPurchaseAt), excelDate(row.lastCollectionAt)]),
@@ -587,6 +594,7 @@ export default function Reports() {
       { label: 'Item Sales (Date Range)', detail: 'Product sales between selected dates', path: '/reports/view/item-sales-date-range', permission: 'page:reports', icon: CalendarDays },
       { label: 'Supplier Wise Sales', detail: 'Sales and gross profit grouped by product supplier', path: '/reports/view/supplier-wise-sales', permission: 'page:reports', icon: HandCoins },
       { label: 'Supplier Purchase History', detail: 'Received GRNs, purchased quantities and recorded payments', path: '/reports/view/supplier-purchase-history', permission: 'page:purchases', icon: HandCoins },
+      { label: 'Supplier Payable Ageing', detail: 'Open received invoices by GRN age using invoice-linked returns and payments', path: '/reports/view/supplier-payable-ageing', permission: 'page:purchases', icon: CalendarX2 },
       { label: 'Supplier Returns', detail: 'Debit notes and goods returned to suppliers', path: '/purchase-return-report', permission: 'page:purchases', icon: RotateCcw },
       { label: 'Supplier Payments', detail: 'Supplier payments and outstanding balances', path: '/supplier-payments', permission: 'page:suppliers', icon: Wallet },
     ]},
