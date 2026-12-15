@@ -14,7 +14,7 @@ test('Report Center keeps all seven categories and every shortcut path is unique
   const labels = [...catalog.matchAll(/label: '([^']+)'/g)].map(match => match[1]);
   const paths = [...catalog.matchAll(/path: '([^']+)'/g)].map(match => match[1]);
   assert.equal(categories.length, 7);
-  assert.equal(labels.length, 51);
+  assert.equal(labels.length, 52);
   assert.equal(new Set(paths).size, paths.length, 'each shortcut must have a unique target');
   assert.ok(categories.includes('Profit & Finance'));
   assert.ok(categories.includes('Customers & Credit'));
@@ -29,6 +29,6 @@ test('every detailed Report Center route maps to a ReportView case, with no orph
   const groupBlock = catalog.slice(start, end);
   const routeSlugs = [...groupBlock.matchAll(/path: '\/reports\/view\/([^']+)'/g)].map(match => match[1]).sort();
   const caseSlugs = [...view.matchAll(/case '([^']+)':/g)].map(match => match[1]).sort();
-  assert.equal(routeSlugs.length, 40);
+  assert.equal(routeSlugs.length, 41);
   assert.deepEqual(routeSlugs, caseSlugs);
 });
