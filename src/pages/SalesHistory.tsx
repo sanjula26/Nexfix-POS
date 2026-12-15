@@ -33,7 +33,7 @@ export default function SalesHistory() {
   const rows = useMemo(() => {
     const q = search.trim().toLowerCase();
     const [a, b] = range === 'custom'
-      ? [customFrom ? new Date(customFrom + 'T00:00:00') : new Date(0), customTo ? new Date(customTo + 'T23:59:59.999') : new Date()]
+      ? periodRange('custom', { from: customFrom, to: customTo }, getEffectiveSystemStartDate(state, state.settings.systemStartDate))
       : periodRange(range === 'all' ? 'all' : range, undefined, getEffectiveSystemStartDate(state, state.settings.systemStartDate));
     return [...state.sales]
       .sort((x, y) => +new Date(y.date) - +new Date(x.date))
