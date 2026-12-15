@@ -141,3 +141,13 @@ Crystal Reports remains a separate Windows x64/.NET Framework helper integration
 - [ ] CSV/JSON/HTML/Print and XLSX workbook outputs agree with the same source rows.
 - [ ] Windows print and Save-as-PDF layout checked on a shop PC before release.
 - [ ] No report introduces a cloud dependency for offline use.
+
+
+## Owner-requested report usability and Profit & Loss — 2026-12-15
+
+- Added a persistent report-language preference shared by the Report Center and detailed report pages. English is the default; users can switch to Sinhala at any time. The initial Sinhala dictionary covers the Report Center, common report titles, key financial metrics, filters and frequently used column labels. Narrative text and less-common labels in older report views still need a complete translation pass; untranslated text remains in English rather than being hidden or corrupted.
+- Added the Admin-only **Profit & Loss Summary** detail report and matching **Profit & Loss Summary** XLSX worksheet. It uses the same shared calculation helper for the on-screen report and workbook.
+- Formula: Net Operating Result = POS-recorded sale.profit − saved POS expenses. It shows tax-inclusive bill totals, recorded gross profit, saved operating expenses, net operating result, gross/net margin and daily rows for the selected date range.
+- This is an operational report, not a statutory/audited P&L. It excludes costs not entered as POS expenses, payroll not recorded as expenses, depreciation, financing, tax adjustments and later refund cost changes. It does not recalculate historical profit using today's product cost.
+- Added unit tests for completed/exchanged/refunded status handling, date filtering, expense-only days and zero-sales margins. The new test is included in the test:domain CI command.
+- Excel workbook percentage columns use an explicit percentage number format. Native XLSX remains a multi-sheet Report Center export; detailed report pages continue to offer CSV/JSON/HTML and Print/Save PDF rather than a per-detail XLSX button.
