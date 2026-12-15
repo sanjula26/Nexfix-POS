@@ -1,4 +1,4 @@
-import type { Product, Sale } from './types';
+import type { Exchange, Product, Sale } from './types';
 
 export interface InventoryIntelligenceRow {
   productId: string;
@@ -38,14 +38,38 @@ export interface InventoryIntelligenceSummary {
 export function buildInventoryIntelligence(
   products: readonly Product[],
   sales: readonly Sale[],
+  exchanges: readonly Exchange[] = [],
   asOf: Date = new Date(),
 ): InventoryIntelligenceSummary {
+  // Exchange records retain the original bill number and item index. A partial
+  // return leaves the original bill completed, so subtract returned quantities
+  // per original sale line before deciding whether that product was still sold.
+  const returnedByBillLine = new Map<string, number>();
+  const returnedByBillProduct = new Map<string, number>();
+  for (const exchange of exchanges) {
+    for (const item of exchange.items || []) {
+      const productKey = exchange.billNo + ':p:' + item.productId;
+      returnedByBillProduct.set(productKey, (returnedByBillProduct.get(productKey) || 0) + Math.max(0, Number(item.qty) || 0));
+      if (Number.isInteger(item.itemIdx) && item.itemIdx! >= 0) {
+        const lineKey = exchange.billNo + ':i:' + item.itemIdx;
+        returnedByBillLine.set(lineKey, (returnedByBillLine.get(lineKey) || 0) + Math.max(0, Number(item.qty) || 0));
+      }
+    }
+  }
+
   const lastSoldByProduct = new Map<string, number>();
   for (const sale of sales) {
     if (sale.status !== 'completed' || !Number.isFinite(Date.parse(sale.date))) continue;
     const soldAt = Date.parse(sale.date);
-    for (const item of sale.items) {
+    for (let itemIdx = 0; itemIdx < sale.items.length; itemIdx++) {
+      const item = sale.items[itemIdx];
       if (!item.productId || !(item.qty > 0)) continue;
+      const lineKey = sale.billNo + ':i:' + itemIdx;
+      const productKey = sale.billNo + ':p:' + item.productId;
+      const returnedQty = returnedByBillLine.has(lineKey)
+        ? returnedByBillLine.get(lineKey) || 0
+        : returnedByBillProduct.get(productKey) || 0;
+      if (Math.max(0, item.qty - returnedQty) <= 0) continue;
       const previous = lastSoldByProduct.get(item.productId);
       if (previous === undefined || soldAt > previous) lastSoldByProduct.set(item.productId, soldAt);
     }
