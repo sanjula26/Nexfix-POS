@@ -164,7 +164,7 @@ export function buildExpenseRows(expenses: readonly Expense[], from: string, to:
 }
 
 export interface CustomerCreditCollectionRow {
-  id: string; date: string; customerName: string; amount: number; paymentMethod: string;
+  id: string; receiptNo: string; date: string; customerName: string; amount: number; paymentMethod: string; tenderBreakdown: string;
   invoiceReferences: string; allocatedAmount: number; unallocatedAmount: number;
   collectedBy: string; branchId: string; note: string;
 }
@@ -177,15 +177,17 @@ export function buildCustomerCreditCollectionRows(
   return payments.filter(payment => inRange(payment.date, from, to)).map(payment => {
     const allocations = payment.allocations || [];
     const allocatedAmount = allocations.reduce((sum, allocation) => sum + safeMoney(allocation.amount), 0);
-    const methods = payment.methods?.length
-      ? [...new Set(payment.methods.map(leg => leg.method))].join(' + ')
-      : payment.method;
+    const tenderLegs = payment.methods?.length ? payment.methods : [{ method: payment.method, amount: payment.amount }];
+    const methods = [...new Set(tenderLegs.map(leg => leg.method))].join(' + ') || payment.method;
+    const tenderBreakdown = tenderLegs.map(leg => `${leg.method.toUpperCase()} ${safeMoney(leg.amount).toFixed(2)}`).join(' + ');
     return {
       id: payment.id,
+      receiptNo: payment.id.slice(0, 12).toUpperCase(),
       date: payment.date,
       customerName: customers.find(customer => customer.id === payment.customerId)?.name || 'Unknown customer',
       amount: safeMoney(payment.amount),
       paymentMethod: methods || 'Unspecified',
+      tenderBreakdown,
       invoiceReferences: allocations.map(allocation => allocation.billNo).filter(Boolean).join(', ') || 'Unallocated / legacy',
       allocatedAmount,
       unallocatedAmount: Math.max(0, Math.round((safeMoney(payment.amount) - allocatedAmount) * 100) / 100),
