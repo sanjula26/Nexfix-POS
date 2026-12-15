@@ -6,7 +6,7 @@ import {
   buildCustomerCreditOutstandingRows, buildCustomerCreditCollectionRows, buildCustomerSalesReturnRows, buildCustomerStatementRows, buildSupplierPayableAgeingRows, getSupplierPayableAgeingBand, buildDiscountOverrideRows,
   buildRefundReversalRows,
   buildStockAdjustmentRows,
-  buildRepairPartsConsumptionRows, buildSupplierAccountStatementRows, buildSalesPeriodComparison,
+  buildRepairPartsConsumptionRows, buildSupplierAccountStatementRows, buildSalesPeriodComparison, buildCashierPeriodComparison,
 } from '../src/lib/operationsReports.ts';
 import type { CustomerCreditPayment } from '../src/lib/customerCredit.ts';
 import type { InventoryTransaction } from '../src/lib/inventoryLedger.ts';
@@ -649,4 +649,92 @@ test('sales period comparison preserves the window length when a leap-day range 
   assert.equal(result.previousYearTo, '2023-03-01');
   assert.equal(result.previousYear.bills, 2);
   assert.equal(result.previousYear.grossBillSales, 300);
+});
+
+
+test('cashier period comparison uses saved cashier identity and attributes refunds to the recorded actor', () => {
+  const base = {
+    customerName: 'Customer', items: [{ productId: 'p1', name: 'Phone', qty: 2, price: 500, cost: 300 }],
+    subtotal: 1000, discount: 0, tax: 0, total: 1000, payment: 'cash',
+    amountPaid: 1000, change: 0, profit: 400,
+  };
+  const sales = [
+    {
+      ...base, id: 'sale-current-a', billNo: 'CUR-A', date: '2026-01-10T10:00:00.000Z',
+      cashierId: 'cashier-a', cashierName: 'Alex',
+      refunds: [
+        { id: 'refund-by-b', date: '2026-01-15T10:00:00.000Z', amount: 75, cashierId: 'cashier-b', cashierName: 'Bea' },
+        { id: 'refund-unattributed', date: '2026-01-16T10:00:00.000Z', amount: 50 },
+      ],
+      status: 'completed',
+    },
+    {
+      ...base, id: 'sale-previous-b', billNo: 'PREV-B', date: '2025-12-10T10:00:00.000Z',
+      cashierId: 'cashier-b', cashierName: 'Bea', total: 500, profit: 100,
+      items: [{ productId: 'p1', name: 'Phone', qty: 1, price: 500, cost: 400 }],
+      refunds: [], status: 'completed',
+    },
+    {
+      ...base, id: 'sale-last-year-a', billNo: 'LY-A', date: '2025-01-10T10:00:00.000Z',
+      cashierId: 'cashier-a', cashierName: 'Alex (renamed)', total: 2000, profit: 600,
+      refunds: [], status: 'completed',
+    },
+    {
+      ...base, id: 'sale-refunded', billNo: 'REF-C', date: '2026-01-11T10:00:00.000Z',
+      cashierId: 'cashier-c', cashierName: 'Chris', total: 300, status: 'refunded',
+      refunds: [], profit: 10,
+    },
+  ] as Sale[];
+  const exchanges = [{
+    id: 'exchange-current-a', exNo: 'EX-A', date: '2026-01-20T10:00:00.000Z',
+    billNo: 'CUR-A', customerName: 'Customer', reason: 'Return', items: [],
+    refund: 25, additional: 0, by: 'Alex', cashierId: 'cashier-a',
+  }] as Exchange[];
+
+  const result = buildCashierPeriodComparison(sales, exchanges, '2026-01-01', '2026-01-31');
+  assert.ok(result);
+  assert.equal(result.previousFrom, '2025-12-01');
+  assert.equal(result.previousTo, '2025-12-31');
+  assert.equal(result.previousYearFrom, '2025-01-01');
+  assert.equal(result.previousYearTo, '2025-01-31');
+
+  const alex = result.rows.find(row => row.id === 'cashier-id:cashier-a');
+  assert.ok(alex);
+  assert.equal(alex.name, 'Alex');
+  assert.equal(alex.current.grossBillSales, 1000);
+  assert.equal(alex.current.bills, 1);
+  assert.equal(alex.current.units, 2);
+  assert.equal(alex.current.recordedGrossProfit, 400);
+  assert.equal(alex.current.refundsRecorded, 25);
+  assert.equal(alex.previousYear.grossBillSales, 2000);
+
+  const bea = result.rows.find(row => row.id === 'cashier-id:cashier-b');
+  assert.ok(bea);
+  assert.equal(bea.current.grossBillSales, 0);
+  assert.equal(bea.current.refundsRecorded, 75);
+  assert.equal(bea.previous.grossBillSales, 500);
+
+  const unattributed = result.rows.find(row => row.id === 'unattributed-refunds');
+  assert.ok(unattributed);
+  assert.equal(unattributed.current.refundsRecorded, 50);
+  assert.equal(unattributed.current.refundEvents, 1);
+  assert.equal(result.rows.some(row => row.id === 'cashier-id:cashier-c'), false);
+});
+
+test('cashier period comparison resolves unique name-only refund actors and validates date windows', () => {
+  const sale = {
+    id: 'cashier-name-only', billNo: 'NAME-001', date: '2026-04-10T10:00:00.000Z',
+    cashierId: 'cashier-unique', cashierName: 'Taylor', customerName: 'Customer',
+    items: [], subtotal: 100, discount: 0, tax: 0, total: 100,
+    payment: 'cash', amountPaid: 100, change: 0, profit: 20, status: 'completed',
+    refunds: [{ id: 'name-only-refund', date: '2026-04-11T10:00:00.000Z', amount: 10, cashierName: 'Taylor' }],
+  } as Sale;
+  const result = buildCashierPeriodComparison([sale], [], '', '2026-04-30');
+  assert.ok(result);
+  assert.equal(result.currentFrom, '2026-04-10');
+  assert.equal(result.currentTo, '2026-04-30');
+  assert.equal(result.rows.length, 1);
+  assert.equal(result.rows[0].current.refundsRecorded, 10);
+  assert.equal(buildCashierPeriodComparison([sale], [], '2026-05-01', '2026-04-01'), null);
+  assert.deepEqual(buildCashierPeriodComparison([], [], '2026-04-01', '2026-04-30')?.rows, []);
 });
