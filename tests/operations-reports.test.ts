@@ -3,7 +3,7 @@ import test from 'node:test';
 import {
   buildRepairOperationsRows, buildWarrantyClaimRows, buildWarrantyExpiryRows, getCustomerCreditAgeingBand,
   buildImeiTraceRows, buildDaySessionRows, buildExpenseRows,
-  buildCustomerCreditOutstandingRows, buildCustomerCreditCollectionRows, buildCustomerSalesReturnRows, buildDiscountOverrideRows,
+  buildCustomerCreditOutstandingRows, buildCustomerCreditCollectionRows, buildCustomerSalesReturnRows, buildCustomerStatementRows, buildDiscountOverrideRows,
   buildRefundReversalRows,
   buildStockAdjustmentRows,
   buildRepairPartsConsumptionRows,
@@ -353,4 +353,35 @@ test('customer credit ageing bands use invoice age boundaries and never imply co
   assert.equal(getCustomerCreditAgeingBand(121), '121+ days');
   assert.equal(getCustomerCreditAgeingBand(-1), 'Unknown');
   assert.equal(getCustomerCreditAgeingBand(Number.NaN), 'Unknown');
+});
+
+
+test('customer statement activity separates invoice debits, initial payments, allocations and legacy unallocated collections', () => {
+  const sales = [{
+    id:'sale-statement-1', billNo:'NFX-ST-001', date:'2026-12-01T10:00:00.000Z',
+    customerId:'customer-statement-1', customerName:'Statement Customer', total:1200, amountPaid:200,
+    status:'completed', items:[], cashierId:'c1', cashierName:'Cashier', subtotal:1200,
+    discount:0, tax:0, payment:'credit', change:0, profit:250,
+  }, {
+    id:'sale-statement-2', billNo:'NFX-ST-002', date:'2026-12-02T10:00:00.000Z',
+    customerId:'customer-statement-1', customerName:'Statement Customer', total:500, amountPaid:0,
+    status:'reversed', items:[], cashierId:'c1', cashierName:'Cashier', subtotal:500,
+    discount:0, tax:0, payment:'credit', change:0, profit:100,
+  }] as Sale[];
+  const payments = [{
+    id:'payment-statement-1', customerId:'customer-statement-1', amount:700, method:'cash',
+    date:'2026-12-05T10:00:00.000Z', by:'Admin',
+    allocations:[{saleId:'sale-statement-1',billNo:'NFX-ST-001',amount:500}],
+  }, {
+    id:'payment-statement-2', customerId:'customer-statement-1', amount:100, method:'bank',
+    date:'2026-12-06T10:00:00.000Z', by:'Admin',
+  }] as CustomerCreditPayment[];
+  const rows = buildCustomerStatementRows(sales,payments,'2026-12-01','2026-12-31',[{id:'customer-statement-1',name:'Statement Customer'}]);
+  assert.equal(rows.length,4);
+  assert.deepEqual(rows.map(row=>row.eventType),['Invoice','Initial payment','Allocated credit collection','Unallocated credit collection']);
+  assert.deepEqual(rows.map(row=>row.debit),[1200,0,0,0]);
+  assert.deepEqual(rows.map(row=>row.credit),[0,200,500,100]);
+  assert.ok(rows.every(row=>row.customerName==='Statement Customer'));
+  assert.ok(rows.every(row=>!('balance' in row)), 'statement activity must not invent a running balance');
+  assert.equal(buildCustomerStatementRows(sales,payments,'2026-12-01','2026-12-04').length,2);
 });
