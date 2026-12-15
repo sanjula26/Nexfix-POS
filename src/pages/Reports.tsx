@@ -351,6 +351,7 @@ export default function Reports() {
             ['Sales outlook bills', salesProfitOutlook.billCount, 'Bills'],
             ['Sales outlook selling days', salesProfitOutlook.sellingDays, 'Days'],
             ['Sales outlook confidence', salesProfitOutlook.confidence, ''],
+            ['Sales outlook confidence reason', salesProfitOutlook.confidenceReason, ''],
             ['Forecast sales ex tax — next 30 days', salesProfitOutlook.forecast30DaySalesExTax, 'LKR'],
             ['Forecast sales ex tax — next 60 days', salesProfitOutlook.forecast60DaySalesExTax, 'LKR'],
             ['Forecast sales ex tax — next 90 days', salesProfitOutlook.forecast90DaySalesExTax, 'LKR'],
