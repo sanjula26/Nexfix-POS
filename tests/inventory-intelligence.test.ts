@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { buildInventoryIntelligence } from '../src/lib/inventoryIntelligence.ts';
-import type { Product, Sale } from '../src/lib/types.ts';
+import type { Exchange, Product, Sale } from '../src/lib/types.ts';
 
 const product = (overrides: Partial<Product> = {}): Product => ({
   id: 'p1', name: 'Phone', sku: 'P1', barcode: '', category: 'Phones', brand: 'Brand',
@@ -20,6 +20,7 @@ test('inventory intelligence values positive stock and finds retained last sale 
   const result = buildInventoryIntelligence(
     [product()],
     [sale()],
+    [],
     new Date('2026-02-20T12:00:00.000Z'),
   );
   assert.equal(result.stockUnits, 5);
@@ -33,6 +34,7 @@ test('refunded and reversed sales do not reset stock ageing', () => {
   const result = buildInventoryIntelligence(
     [product()],
     [sale({ status: 'refunded', date: '2026-02-19T10:00:00.000Z' }), sale({ status: 'reversed', date: '2026-02-18T10:00:00.000Z' })],
+    [],
     new Date('2026-02-20T12:00:00.000Z'),
   );
   assert.equal(result.rows[0].lastSoldAt, null);
@@ -42,6 +44,7 @@ test('refunded and reversed sales do not reset stock ageing', () => {
 test('missing or invalid cost is reported as unvalued rather than fabricated', () => {
   const result = buildInventoryIntelligence(
     [product({ cost: Number.NaN }), product({ id: 'p2', stock: 0 })],
+    [],
     [],
     new Date('2026-02-20T12:00:00.000Z'),
   );
@@ -53,6 +56,7 @@ test('missing or invalid cost is reported as unvalued rather than fabricated', (
 test('unknown product creation date does not invent an ageing duration', () => {
   const result = buildInventoryIntelligence(
     [product({ createdAt: 'invalid-date' })],
+    [],
     [],
     new Date('2026-02-20T12:00:00.000Z'),
   );
@@ -74,6 +78,7 @@ test('reorder watch separates active out-of-stock and below-minimum products', (
       product({ id: 'no-reorder-level', stock: 0, reorderLevel: 0 }),
     ],
     [],
+    [],
     new Date('2026-02-20T12:00:00.000Z'),
   );
 
@@ -91,9 +96,58 @@ test('reorder watch ignores invalid reorder levels and inactive products', () =>
       product({ id: 'inactive-low', stock: 1, reorderLevel: 4, active: false }),
     ],
     [],
+    [],
     new Date('2026-02-20T12:00:00.000Z'),
   );
 
   assert.equal(result.outOfStock.length, 0);
   assert.equal(result.lowStock.length, 0);
+});
+
+
+test('partial exchange removes fully returned product lines from last-sale ageing', () => {
+  const exchangedSale = sale({
+    items: [
+      { productId: 'p1', name: 'Phone', qty: 1, price: 150, cost: 100 },
+      { productId: 'p2', name: 'Charger', qty: 1, price: 30, cost: 10 },
+    ],
+  });
+  const exchange = {
+    id: 'ex-1', exNo: 'EX-0001', date: '2026-01-20T10:00:00.000Z',
+    billNo: 'B1', customerName: 'Customer', reason: 'Defective item',
+    items: [{ productId: 'p1', name: 'Phone', qty: 1, amount: 150, itemIdx: 0 }],
+    refund: 0, additional: 0, by: 'Admin',
+  } as Exchange;
+  const result = buildInventoryIntelligence(
+    [product({ stock: 1 }), product({ id: 'p2', name: 'Charger', stock: 1, cost: 10 })],
+    [exchangedSale],
+    [exchange],
+    new Date('2026-02-20T12:00:00.000Z'),
+  );
+
+  const returnedPhone = result.rows.find(row => row.productId === 'p1');
+  const retainedChargerSale = result.rows.find(row => row.productId === 'p2');
+  assert.equal(returnedPhone?.lastSoldAt, null);
+  assert.equal(returnedPhone?.ageSource, 'product-created');
+  assert.equal(retainedChargerSale?.lastSoldAt, '2026-01-10T10:00:00.000Z');
+  assert.equal(retainedChargerSale?.ageSource, 'last-sale');
+});
+
+test('partially returned product line still records a sale when some quantity remains sold', () => {
+  const partialSale = sale({
+    items: [{ productId: 'p1', name: 'Phone', qty: 2, price: 150, cost: 100 }],
+  });
+  const exchange = {
+    id: 'ex-2', exNo: 'EX-0002', date: '2026-01-20T10:00:00.000Z',
+    billNo: 'B1', customerName: 'Customer', reason: 'Partial return',
+    items: [{ productId: 'p1', name: 'Phone', qty: 1, amount: 150, itemIdx: 0 }],
+    refund: 0, additional: 0, by: 'Admin',
+  } as Exchange;
+  const result = buildInventoryIntelligence(
+    [product({ stock: 1 })],
+    [partialSale],
+    [exchange],
+    new Date('2026-02-20T12:00:00.000Z'),
+  );
+  assert.equal(result.rows[0].lastSoldAt, '2026-01-10T10:00:00.000Z');
 });
