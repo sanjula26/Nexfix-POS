@@ -404,6 +404,9 @@ test('supplier payable ageing uses GRN receipt date and only invoice-linked retu
     id:'supplier-pay-1', supplierId:'supplier-1', amount:300, method:'cash',
     date:'2026-11-10', purchaseId:'purchase-age-1', by:'Admin',
   }, {
+    id:'supplier-pay-2', supplierId:'supplier-1', amount:500, method:'bank',
+    date:'2026-12-02', purchaseId:'purchase-age-2', by:'Admin',
+  }, {
     id:'supplier-pay-unlinked', supplierId:'supplier-1', amount:500, method:'bank',
     date:'2026-11-11', by:'Admin',
   }] as SupplierPayment[];
