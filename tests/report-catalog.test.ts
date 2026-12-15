@@ -1,0 +1,34 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+
+const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
+
+test('Report Center keeps all seven categories and every shortcut path is unique', () => {
+  const source = read('../src/pages/Reports.tsx');
+  const start = source.indexOf('  const reportGroups = [');
+  const end = source.indexOf('\n  const canOpenReportItem', start);
+  assert.ok(start >= 0 && end > start, 'report group block must exist');
+  const catalog = source.slice(start, end);
+  const categories = [...catalog.matchAll(/title: '([^']+)'/g)].map(match => match[1]);
+  const labels = [...catalog.matchAll(/label: '([^']+)'/g)].map(match => match[1]);
+  const paths = [...catalog.matchAll(/path: '([^']+)'/g)].map(match => match[1]);
+  assert.equal(categories.length, 7);
+  assert.equal(labels.length, 51);
+  assert.equal(new Set(paths).size, paths.length, 'each shortcut must have a unique target');
+  assert.ok(categories.includes('Profit & Finance'));
+  assert.ok(categories.includes('Customers & Credit'));
+  assert.ok(categories.includes('Purchases & Suppliers'));
+});
+
+test('every detailed Report Center route maps to a ReportView case, with no orphan detail cases', () => {
+  const catalog = read('../src/pages/Reports.tsx');
+  const view = read('../src/pages/ReportView.tsx');
+  const start = catalog.indexOf('  const reportGroups = [');
+  const end = catalog.indexOf('\n  const canOpenReportItem', start);
+  const groupBlock = catalog.slice(start, end);
+  const routeSlugs = [...groupBlock.matchAll(/path: '\/reports\/view\/([^']+)'/g)].map(match => match[1]).sort();
+  const caseSlugs = [...view.matchAll(/case '([^']+)':/g)].map(match => match[1]).sort();
+  assert.equal(routeSlugs.length, 40);
+  assert.deepEqual(routeSlugs, caseSlugs);
+});
