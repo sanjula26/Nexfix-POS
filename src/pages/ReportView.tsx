@@ -193,7 +193,7 @@ export default function ReportView() {
       case 'member-wise-sales': {
         const map=new Map<string,{name:string;bills:number;units:number;sales:number}>();
         sales.forEach(sale=>{const key=sale.customerId||sale.customerName||'walk-in';const v=map.get(key)||{name:sale.customerName||'Walk-in customer',bills:0,units:0,sales:0};v.bills+=1;v.units+=sale.items.reduce((sum,item)=>sum+item.qty,0);v.sales+=sale.total;map.set(key,v);});
-        return {title:'Member Wise Sales Report',description:'Sales grouped by the customer/member recorded on each completed bill.',columns:['Customer / Member','Bills','Units','Sales Value'],rows:[...map.entries()].sort((a,b)=>b[1].sales-a[1].sales).map(([id,v])=>({id,values:[v.name,v.bills,v.units,money(v.sales)]}))};
+        return {title:'Member Wise Sales Report',description:'Sales grouped by the customer/member recorded on completed and exchanged bills.',columns:['Customer / Member','Bills','Units','Sales Value'],rows:[...map.entries()].sort((a,b)=>b[1].sales-a[1].sales).map(([id,v])=>({id,values:[v.name,v.bills,v.units,money(v.sales)]}))};
       }
       case 'category-wise-sales': {
         const map=new Map<string,{qty:number;sales:number;profit:number}>();
@@ -217,7 +217,7 @@ export default function ReportView() {
         const map=new Map<string,{name:string;received:number;purchaseCost:number;sold:number;salesValue:number;stock:number}>();
         purchases.forEach(purchase=>purchase.items.forEach(item=>{const v=map.get(item.productId)||{name:item.name,received:0,purchaseCost:0,sold:0,salesValue:0,stock:state.products.find(p=>p.id===item.productId)?.stock||0};v.received+=item.qty;v.purchaseCost+=item.qty*item.cost;map.set(item.productId,v);}));
         sales.forEach(sale=>sale.items.forEach(item=>{const v=map.get(item.productId)||{name:item.name,received:0,purchaseCost:0,sold:0,salesValue:0,stock:state.products.find(p=>p.id===item.productId)?.stock||0};v.sold+=item.qty;v.salesValue+=item.qty*item.price-(item.discount||0);map.set(item.productId,v);}));
-        return {title:'GRN And Selling Report',description:'Compares received purchase quantities and completed sale quantities for the selected period, alongside current stock.',columns:['Item','Received Qty','Purchase Cost','Sold Qty','Sales Value','Current Stock'],rows:[...map.entries()].sort((a,b)=>a[1].name.localeCompare(b[1].name)).map(([id,v])=>({id,values:[v.name,v.received,money(v.purchaseCost),v.sold,money(v.salesValue),v.stock]}))};
+        return {title:'GRN And Selling Report',description:'Compares received purchase quantities and completed/exchanged sale quantities for the selected period, alongside current stock.',columns:['Item','Received Qty','Purchase Cost','Sold Qty','Sales Value','Current Stock'],rows:[...map.entries()].sort((a,b)=>a[1].name.localeCompare(b[1].name)).map(([id,v])=>({id,values:[v.name,v.received,money(v.purchaseCost),v.sold,money(v.salesValue),v.stock]}))};
       }
       case 'inventory-movements': {
         const movements = (state.inventoryTransactions || []).filter(tx => inDateRange(tx.occurredAt, from, to)).sort((a,b)=>b.occurredAt.localeCompare(a.occurredAt));
