@@ -37,9 +37,16 @@ test('warranty expiry and IMEI trace reports use recorded unit dates and identif
     id:'unit-2', productId:'phone-1', status:'in_stock', createdAt:'2026-12-02T10:00:00.000Z',
   }] as InventoryUnit[];
   const products = [{id:'phone-1',name:'Phone X'} as Product];
-  const expiry = buildWarrantyExpiryRows(units,products,'2026-12-01','2026-12-31','2026-12-09');
-  assert.equal(expiry.length,1);
-  assert.equal(expiry[0].daysToExpiry,1);
+  const oldExpiredUnit = {
+    id:'unit-expired', productId:'phone-1', imei:'356000000000099',
+    status:'sold', createdAt:'2026-01-01T10:00:00.000Z',
+    warrantyExpiresAt:'2026-08-01T00:00:00.000Z',
+  } as InventoryUnit;
+  const expiry = buildWarrantyExpiryRows([...units, oldExpiredUnit],products,'','2026-12-31','2026-12-09');
+  assert.equal(expiry.length,2);
+  assert.equal(expiry.find(row => row.id === 'unit-1')?.daysToExpiry,1);
+  assert.ok((expiry.find(row => row.id === 'unit-expired')?.daysToExpiry || 0) < 0);
+  assert.equal(expiry.some(row => row.id === 'unit-2'),false);
   const trace = buildImeiTraceRows(units,products,'2026-12-01','2026-12-31');
   assert.equal(trace.length,1);
   assert.equal(trace[0].saleBillNo,'NFX-001');
