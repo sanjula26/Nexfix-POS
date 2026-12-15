@@ -847,3 +847,176 @@ export function buildSalesPeriodComparison(
     previousYear: summarize(previousYearFrom, previousYearTo),
   };
 }
+
+
+export interface CashierPeriodTotals {
+  grossBillSales: number;
+  bills: number;
+  units: number;
+  recordedGrossProfit: number;
+  refundsRecorded: number;
+  refundEvents: number;
+}
+
+export interface CashierPeriodComparisonRow {
+  id: string;
+  name: string;
+  current: CashierPeriodTotals;
+  previous: CashierPeriodTotals;
+  previousYear: CashierPeriodTotals;
+}
+
+export interface CashierPeriodComparison {
+  currentFrom: string;
+  currentTo: string;
+  previousFrom: string;
+  previousTo: string;
+  previousYearFrom: string;
+  previousYearTo: string;
+  periodDays: number;
+  rows: CashierPeriodComparisonRow[];
+}
+
+/**
+ * Compares saved cashier sales with equal-length previous and prior-year windows.
+ * Refunds follow the saved refund actor and event date; they are never reassigned
+ * to the original bill cashier when the actor is missing.
+ */
+export function buildCashierPeriodComparison(
+  sales: readonly Sale[],
+  exchanges: readonly Exchange[],
+  from: string,
+  to: string,
+): CashierPeriodComparison | null {
+  const eventDays = [
+    ...sales.flatMap(sale => [sale.date, ...(sale.refunds || []).map(refund => refund.date)]),
+    ...exchanges.map(exchange => exchange.date),
+  ].map(value => dkey(value)).filter(validReportDay);
+  if (!eventDays.length && (!validReportDay(from) || !validReportDay(to))) return null;
+
+  const sortedEventDays = [...eventDays].sort();
+  const currentFrom = from ? dkey(from) : sortedEventDays[0] || '';
+  const currentTo = to ? dkey(to) : sortedEventDays.at(-1) || '';
+  if (!validReportDay(currentFrom) || !validReportDay(currentTo) || currentFrom > currentTo) return null;
+
+  const periodDays = reportDayDistance(currentFrom, currentTo) + 1;
+  if (!Number.isFinite(periodDays) || periodDays < 1 || periodDays > 36600) return null;
+  const previousTo = shiftReportDay(currentFrom, -1);
+  const previousFrom = shiftReportDay(previousTo, -(periodDays - 1));
+  const previousYearFrom = shiftReportYear(currentFrom, -1);
+  const previousYearTo = shiftReportDay(previousYearFrom, periodDays - 1);
+
+  // Use IDs whenever they exist. A name-only event is linked to an ID only when
+  // that name has exactly one known ID in retained sale history.
+  const idsByName = new Map<string, Set<string>>();
+  const latestNameById = new Map<string, string>();
+  [...sales].sort((a, b) => b.date.localeCompare(a.date)).forEach(sale => {
+    const id = (sale.cashierId || '').trim();
+    const name = (sale.cashierName || '').trim();
+    if (!id || !name) return;
+    const normalized = name.toLocaleLowerCase();
+    const ids = idsByName.get(normalized) || new Set<string>();
+    ids.add(id);
+    idsByName.set(normalized, ids);
+    if (!latestNameById.has(id)) latestNameById.set(id, name);
+  });
+
+  const resolveCashierKey = (id?: string, name?: string): string | null => {
+    const cleanId = (id || '').trim();
+    if (cleanId) return 'cashier-id:' + cleanId;
+    const cleanName = (name || '').trim();
+    if (!cleanName) return null;
+    const ids = idsByName.get(cleanName.toLocaleLowerCase());
+    if (ids?.size === 1) return 'cashier-id:' + [...ids][0];
+    return 'cashier-name:' + cleanName.toLocaleLowerCase();
+  };
+
+  const emptyTotals = (): CashierPeriodTotals => ({
+    grossBillSales: 0, bills: 0, units: 0, recordedGrossProfit: 0,
+    refundsRecorded: 0, refundEvents: 0,
+  });
+  const rows = new Map<string, CashierPeriodComparisonRow>();
+  const ensureRow = (id: string, name: string): CashierPeriodComparisonRow => {
+    const existing = rows.get(id);
+    if (existing) {
+      if (name && (existing.name === 'Unassigned cashier sales' || existing.name.startsWith('Cashier '))) {
+        existing.name = name;
+      }
+      return existing;
+    }
+    const row = {
+      id, name: name || 'Unassigned activity',
+      current: emptyTotals(), previous: emptyTotals(), previousYear: emptyTotals(),
+    };
+    rows.set(id, row);
+    return row;
+  };
+
+  const summarize = (start: string, end: string, period: 'current' | 'previous' | 'previousYear') => {
+    sales.forEach(sale => {
+      if (isRevenueBearingSale(sale) && inRange(sale.date, start, end)) {
+        const key = resolveCashierKey(sale.cashierId, sale.cashierName) || 'unassigned-cashier-sales';
+        const name = (sale.cashierName || '').trim()
+          || (sale.cashierId ? 'Cashier ' + sale.cashierId : 'Unassigned cashier sales');
+        const totals = ensureRow(key, name)[period];
+        totals.grossBillSales += safeMoney(sale.total);
+        totals.bills += 1;
+        totals.units += sale.items.reduce((sum, item) => sum + safeQty(item.qty), 0);
+        totals.recordedGrossProfit += Number.isFinite(sale.profit) ? sale.profit : 0;
+      }
+
+      (sale.refunds || []).forEach(refund => {
+        if (!inRange(refund.date, start, end)) return;
+        const key = resolveCashierKey(refund.cashierId, refund.cashierName)
+          || ((refund.by || '').trim()
+            ? 'refund-actor:' + (refund.by || '').trim().toLocaleLowerCase()
+            : 'unattributed-refunds');
+        const name = (refund.cashierName || '').trim()
+          || (refund.cashierId ? latestNameById.get(refund.cashierId) || 'Cashier ' + refund.cashierId : '')
+          || ((refund.by || '').trim() ? 'Refund recorded by: ' + refund.by.trim() : 'Unattributed refunds');
+        const totals = ensureRow(key, name)[period];
+        totals.refundsRecorded += safeMoney(refund.amount);
+        totals.refundEvents += 1;
+      });
+    });
+
+    exchanges.forEach(exchange => {
+      if (!inRange(exchange.date, start, end) || safeMoney(exchange.refund) <= 0) return;
+      const cashierId = (exchange.cashierId || '').trim();
+      const key = cashierId ? 'cashier-id:' + cashierId : 'unattributed-exchange-credits';
+      const name = cashierId
+        ? latestNameById.get(cashierId) || 'Cashier ' + cashierId
+        : 'Unattributed exchange credits';
+      const totals = ensureRow(key, name)[period];
+      totals.refundsRecorded += safeMoney(exchange.refund);
+      totals.refundEvents += 1;
+    });
+  };
+
+  summarize(currentFrom, currentTo, 'current');
+  summarize(previousFrom, previousTo, 'previous');
+  summarize(previousYearFrom, previousYearTo, 'previousYear');
+
+  const roundTotals = (totals: CashierPeriodTotals): CashierPeriodTotals => ({
+    ...totals,
+    grossBillSales: Math.round(totals.grossBillSales * 100) / 100,
+    recordedGrossProfit: Math.round(totals.recordedGrossProfit * 100) / 100,
+    refundsRecorded: Math.round(totals.refundsRecorded * 100) / 100,
+  });
+  const comparisonRows = [...rows.values()].map(row => ({
+    ...row,
+    current: roundTotals(row.current),
+    previous: roundTotals(row.previous),
+    previousYear: roundTotals(row.previousYear),
+  })).sort((a, b) =>
+    b.current.grossBillSales - a.current.grossBillSales
+    || b.previous.grossBillSales - a.previous.grossBillSales
+    || b.previousYear.grossBillSales - a.previousYear.grossBillSales
+    || a.name.localeCompare(b.name)
+  );
+
+  return {
+    currentFrom, currentTo, previousFrom, previousTo, previousYearFrom, previousYearTo,
+    periodDays, rows: comparisonRows,
+  };
+}
