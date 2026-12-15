@@ -27,7 +27,7 @@ import {
   buildRepairOperationsRows, buildRepairPartsConsumptionRows,
   buildWarrantyClaimRows, buildWarrantyExpiryRows, buildImeiTraceRows,
   buildDiscountOverrideRows, buildDaySessionRows, buildExpenseRows,
-  buildCustomerCreditCollectionRows, buildCustomerCreditOutstandingRows, getCustomerCreditAgeingBand,
+  buildCustomerCreditCollectionRows, buildCustomerCreditOutstandingRows, buildCustomerStatementRows, getCustomerCreditAgeingBand,
   buildCustomerSalesReturnRows, buildRefundReversalRows, buildStockAdjustmentRows,
 } from '../lib/operationsReports';
 import { buildSupplierPurchasingSummary } from '../lib/supplierPurchasingReport';
@@ -304,6 +304,7 @@ export default function Reports() {
       const expenseRows = buildExpenseRows(state.expenses || [], reportFrom, reportTo);
       const creditCollectionRows = buildCustomerCreditCollectionRows(state.customerCreditPayments || [], state.customers || [], reportFrom, reportTo);
       const creditOutstandingRows = buildCustomerCreditOutstandingRows(state.sales || [], state.customerCreditPayments || [], reportFrom, reportTo, dkey(new Date()));
+      const customerStatementRows = buildCustomerStatementRows(state.sales || [], state.customerCreditPayments || [], reportFrom, reportTo, state.customers || []);
       const customerProfileRows = buildCustomerSalesReturnRows(state.sales || [], state.customerCreditPayments || [], state.customers || [], reportFrom, reportTo);
       const refundAuditRows = buildRefundReversalRows(state.sales || [], state.reverseRequests || [], reportFrom, reportTo);
       const stockAdjustmentRows = buildStockAdjustmentRows(state.inventoryTransactions || [], state.products || [], reportFrom, reportTo);
@@ -505,6 +506,12 @@ export default function Reports() {
           dateColumns: [3, 9], numberColumns: [1], moneyColumns: [5, 6, 7, 8],
         },
         {
+          name: 'Customer Statement',
+          headers: ['Date', 'Customer', 'Event', 'Reference', 'Debit (LKR)', 'Credit (LKR)', 'Payment Method', 'Recorded By', 'Note'],
+          rows: customerStatementRows.map(row => [excelDate(row.date), row.customerName, row.eventType, row.reference, row.debit, row.credit, row.paymentMethod, row.recordedBy, row.note]),
+          dateColumns: [0], moneyColumns: [4, 5],
+        },
+        {
           name: 'Customer Sales Returns',
           headers: ['Customer', 'Sales Bills', 'Units Sold', 'Gross Sales (LKR)', 'Refund Events', 'Refund Amount (LKR)', 'Net Sales (LKR)', 'Credit Collections (LKR)', 'Current Outstanding (LKR)', 'Last Purchase', 'Last Collection'],
           rows: customerProfileRows.map(row => [row.customerName, row.salesBills, row.unitsSold, row.grossSales, row.refundEvents, row.refundAmount, row.netSales, row.creditCollections, row.currentOutstanding, excelDate(row.lastPurchaseAt), excelDate(row.lastCollectionAt)]),
@@ -593,6 +600,7 @@ export default function Reports() {
       { label: 'Expense Detail', detail: 'Expense records by category, method, staff and branch', path: '/reports/view/expense-detail', permission: 'page:reports', icon: CreditCard },
       { label: 'Customer Credit Outstanding', detail: 'Open credit invoices after recorded settlement allocations', path: '/reports/view/customer-credit-outstanding', permission: 'page:reports', icon: Wallet },
       { label: 'Customer Credit Ageing', detail: 'Outstanding invoices grouped by days since invoice (not contractual overdue days)', path: '/reports/view/customer-credit-ageing', permission: 'page:reports', icon: CalendarX2 },
+      { label: 'Customer Account Statement', detail: 'Chronological invoice and credit-collection activity; search by customer or bill', path: '/reports/view/customer-statement', permission: 'page:reports', icon: FileSpreadsheet },
       { label: 'Customer Credit Collections', detail: 'Collection history, payment methods, linked invoices and collectors', path: '/reports/view/customer-credit-collections', permission: 'page:reports', icon: HandCoins },
       { label: 'Customer Sales & Returns Profile', detail: 'Customer sales, refunds, credit collections and current outstanding', path: '/reports/view/customer-sales-returns', permission: 'page:reports', icon: Users },
       { label: 'Refund & Reversal Audit', detail: 'Refund events, reversal requests, bill value, cash/credit split and reviewer trail', path: '/reports/view/refund-reversal-audit', permission: 'page:reports', icon: ShieldCheck },
