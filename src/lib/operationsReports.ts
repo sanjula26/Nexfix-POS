@@ -1,9 +1,9 @@
-import type { Customer, DaySession, Expense, InventoryUnit, Product, Purchase, PurchaseReturn, RepairJob, ReverseRequest, Sale, Supplier, WarrantyClaim } from './types';
+import type { Customer, DaySession, Exchange, Expense, InventoryUnit, Product, Purchase, PurchaseReturn, RepairJob, ReverseRequest, Sale, Supplier, WarrantyClaim } from './types';
 import type { CustomerCreditPayment } from './customerCredit.ts';
 import type { SupplierPayment } from './supplierPayments.ts';
 import type { InventoryTransaction } from './inventoryLedger.ts';
 import { getOpenCreditInvoiceBalance } from './customerCredit.ts';
-import { isRevenueBearingSale } from './reporting.ts';
+import { buildDailySalesSummary, isRevenueBearingSale } from './reporting.ts';
 import { dkey } from './utils.ts';
 
 const inRange = (value: string, from: string, to: string) => {
@@ -737,4 +737,97 @@ export function buildSupplierAccountStatementRows(
     });
   });
   return output;
+}
+
+
+export interface SalesPeriodTotals {
+  grossBillSales: number;
+  refunds: number;
+  netSales: number;
+  bills: number;
+  units: number;
+  averageGrossBillValue: number;
+  recordedGrossProfit: number;
+}
+
+export interface SalesPeriodComparison {
+  currentFrom: string;
+  currentTo: string;
+  previousFrom: string;
+  previousTo: string;
+  periodDays: number;
+  current: SalesPeriodTotals;
+  previous: SalesPeriodTotals;
+}
+
+const validReportDay = (value: string): boolean => {
+  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(value)) return false;
+  const [year, month, day] = value.split('-').map(Number);
+  const date = new Date(year, month - 1, day);
+  return date.getFullYear() === year && date.getMonth() === month - 1 && date.getDate() === day;
+};
+
+const shiftReportDay = (value: string, amount: number): string => {
+  const [year, month, day] = value.split('-').map(Number);
+  const date = new Date(year, month - 1, day);
+  date.setDate(date.getDate() + amount);
+  return dkey(date);
+};
+
+const reportDayDistance = (start: string, end: string): number => {
+  const [sy, sm, sd] = start.split('-').map(Number);
+  const [ey, em, ed] = end.split('-').map(Number);
+  return Math.round((Date.UTC(ey, em - 1, ed) - Date.UTC(sy, sm - 1, sd)) / 86400000);
+};
+
+/**
+ * Compares the selected calendar window with the immediately preceding window
+ * of equal length. Refunds are grouped by their recorded event date; saved sale
+ * profit is shown before later refund/return cost adjustments.
+ */
+export function buildSalesPeriodComparison(
+  sales: readonly Sale[],
+  exchanges: readonly Exchange[],
+  from: string,
+  to: string,
+): SalesPeriodComparison | null {
+  const eventDays = [
+    ...sales.flatMap(sale => [sale.date, ...(sale.refunds || []).map(refund => refund.date)]),
+    ...exchanges.map(exchange => exchange.date),
+  ].map(value => dkey(value)).filter(validReportDay);
+  if (!eventDays.length && (!validReportDay(from) || !validReportDay(to))) return null;
+
+  const currentFrom = from ? dkey(from) : eventDays.sort()[0];
+  const currentTo = to ? dkey(to) : [...eventDays].sort().at(-1) || '';
+  if (!validReportDay(currentFrom) || !validReportDay(currentTo) || currentFrom > currentTo) return null;
+
+  const periodDays = reportDayDistance(currentFrom, currentTo) + 1;
+  if (!Number.isFinite(periodDays) || periodDays < 1 || periodDays > 36600) return null;
+  const previousTo = shiftReportDay(currentFrom, -1);
+  const previousFrom = shiftReportDay(previousTo, -(periodDays - 1));
+
+  const summarize = (start: string, end: string): SalesPeriodTotals => {
+    const daily = buildDailySalesSummary(sales as Sale[], exchanges as Exchange[], start, end);
+    const refunds = daily.reduce((sum, row) => sum + row.refunds, 0);
+    const recognized = sales.filter(sale => isRevenueBearingSale(sale) && inRange(sale.date, start, end));
+    const grossBillSales = recognized.reduce((sum, sale) => sum + safeMoney(sale.total), 0);
+    const bills = recognized.length;
+    const units = recognized.reduce((sum, sale) => sum + sale.items.reduce((qty, item) => qty + safeQty(item.qty), 0), 0);
+    const recordedGrossProfit = recognized.reduce((sum, sale) => sum + (Number.isFinite(sale.profit) ? sale.profit : 0), 0);
+    return {
+      grossBillSales: Math.round(grossBillSales * 100) / 100,
+      refunds: Math.round(refunds * 100) / 100,
+      netSales: Math.round((grossBillSales - refunds) * 100) / 100,
+      bills,
+      units,
+      averageGrossBillValue: bills ? Math.round((grossBillSales / bills) * 100) / 100 : 0,
+      recordedGrossProfit: Math.round(recordedGrossProfit * 100) / 100,
+    };
+  };
+
+  return {
+    currentFrom, currentTo, previousFrom, previousTo, periodDays,
+    current: summarize(currentFrom, currentTo),
+    previous: summarize(previousFrom, previousTo),
+  };
 }
