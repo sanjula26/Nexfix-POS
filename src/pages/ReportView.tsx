@@ -320,6 +320,59 @@ export default function ReportView() {
         sales.forEach(sale=>sale.items.forEach(item=>{const category=state.products.find(p=>p.id===item.productId)?.category||'Uncategorised';const v=map.get(category)||{qty:0,sales:0,profit:0};v.qty+=item.qty;v.sales+=item.qty*item.price-(item.discount||0);v.profit+=item.qty*(item.price-item.cost)-(item.discount||0);map.set(category,v);}));
         return {title:'Category Wise Sales Report',description:'Completed and exchanged sale lines grouped by the current product category.',note:'Sales Value and Line Gross Profit reflect item-line amounts after line discounts. They exclude bill-level discounts, loyalty value redeemed, trade-in value, shipping and tax; they are not the bill’s final net sales or the recorded sale.profit total.',columns:['Category','Units Sold','Sales Value','Line Gross Profit'],rows:[...map.entries()].sort((a,b)=>b[1].sales-a[1].sales).map(([id,v])=>({id,values:[id,v.qty,money(v.sales),money(v.profit)]}))};
       }
+      case 'supplier-delivery-lead-time': {
+        const received = (state.purchases || [])
+          .filter(purchase => purchase.status === 'received' && purchase.processedAt)
+          .map(purchase => {
+            const orderDay = dkey(purchase.date);
+            const receivedDay = dkey(purchase.processedAt || '');
+            const orderTime = Date.parse(orderDay);
+            const receivedTime = Date.parse(receivedDay);
+            return {
+              purchase,
+              orderDay,
+              receivedDay,
+              leadDays: Number.isFinite(orderTime) && Number.isFinite(receivedTime)
+                ? Math.round((receivedTime - orderTime) / 86400000)
+                : -1,
+            };
+          })
+          .filter(row => row.leadDays >= 0 && inDateRange(row.receivedDay, from, to))
+          .sort((a, b) => b.receivedDay.localeCompare(a.receivedDay) || a.purchase.poNo.localeCompare(b.purchase.poNo));
+        const supplierStats = new Map<string, { totalDays: number; orders: number }>();
+        received.forEach(row => {
+          const key = row.purchase.supplierId || row.purchase.supplierName || 'unknown';
+          const current = supplierStats.get(key) || { totalDays: 0, orders: 0 };
+          current.totalDays += row.leadDays;
+          current.orders += 1;
+          supplierStats.set(key, current);
+        });
+        return {
+          title: 'Supplier Delivery Lead Time',
+          description: 'Actual calendar days from purchase-order date to recorded receipt date, grouped by supplier.',
+          note: 'This report measures recorded receipt lead time only. NexFix does not currently store a promised/expected delivery date, so it cannot classify deliveries as on-time/late or certify supplier reliability. Orders with missing or invalid receipt dates, or receipt dates before the PO date, are excluded.',
+          columns: ['Supplier', 'PO Number', 'Supplier Invoice', 'PO Date', 'Received Date', 'Lead Days', 'Supplier Average Lead Days', 'Received Items', 'Received Value', 'Processed By'],
+          rows: received.map(row => {
+            const key = row.purchase.supplierId || row.purchase.supplierName || 'unknown';
+            const stats = supplierStats.get(key) || { totalDays: 0, orders: 0 };
+            return {
+              id: row.purchase.id,
+              values: [
+                row.purchase.supplierName,
+                row.purchase.poNo,
+                row.purchase.supplierInvoiceNo || '—',
+                dateText(row.orderDay),
+                dateText(row.receivedDay),
+                row.leadDays,
+                stats.orders ? Math.round((stats.totalDays / stats.orders) * 10) / 10 : 0,
+                row.purchase.items.reduce((sum, item) => sum + (Number(item.qty) || 0), 0),
+                money(row.purchase.total),
+                row.purchase.processedBy || '—',
+              ],
+            };
+          }),
+        };
+      }
       case 'supplier-wise-sales': {
         const map=new Map<string,{qty:number;sales:number;profit:number}>();
         sales.forEach(sale=>sale.items.forEach(item=>{const product=state.products.find(p=>p.id===item.productId);const supplier=state.suppliers.find(s=>s.id===product?.supplierId)?.name||'Unassigned supplier';const v=map.get(supplier)||{qty:0,sales:0,profit:0};v.qty+=item.qty;v.sales+=item.qty*item.price-(item.discount||0);v.profit+=item.qty*(item.price-item.cost)-(item.discount||0);map.set(supplier,v);}));
