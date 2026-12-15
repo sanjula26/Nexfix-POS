@@ -316,7 +316,29 @@ const translations: Record<string, string> = Object.fromEntries([
   ["Estimated Reorder Cash", "නැවත ඇණවුමට ඇස්තමේන්තු මුදල"],
   ["Confidence Reason", "විශ්වාස මට්ටමට හේතුව"],
   ["SKU", "SKU"],
-  ["Not costed", "පිරිවැය දක්වා නැත"]
+  ["Not costed", "පිරිවැය දක්වා නැත"],
+  ["Read-only sales analytics grouped by the salesman recorded on each bill.", "එක් එක් බිල්පතේ සටහන් කළ විකුණුම් නියෝජිතයා අනුව කියවීමට පමණක් ඇති විකුණුම් විශ්ලේෂණය."],
+  ["All assigned salesmen", "විකුණුම් නියෝජිතයන් සියල්ල"],
+  ["Salesman", "විකුණුම් නියෝජිතයා"],
+  ["Gross sales", "දළ විකුණුම්"],
+  ["Discounts", "වට්ටම්"],
+  ["Net sales", "ශුද්ධ විකුණුම්"],
+  ["Profit (if recorded)", "ලාභය (සටහන් කර ඇත්නම්)"],
+  ["Credit due created", "ඇති කළ ණය හිඟය"],
+  ["Paid at sale", "විකිණීමේදී ගෙවූ මුදල"],
+  ["Estimated commission", "ඇස්තමේන්තු කොමිස්"],
+  ["Sales bills", "විකුණුම් බිල්පත්"],
+  ["Bill / Date", "බිල් අංකය / දිනය"],
+  ["Gross", "දළ වටිනාකම"],
+  ["Discount", "වට්ටම"],
+  ["Net", "ශුද්ධ වටිනාකම"],
+  ["Credit due", "ණය හිඟය"],
+  ["Paid", "ගෙවූ මුදල"],
+  ["Commission", "කොමිස්"],
+  ["Bill no", "බිල් අංකය"],
+  ["Commission %", "කොමිස් %"],
+  ["Collected", "එකතු කළ මුදල"],
+  ["bill(s)", "බිල්පත්"]
 ]) as Record<string, string>;
 
 export const tReport = (value: string, language: ReportLanguage): string =>
