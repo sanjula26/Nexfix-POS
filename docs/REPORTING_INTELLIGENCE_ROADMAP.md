@@ -60,7 +60,7 @@ Status: research-backed implementation plan, reviewed 2026-12-15. This document 
 - When the prior period is zero, percentage change is shown as `N/A (base is zero)` rather than Infinity or a misleading percentage.
 - Recorded gross profit is not adjusted for later refund/exchange cost changes because reliable returned-item cost/profit adjustments are not stored. Net sales are tax-inclusive and can be negative when current-period refunds relate to older bills.
 - Compares both the immediately preceding equal-length period and the same calendar dates in the previous year. Year-over-year change is calculated against the prior-year window; the immediately previous period remains visible for short-term trend context.
-- Same-period-last-year dates are shifted by calendar year, with 29 February clamped to 28 February when the prior year is not a leap year. Refund and exchange event dates follow the same recorded-event-date treatment in all three windows.
+- Same-period-last-year comparison preserves the selected number of calendar days. When the selected start is 29 February and the prior year is not a leap year, the prior-year window starts on 28 February and extends for the same number of days; this prevents leap-day ranges from collapsing into shorter comparison windows. Refund and exchange event dates follow the same recorded-event-date treatment in all three windows.
 - Regression tests cover month-length windows, refund event dates, legacy full-refund fallback, exchange credits, zero-data prior periods, invalid ranges, all-history date inference, prior-year totals and leap-day mapping.
 
 ## Next candidates — only after data readiness checks
