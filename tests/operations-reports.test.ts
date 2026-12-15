@@ -3,14 +3,15 @@ import test from 'node:test';
 import {
   buildRepairOperationsRows, buildWarrantyClaimRows, buildWarrantyExpiryRows, getCustomerCreditAgeingBand,
   buildImeiTraceRows, buildDaySessionRows, buildExpenseRows,
-  buildCustomerCreditOutstandingRows, buildCustomerCreditCollectionRows, buildCustomerSalesReturnRows, buildCustomerStatementRows, buildDiscountOverrideRows,
+  buildCustomerCreditOutstandingRows, buildCustomerCreditCollectionRows, buildCustomerSalesReturnRows, buildCustomerStatementRows, buildSupplierPayableAgeingRows, getSupplierPayableAgeingBand, buildDiscountOverrideRows,
   buildRefundReversalRows,
   buildStockAdjustmentRows,
   buildRepairPartsConsumptionRows,
 } from '../src/lib/operationsReports.ts';
 import type { CustomerCreditPayment } from '../src/lib/customerCredit.ts';
 import type { InventoryTransaction } from '../src/lib/inventoryLedger.ts';
-import type { Customer, DaySession, Expense, InventoryUnit, Product, RepairJob, ReverseRequest, Sale, WarrantyClaim } from '../src/lib/types.ts';
+import type { Customer, DaySession, Expense, InventoryUnit, Product, Purchase, PurchaseReturn, RepairJob, ReverseRequest, Sale, WarrantyClaim } from '../src/lib/types.ts';
+import type { SupplierPayment } from '../src/lib/supplierPayments.ts';
 
 test('repair operations report calculates elapsed time and recorded parts/labour values without inventing revenue', () => {
   const job = {
@@ -384,4 +385,55 @@ test('customer statement activity separates invoice debits, initial payments, al
   assert.ok(rows.every(row=>row.customerName==='Statement Customer'));
   assert.ok(rows.every(row=>!('balance' in row)), 'statement activity must not invent a running balance');
   assert.equal(buildCustomerStatementRows(sales,payments,'2026-12-01','2026-12-04').length,2);
+});
+
+
+test('supplier payable ageing uses GRN receipt date and only invoice-linked returns and payments', () => {
+  const purchases = [{
+    id:'purchase-age-1', branchId:'branch-a', poNo:'PO-001', date:'2026-10-20',
+    processedAt:'2026-11-01T10:00:00.000Z', supplierId:'supplier-1', supplierName:'Supplier One',
+    supplierInvoiceNo:'INV-001', items:[], total:1000, status:'received',
+  }, {
+    id:'purchase-age-2', poNo:'PO-002', date:'2026-12-01', supplierId:'supplier-1',
+    supplierName:'Supplier One', items:[], total:500, status:'received',
+  }, {
+    id:'purchase-age-3', poNo:'PO-003', date:'2026-12-01', supplierId:'supplier-1',
+    supplierName:'Supplier One', items:[], total:700, status:'pending',
+  }] as Purchase[];
+  const payments = [{
+    id:'supplier-pay-1', supplierId:'supplier-1', amount:300, method:'cash',
+    date:'2026-11-10', purchaseId:'purchase-age-1', by:'Admin',
+  }, {
+    id:'supplier-pay-unlinked', supplierId:'supplier-1', amount:500, method:'bank',
+    date:'2026-11-11', by:'Admin',
+  }] as SupplierPayment[];
+  const returns = [{
+    id:'supplier-return-1', dnNo:'DN-001', purchaseId:'purchase-age-1',
+    poNo:'PO-001', supplierId:'supplier-1', supplierName:'Supplier One',
+    date:'2026-11-12', items:[], total:100, reason:'Damaged', by:'Admin',
+  }] as PurchaseReturn[];
+  const rows = buildSupplierPayableAgeingRows(purchases,payments,returns,'2026-11-01','2026-12-31','2026-12-15');
+  assert.equal(rows.length,1);
+  assert.equal(rows[0].purchaseOrder,'PO-001');
+  assert.equal(rows[0].receivedAt,'2026-11-01T10:00:00.000Z');
+  assert.equal(rows[0].invoiceTotal,1000);
+  assert.equal(rows[0].returnValue,100);
+  assert.equal(rows[0].linkedPayments,300);
+  assert.equal(rows[0].outstanding,600);
+  assert.equal(rows[0].daysSinceReceived,44);
+  assert.equal(rows[0].ageBand,'31–60 days');
+  assert.equal(buildSupplierPayableAgeingRows(purchases,payments,returns,'2026-12-01','2026-12-31','2026-12-15').length,0);
+});
+
+test('supplier payable ageing bands handle boundaries and invalid values', () => {
+  assert.equal(getSupplierPayableAgeingBand(0),'0–30 days');
+  assert.equal(getSupplierPayableAgeingBand(30),'0–30 days');
+  assert.equal(getSupplierPayableAgeingBand(31),'31–60 days');
+  assert.equal(getSupplierPayableAgeingBand(60),'31–60 days');
+  assert.equal(getSupplierPayableAgeingBand(61),'61–90 days');
+  assert.equal(getSupplierPayableAgeingBand(90),'61–90 days');
+  assert.equal(getSupplierPayableAgeingBand(91),'91–120 days');
+  assert.equal(getSupplierPayableAgeingBand(120),'91–120 days');
+  assert.equal(getSupplierPayableAgeingBand(121),'121+ days');
+  assert.equal(getSupplierPayableAgeingBand(-1),'Unknown');
 });
