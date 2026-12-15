@@ -8,6 +8,7 @@ import ReceiptModal, { buildWhatsAppText, getSaleTenderPayments } from '../compo
 import { fmtRs, fmtDateTime, fmtNum, PAYMENT_LABEL, periodRange, inRange, salePayments, salePaymentLabel, openWhatsAppLink, normalizeWhatsAppPhone } from '../lib/utils';
 import type { Sale } from '../lib/types';
 import { isRevenueBearingSale } from '../lib/reporting';
+import { getEffectiveSystemStartDate } from '../lib/systemStart';
 
 type RangeKey = 'today' | 'custom' | 'week' | 'month' | 'all';
 
@@ -33,7 +34,7 @@ export default function SalesHistory() {
     const q = search.trim().toLowerCase();
     const [a, b] = range === 'custom'
       ? [customFrom ? new Date(customFrom + 'T00:00:00') : new Date(0), customTo ? new Date(customTo + 'T23:59:59.999') : new Date()]
-      : periodRange(range === 'all' ? 'all' : range, undefined, state.settings.systemStartDate);
+      : periodRange(range === 'all' ? 'all' : range, undefined, getEffectiveSystemStartDate(state, state.settings.systemStartDate));
     return [...state.sales]
       .sort((x, y) => +new Date(y.date) - +new Date(x.date))
       .filter(s => {
@@ -42,7 +43,7 @@ export default function SalesHistory() {
           (cashierFilter === 'all' || s.cashierId === cashierFilter) &&
           (!q || s.billNo.toLowerCase().includes(q) || s.customerName.toLowerCase().includes(q) || s.cashierName.toLowerCase().includes(q));
       });
-  }, [state.sales, search, range, paymentFilter, cashierFilter, customFrom, customTo, state.settings.systemStartDate]);
+  }, [state.sales, search, range, paymentFilter, cashierFilter, customFrom, customTo, state]);
 
   const revenue = rows.filter(isRevenueBearingSale).reduce((a, s) => a + s.total, 0);
   const refunded = rows.filter(s => s.status === 'refunded').length;
