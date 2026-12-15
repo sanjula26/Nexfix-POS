@@ -755,9 +755,12 @@ export interface SalesPeriodComparison {
   currentTo: string;
   previousFrom: string;
   previousTo: string;
+  previousYearFrom: string;
+  previousYearTo: string;
   periodDays: number;
   current: SalesPeriodTotals;
   previous: SalesPeriodTotals;
+  previousYear: SalesPeriodTotals;
 }
 
 const validReportDay = (value: string): boolean => {
@@ -771,6 +774,14 @@ const shiftReportDay = (value: string, amount: number): string => {
   const [year, month, day] = value.split('-').map(Number);
   const date = new Date(year, month - 1, day);
   date.setDate(date.getDate() + amount);
+  return dkey(date);
+};
+
+const shiftReportYear = (value: string, amount: number): string => {
+  const [year, month, day] = value.split('-').map(Number);
+  const date = new Date(year + amount, month - 1, day);
+  // Clamp 29 February to 28 February when the target year is not a leap year.
+  if (date.getMonth() !== month - 1) date.setDate(0);
   return dkey(date);
 };
 
@@ -805,6 +816,8 @@ export function buildSalesPeriodComparison(
   if (!Number.isFinite(periodDays) || periodDays < 1 || periodDays > 36600) return null;
   const previousTo = shiftReportDay(currentFrom, -1);
   const previousFrom = shiftReportDay(previousTo, -(periodDays - 1));
+  const previousYearFrom = shiftReportYear(currentFrom, -1);
+  const previousYearTo = shiftReportYear(currentTo, -1);
 
   const summarize = (start: string, end: string): SalesPeriodTotals => {
     const daily = buildDailySalesSummary(sales as Sale[], exchanges as Exchange[], start, end);
@@ -826,8 +839,9 @@ export function buildSalesPeriodComparison(
   };
 
   return {
-    currentFrom, currentTo, previousFrom, previousTo, periodDays,
+    currentFrom, currentTo, previousFrom, previousTo, previousYearFrom, previousYearTo, periodDays,
     current: summarize(currentFrom, currentTo),
     previous: summarize(previousFrom, previousTo),
+    previousYear: summarize(previousYearFrom, previousYearTo),
   };
 }
