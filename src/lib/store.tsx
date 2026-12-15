@@ -5,6 +5,7 @@ import {
   InventoryUnit, RepairJob, RepairStatus, PurchaseReturn, PurchaseReturnItem, WarrantyClaim, ClaimStatus, TradeIn,
 } from './types';
 import { buildSeed, DEFAULT_CATEGORIES, DEFAULT_BRANDS, DEFAULT_ROLE_PERMISSIONS, PERMISSION_KEYS } from './seed';
+import { deriveSystemStartDate, isValidDateKey } from './systemStart';
 import { dkey, uid, POINT_VALUE, hashPin, hashPassword, verifyPassword, isHashed, isPasswordHash, normalizeWhatsAppPhone, salePayments } from './utils';
 import { hashPasswordAsync, verifyPasswordAsync } from './passwordAsync';
 import { idbLoadState, idbSaveState, idbAvailable, idbGetMeta, idbSetMeta, idbListQueue, type BackupMeta } from './db';
@@ -235,6 +236,7 @@ function migrate(s: POSState): POSState {
         address: 'General purchases',
         createdAt: new Date().toISOString(),
       }];
+  const systemStartDate = isValidDateKey(s.settings?.systemStartDate) ? s.settings.systemStartDate : deriveSystemStartDate(s);
   const defaultAdminPermissions: Record<string, boolean> = Object.fromEntries(PERMISSION_KEYS.map(k => [k.key, true]));
   const permissions: Permissions = {
     admin: { ...defaultAdminPermissions, ...(s.permissions?.admin || {}) },
@@ -269,6 +271,7 @@ function migrate(s: POSState): POSState {
     reverseRequests: s.reverseRequests || [],
     settings: {
       ...s.settings,
+      systemStartDate,
       adminPinHash,
       whatsappReceipts: s.settings?.whatsappReceipts ?? false,
       categories: s.settings?.categories?.length ? s.settings.categories : [...DEFAULT_CATEGORIES],
