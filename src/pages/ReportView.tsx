@@ -95,6 +95,11 @@ export default function ReportView() {
 
   const { from, to, search } = filters;
   const deferredSearch = useDeferredValue(search);
+  const deferredReportType = useDeferredValue(reportType);
+  const deferredFrom = useDeferredValue(from);
+  const deferredTo = useDeferredValue(to);
+  const isDatasetUpdating = deferredReportType !== reportType || deferredFrom !== from || deferredTo !== to;
+  const isChangingReport = deferredReportType !== reportType;
   const setFrom = (value: string) => { setPage(1); setFilters(current => ({ ...current, from: value })); };
   const setTo = (value: string) => { setPage(1); setFilters(current => ({ ...current, to: value })); };
   const setSearch = (value: string) => { setPage(1); setFilters(current => ({ ...current, search: value })); };
@@ -113,6 +118,9 @@ export default function ReportView() {
   };
 
   const dataset = useMemo<Dataset>(() => {
+    const reportType = deferredReportType;
+    const from = deferredFrom;
+    const to = deferredTo;
     // Only build date-filtered transaction arrays for report types that consume them.
     // Many reports use their own domain helpers or snapshots and should not scan every bill/PO.
     const sales = REPORT_TYPES_USING_FILTERED_SALES.has(reportType)
@@ -620,7 +628,7 @@ export default function ReportView() {
       default:
         return {title:'Report not found',description:'Choose a report from the Report Center.',columns:['Status'],rows:[]};
     }
-  }, [from,to,reportType,state.customers,state.customerCreditPayments,state.exchanges,state.expenses,state.inventoryTransactions,state.products,state.purchaseReturns,state.purchases,state.repairs,state.reverseRequests,state.audit,state.sales,state.sessions,state.supplierPayments,state.suppliers,state.units,state.warrantyClaims,today]);
+  }, [deferredFrom,deferredTo,deferredReportType,state.customers,state.customerCreditPayments,state.exchanges,state.expenses,state.inventoryTransactions,state.products,state.purchaseReturns,state.purchases,state.repairs,state.reverseRequests,state.audit,state.sales,state.sessions,state.supplierPayments,state.suppliers,state.units,state.warrantyClaims,today]);
 
   const displayDataset = useMemo<Dataset>(() => ({
     ...dataset,
@@ -646,6 +654,8 @@ export default function ReportView() {
   })), [pageData.rows, language]);
   const translateRowsForExport = () => filtered.map(row => row.values.map(value => typeof value === 'string' ? tReport(value, language) : value));
   const glossary = buildReportGlossary(dataset);
+  const headingTitle = isChangingReport ? tReport('Preparing report...', language) : displayDataset.title;
+  const headingDescription = isChangingReport ? tReport('Loading selected report data...', language) : displayDataset.description;
   const exportCsv=()=>{
     const exportRows = translateRowsForExport();
     downloadFile('NexFix-'+reportType+'-'+exportPeriod+'.csv',toCsv([displayDataset.columns,...exportRows]),'text/csv;charset=utf-8');
@@ -671,7 +681,7 @@ export default function ReportView() {
 
   return (
     <div className="report-print">
-      <PageHeading chip={tReport("Reports",language)} chipTone="violet" title={displayDataset.title} sub={displayDataset.description} actions={<div className="flex flex-wrap gap-2"><div className="inline-flex rounded-lg border border-line p-1" aria-label="Report language"><button type="button" className={"px-2 py-1 text-xs rounded "+(language==="en"?"bg-violet-600 text-white":"text-sub")} onClick={()=>setLanguage("en")}>English</button><button type="button" className={"px-2 py-1 text-xs rounded "+(language==="si"?"bg-violet-600 text-white":"text-sub")} onClick={()=>setLanguage("si")}>සිංහල</button></div><ReportPrintButton label={tReport("Print current page / Save PDF",language)}/><button className="btn btn-outline" onClick={exportCsv} disabled={!filtered.length}><Download size={14}/> {tReport("CSV (opens in Excel)",language)}</button><button className="btn btn-outline" onClick={exportJson} disabled={!filtered.length}><Download size={14}/> JSON</button><button className="btn btn-outline" onClick={exportHtml} disabled={!filtered.length}><Download size={14}/> HTML</button></div>}/>
+      <PageHeading chip={tReport("Reports",language)} chipTone="violet" title={headingTitle} sub={headingDescription} actions={<div className="flex flex-wrap gap-2"><div className="inline-flex rounded-lg border border-line p-1" aria-label="Report language"><button type="button" className={"px-2 py-1 text-xs rounded "+(language==="en"?"bg-violet-600 text-white":"text-sub")} onClick={()=>setLanguage("en")}>English</button><button type="button" className={"px-2 py-1 text-xs rounded "+(language==="si"?"bg-violet-600 text-white":"text-sub")} onClick={()=>setLanguage("si")}>සිංහල</button></div><ReportPrintButton label={tReport("Print current page / Save PDF",language)}/><button className="btn btn-outline" onClick={exportCsv} disabled={!filtered.length || isDatasetUpdating}><Download size={14}/> {tReport("CSV (opens in Excel)",language)}</button><button className="btn btn-outline" onClick={exportJson} disabled={!filtered.length || isDatasetUpdating}><Download size={14}/> JSON</button><button className="btn btn-outline" onClick={exportHtml} disabled={!filtered.length || isDatasetUpdating}><Download size={14}/> HTML</button></div>}/>
       {!isCurrentSnapshot && <div className="card p-4 mb-5 flex flex-wrap items-end gap-3 no-print">
         <label className="text-xs font-semibold text-sub">{tReport("From date",language)}<input type="date" className="input mt-1" value={from} max={to} onChange={event=>setFrom(event.target.value)}/></label>
         <label className="text-xs font-semibold text-sub">{tReport("To date",language)}<input type="date" className="input mt-1" value={to} min={from} onChange={event=>setTo(event.target.value)}/></label>
@@ -693,7 +703,7 @@ export default function ReportView() {
           {glossary.map(item => <div key={item.term}><dt className="text-xs font-bold text-ink">{item.term}</dt><dd className="mt-1 text-xs text-sub">{item.meaning}</dd></div>)}
         </dl>
       </details>}
-      <div className="card overflow-hidden" aria-busy={search !== deferredSearch}>
+      <div className="card overflow-hidden" aria-busy={search !== deferredSearch || isDatasetUpdating}>
         {filtered.length===0?<div className="p-6"><EmptyState icon={<FileBarChart size={25}/>} title={tReport("No report rows found",language)} sub={tReport("Try another date range or search term.",language)}/></div>:<div className="overflow-x-auto"><table className="w-full min-w-[760px]"><thead><tr>{displayDataset.columns.map(column=><th className="th" key={column}>{column}</th>)}</tr></thead><tbody>{displayRows.map(row=><tr key={row.id}>{row.values.map((value,index)=><td className={index===0?'td font-semibold':'td'} key={index}>{value}</td>)}</tr>)}</tbody></table></div>}
       </div>
       <div className="mt-3 flex flex-wrap items-center justify-between gap-3 no-print">
@@ -704,7 +714,7 @@ export default function ReportView() {
               {[25,50,100,250].map(size=><option key={size} value={size}>{size}</option>)}
             </select>
           </label>
-          {search !== deferredSearch && <span aria-live="polite">{tReport('Updating results...',language)}</span>}
+          {(search !== deferredSearch || isDatasetUpdating) && <span aria-live="polite">{tReport(isDatasetUpdating ? 'Loading selected report data...' : 'Updating results...',language)}</span>}
         </div>
         <div className="flex items-center gap-2">
           <button type="button" className="btn btn-outline text-xs" onClick={()=>setPage(1)} disabled={pageData.page<=1}>{tReport('First',language)}</button>
