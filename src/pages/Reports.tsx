@@ -326,7 +326,7 @@ export default function Reports() {
           headers: ['Date', 'Category', 'Description', 'Payment Method', 'Recorded By', 'Amount (LKR)'],
           rows: expensesA.map(expense => [
             excelDate(expense.date), expense.category, expense.note, expense.paymentMethod || '',
-            expense.by, money(expense.amount),
+            expense.by, safeNumber(expense.amount),
           ]),
           dateColumns: [0], moneyColumns: [5],
         },
