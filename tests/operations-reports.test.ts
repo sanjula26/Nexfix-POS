@@ -12,6 +12,7 @@ import type { CustomerCreditPayment } from '../src/lib/customerCredit.ts';
 import type { InventoryTransaction } from '../src/lib/inventoryLedger.ts';
 import type { Customer, DaySession, Expense, InventoryUnit, Product, Purchase, PurchaseReturn, RepairJob, ReverseRequest, Sale, Supplier, WarrantyClaim } from '../src/lib/types.ts';
 import type { SupplierPayment } from '../src/lib/supplierPayments.ts';
+import { buildSalesProfitForecast } from '../src/lib/salesProfitForecast.ts';
 
 test('repair operations report calculates elapsed time and recorded parts/labour values without inventing revenue', () => {
   const job = {
@@ -477,4 +478,68 @@ test('supplier account statement reconstructs brought-forward and running balanc
   assert.equal(rows.some(row => row.reference === 'PO-PENDING'), false);
   const allHistory = buildSupplierAccountStatementRows(suppliers, purchases, payments, returns, '', '2026-11-09');
   assert.equal(allHistory[allHistory.length - 1]?.balance, 1000);
+});
+
+
+test('sales and profit outlook projects calendar-day run rate and confidence from saved bills', () => {
+  const sales = Array.from({ length: 30 }, (_, index) => ({
+    id: 'forecast-' + index,
+    billNo: 'F-' + index,
+    date: new Date(2026, 0, 1 + index, 10).toISOString(),
+    cashierId: 'cashier',
+    cashierName: 'Cashier',
+    customerName: 'Customer',
+    items: [],
+    subtotal: 1000,
+    discount: 0,
+    tax: 0,
+    total: 1000,
+    payment: 'cash',
+    amountPaid: 1000,
+    change: 0,
+    profit: 200,
+    status: 'completed',
+  } as Sale));
+  const forecast = buildSalesProfitForecast(sales, '2026-01-01', '2026-06-29');
+  assert.equal(forecast.historyDays, 180);
+  assert.equal(forecast.billCount, 30);
+  assert.equal(forecast.sellingDays, 30);
+  assert.equal(forecast.actualRevenue, 30000);
+  assert.equal(forecast.actualRecordedProfit, 6000);
+  assert.equal(forecast.averageDailyRevenue, 166.67);
+  assert.equal(forecast.forecast30DayRevenue, 5000.1);
+  assert.equal(forecast.forecast90DayRecordedProfit, 3000.15);
+  assert.equal(forecast.confidence, 'high');
+});
+
+test('sales and profit outlook excludes refunded and reversed bills and flags thin history', () => {
+  const base = {
+    id: 'base', billNo: 'BASE', date: '2026-01-01T10:00:00.000Z',
+    cashierId: 'cashier', cashierName: 'Cashier', customerName: 'Customer',
+    items: [], subtotal: 100, discount: 0, tax: 0, total: 100,
+    payment: 'cash', amountPaid: 100, change: 0, profit: 20,
+  };
+  const forecast = buildSalesProfitForecast([
+    {...base, status: 'completed'},
+    {...base, id: 'refunded', billNo: 'REF', status: 'refunded'},
+    {...base, id: 'reversed', billNo: 'REV', status: 'reversed'},
+  ] as Sale[], '2026-01-01', '2026-01-30');
+  assert.equal(forecast.billCount, 1);
+  assert.equal(forecast.actualRevenue, 100);
+  assert.equal(forecast.actualRecordedProfit, 20);
+  assert.equal(forecast.confidence, 'insufficient-history');
+});
+
+test('sales and profit outlook uses earliest retained sale for an all-history range', () => {
+  const sale = {
+    id: 'all', billNo: 'ALL', date: '2026-01-10T10:00:00.000Z',
+    cashierId: 'cashier', cashierName: 'Cashier', customerName: 'Customer',
+    items: [], subtotal: 500, discount: 0, tax: 0, total: 500,
+    payment: 'cash', amountPaid: 500, change: 0, profit: 75, status: 'completed',
+  } as Sale;
+  const forecast = buildSalesProfitForecast([sale], '', '2026-01-20');
+  assert.equal(forecast.from, '2026-01-10');
+  assert.equal(forecast.to, '2026-01-20');
+  assert.equal(forecast.historyDays, 11);
+  assert.equal(forecast.actualRevenue, 500);
 });
