@@ -18,6 +18,7 @@ import { fmtRs, fmtNum, dkey, downloadFile, periodRange, inRange, PeriodKey } fr
 import { buildInventoryIntelligence } from '../lib/inventoryIntelligence';
 import { getEffectiveSystemStartDate } from '../lib/systemStart';
 import { buildFuturePlanning } from '../lib/futurePlanning';
+import { buildSalesProfitForecast } from '../lib/salesProfitForecast';
 import { isRevenueBearingSale } from '../lib/reporting';
 import { toCsv } from '../lib/csvExport';
 import { createReportWorkbookBlob } from '../lib/reportWorkbook';
@@ -72,6 +73,9 @@ export default function Reports() {
     state.products, state.sales, state.exchanges || [], reportNow,
     planningHistoryDays, planningLeadDays, planningCoverDays,
   ), [state.products, state.sales, state.exchanges, reportNow, planningHistoryDays, planningLeadDays, planningCoverDays]);
+  const salesProfitOutlook = useMemo(() => buildSalesProfitForecast(
+    state.sales || [], dkey(new Date(reportNow.getTime() - 179 * 86400000)), dkey(reportNow),
+  ), [state.sales, reportNow]);
   const spanMs = to.getTime() - from.getTime();
 
   const shiftRange = (start: Date, end: Date, months = 0, years = 0): [Date, Date] => {
@@ -436,6 +440,17 @@ export default function Reports() {
           dateColumns: [1], numberColumns: [5], moneyColumns: [6, 7],
         },
         {
+          name: 'Sales Profit Outlook',
+          headers: ['Metric', 'Actual (180d)', 'Average / Calendar Day', 'Next 30 Days', 'Next 60 Days', 'Next 90 Days', 'Confidence'],
+          rows: [
+            ['Revenue (LKR)', salesProfitOutlook.actualRevenue, salesProfitOutlook.averageDailyRevenue, salesProfitOutlook.forecast30DayRevenue, salesProfitOutlook.forecast60DayRevenue, salesProfitOutlook.forecast90DayRevenue, salesProfitOutlook.confidence],
+            ['Recorded Gross Profit (LKR)', salesProfitOutlook.actualRecordedProfit, salesProfitOutlook.averageDailyRecordedProfit, salesProfitOutlook.forecast30DayRecordedProfit, salesProfitOutlook.forecast60DayRecordedProfit, salesProfitOutlook.forecast90DayRecordedProfit, salesProfitOutlook.confidence],
+            ['Bills', salesProfitOutlook.billCount, salesProfitOutlook.historyDays ? salesProfitOutlook.billCount / salesProfitOutlook.historyDays : 0, null, null, null, salesProfitOutlook.confidence],
+            ['Distinct Selling Days', salesProfitOutlook.sellingDays, null, null, null, null, salesProfitOutlook.confidence],
+          ],
+          moneyColumns: [1, 2, 3, 4, 5], numberColumns: [1],
+        },
+        {
           name: 'Demand Planning',
           headers: ['Product', 'SKU', 'Category', 'Brand', 'Current Stock', 'Units Sold In History', 'History Days', 'Active Selling Days', 'Avg Units / Day', 'Forecast 30d', 'Forecast 60d', 'Forecast 90d', 'Stock Cover Days', 'Estimated Stockout Date', 'Suggested Reorder Qty', 'Unit Cost (LKR)', 'Stock Cost Value (LKR)', 'Estimated Reorder Cash (LKR)', 'Confidence', 'Confidence Reason'],
           rows: futurePlanning.rows.map(row => [row.name, row.sku, row.category, row.brand, row.currentStock, row.unitsSold, futurePlanning.historyDays, row.activeSellingDays, row.averageUnitsPerDay, row.forecast30Days, row.forecast60Days, row.forecast90Days, row.daysOfStockCover, excelDate(row.estimatedStockoutDate), row.suggestedReorderQty, row.unitCost, row.stockCostValue, row.estimatedCashToReorder, row.confidence, row.confidenceReason]),
@@ -591,6 +606,7 @@ export default function Reports() {
       { label: 'Item Wise Profits', detail: 'Gross profit grouped by product', path: '/reports/view/item-wise-profits', permission: 'page:reports', icon: TrendingUp },
       { label: 'Date Wise Profits', detail: 'Recorded profit grouped by sale date', path: '/reports/view/date-wise-profits', permission: 'page:reports', icon: CalendarDays },
       { label: 'Sales & Profit Analytics', detail: 'Charts and trends for the selected reporting period', path: '#analytics', permission: 'page:reports', icon: TrendingUp, current: true },
+      { label: 'Sales & Profit Outlook', detail: '30/60/90-day baseline revenue and recorded gross-profit outlook from 180 days of sales history', path: '/reports/view/sales-profit-forecast', permission: 'page:reports', icon: TrendingUp },
       { label: 'Balance Sheet Overview', detail: 'Limited POS balance snapshot — not a full accounting statement', path: '/reports/view/balance-overview', permission: 'page:reports', icon: Landmark },
     ]},
     { title: 'More Reports', description: 'Customers, categories, expenses and supplier activity', items: [
