@@ -228,20 +228,20 @@ export default function Reports() {
         const parsed = new Date(value);
         return Number.isFinite(parsed.getTime()) ? parsed : value;
       };
-      const money = (value: number) => Number.isFinite(value) ? value : 0;
+      const safeNumber = (value: number) => Number.isFinite(value) ? value : 0;
       const paymentTotals = new Map<string, number>();
       salesA.forEach(sale => {
         const legs = sale.payments && sale.payments.length > 1
           ? sale.payments
           : [{ method: sale.payment, amount: sale.total }];
-        legs.forEach(leg => paymentTotals.set(leg.method, (paymentTotals.get(leg.method) || 0) + money(leg.amount)));
+        legs.forEach(leg => paymentTotals.set(leg.method, (paymentTotals.get(leg.method) || 0) + safeNumber(leg.amount)));
       });
 
       const productTotals = new Map<string, { name: string; qty: number; revenue: number }>();
       salesA.forEach(sale => sale.items.forEach(item => {
         const current = productTotals.get(item.productId) || { name: item.name, qty: 0, revenue: 0 };
-        current.qty += money(item.qty);
-        current.revenue += money(item.qty * item.price - (item.discount || 0));
+        current.qty += safeNumber(item.qty);
+        current.revenue += safeNumber(item.qty * item.price - (item.discount || 0));
         productTotals.set(item.productId, current);
       }));
 
@@ -249,8 +249,8 @@ export default function Reports() {
         .filter(purchase => inRange(getPurchaseReportDate(purchase), [from, to]))
         .flatMap(purchase => purchase.items.map(item => [
           purchase.poNo, excelDate(getPurchaseReportDate(purchase)), purchase.supplierName,
-          purchase.supplierInvoiceNo || '', purchase.status, item.name, item.qty, item.cost,
-          money(item.qty * item.cost), purchase.processedBy || '',
+          purchase.supplierInvoiceNo || '', purchase.status, item.name, safeNumber(item.qty), safeNumber(item.cost),
+          safeNumber(item.qty * item.cost), purchase.processedBy || '',
         ]));
       const purchaseCostRows = buildPurchaseCostHistoryRows(state.purchases, state.purchaseReturns || [])
         .filter(row => inRange(row.date, [from, to]))
@@ -290,14 +290,14 @@ export default function Reports() {
             ['Comparison period', compareText || 'Not selected', ''],
             ['Sales scope', 'Completed and exchanged bills included; uses the same report filter as Analytics.', ''],
             ['Exchange note', 'Exchange and replacement-sale accounting follows the existing POS report logic; confirm the shop accounting policy before treating this as a statutory total.', ''],
-            ['Revenue', money(A.revenue), 'LKR'],
-            ['Recorded gross profit', money(A.profit), 'LKR'],
-            ['Expenses', money(expA), 'LKR'],
-            ['Net after expenses', money(netA), 'LKR'],
+            ['Revenue', safeNumber(A.revenue), 'LKR'],
+            ['Recorded gross profit', safeNumber(A.profit), 'LKR'],
+            ['Expenses', safeNumber(expA), 'LKR'],
+            ['Net after expenses', safeNumber(netA), 'LKR'],
             ['Bill count', A.bills, 'Bills'],
-            ['Average bill', A.bills ? money(A.revenue / A.bills) : 0, 'LKR'],
+            ['Average bill', A.bills ? safeNumber(A.revenue / A.bills) : 0, 'LKR'],
             ['Current stock units', inventoryInsights.stockUnits, 'Units'],
-            ['Current stock cost value', money(inventoryInsights.valuedStockCost), 'LKR'],
+            ['Current stock cost value', safeNumber(inventoryInsights.valuedStockCost), 'LKR'],
             ['Current unvalued stock items', inventoryInsights.unvaluedStockItems, 'Items'],
             ['Inventory note', 'Inventory sheet is a current snapshot, not a historical period-end balance.', ''],
             ['Profit note', 'Net after expenses = recorded gross profit less recorded expenses; not a statutory accounting profit.', ''],
@@ -309,16 +309,16 @@ export default function Reports() {
           headers: ['Bill No', 'Date', 'Customer', 'Cashier', 'Items', 'Payment', 'Status', 'Total (LKR)', 'Recorded Profit (LKR)'],
           rows: salesA.map(sale => [
             sale.billNo, excelDate(sale.date), sale.customerName, sale.cashierName,
-            sale.items.reduce((sum, item) => sum + money(item.qty), 0),
+            sale.items.reduce((sum, item) => sum + safeNumber(item.qty), 0),
             sale.payments && sale.payments.length > 1 ? 'SPLIT' : sale.payment,
-            sale.status, money(sale.total), money(sale.profit),
+            sale.status, safeNumber(sale.total), safeNumber(sale.profit),
           ]),
           dateColumns: [1], moneyColumns: [7, 8], numberColumns: [4],
         },
         {
           name: 'Daily Summary',
           headers: ['Day', 'Revenue (LKR)', 'Recorded Profit (LKR)', 'Compare Revenue (LKR)', 'Compare Profit (LKR)'],
-          rows: daily.map(row => [row.d, row.revenue, row.profit, row.compareRevenue, row.compareProfit]),
+          rows: daily.map(row => [row.d, safeNumber(row.revenue), safeNumber(row.profit), row.compareRevenue === null ? null : safeNumber(row.compareRevenue), row.compareProfit === null ? null : safeNumber(row.compareProfit)]),
           moneyColumns: [1, 2, 3, 4],
         },
         {
@@ -334,19 +334,19 @@ export default function Reports() {
           name: 'Top Products',
           headers: ['Product', 'Quantity Sold', 'Sales Value (LKR)'],
           rows: [...productTotals.values()].sort((a, b) => b.revenue - a.revenue)
-            .map(row => [row.name, row.qty, row.revenue]),
+            .map(row => [row.name, safeNumber(row.qty), safeNumber(row.revenue)]),
           numberColumns: [1], moneyColumns: [2],
         },
         {
           name: 'Cashier Performance',
           headers: ['Cashier', 'Bills', 'Revenue (LKR)', 'Recorded Profit (LKR)'],
-          rows: cashierRows.map(row => [row.name, row.bills, row.revenue, row.profit]),
+          rows: cashierRows.map(row => [row.name, row.bills, safeNumber(row.revenue), safeNumber(row.profit)]),
           numberColumns: [1], moneyColumns: [2, 3],
         },
         {
           name: 'Machine Performance',
           headers: ['Machine ID', 'Machine', 'Bills', 'Revenue (LKR)', 'Recorded Profit (LKR)'],
-          rows: machineRows.map(row => [row.id, row.name, row.bills, row.revenue, row.profit]),
+          rows: machineRows.map(row => [row.id, row.name, row.bills, safeNumber(row.revenue), safeNumber(row.profit)]),
           numberColumns: [2], moneyColumns: [3, 4],
         },
         {
