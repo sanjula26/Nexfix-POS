@@ -817,7 +817,9 @@ export function buildSalesPeriodComparison(
   const previousTo = shiftReportDay(currentFrom, -1);
   const previousFrom = shiftReportDay(previousTo, -(periodDays - 1));
   const previousYearFrom = shiftReportYear(currentFrom, -1);
-  const previousYearTo = shiftReportYear(currentTo, -1);
+  // Keep the prior-year comparison window the same number of calendar days.
+  // This avoids collapsing a Feb 28–29 leap-year range into a single day.
+  const previousYearTo = shiftReportDay(previousYearFrom, periodDays - 1);
 
   const summarize = (start: string, end: string): SalesPeriodTotals => {
     const daily = buildDailySalesSummary(sales as Sale[], exchanges as Exchange[], start, end);
