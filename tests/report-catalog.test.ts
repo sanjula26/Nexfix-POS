@@ -32,3 +32,14 @@ test('every detailed Report Center route maps to a ReportView case, with no orph
   assert.equal(routeSlugs.length, 42);
   assert.deepEqual(routeSlugs, caseSlugs);
 });
+
+test('commission and future-planning screens are discoverable and keep pagination', () => {
+  const catalog = read('../src/pages/Reports.tsx');
+  const app = read('../src/App.tsx');
+  const commission = read('../src/pages/SalesmanCommission.tsx');
+  assert.ok(catalog.includes("path: '/salesman-commission'"));
+  assert.ok(app.includes('path="/salesman-commission"'));
+  assert.ok(commission.includes('paginateReportRows'));
+  assert.ok(commission.includes('pageData.rows.map'));
+  assert.ok(catalog.includes("path: '/reports/view/future-planning'"));
+});
