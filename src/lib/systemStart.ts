@@ -1,4 +1,4 @@
-import { dkey } from './utils';
+const dateKey = (date: Date): string => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 
 type DatedRecord = { date?: string; createdAt?: string; receivedAt?: string };
 type SystemStartState = Partial<{
@@ -51,7 +51,7 @@ export function deriveSystemStartDate(state: SystemStartState, fallback = new Da
   add(state.grns);
 
   values.sort();
-  return values[0] || dkey(fallback);
+  return values[0] || dateKey(fallback);
 }
 
 /**
