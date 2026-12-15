@@ -25,7 +25,7 @@ test('inventory intelligence values positive stock and finds retained last sale 
   );
   assert.equal(result.stockUnits, 5);
   assert.equal(result.valuedStockCost, 500);
-  assert.equal(result.rows[0].daysSinceLastSale, 41);
+  assert.equal(result.rows[0].daysSinceLastStockActivity, 41);
   assert.equal(result.deadStock30.length, 1);
   assert.equal(result.deadStock60.length, 0);
 });
@@ -60,7 +60,7 @@ test('unknown product creation date does not invent an ageing duration', () => {
     [],
     new Date('2026-02-20T12:00:00.000Z'),
   );
-  assert.equal(result.rows[0].daysSinceLastSale, null);
+  assert.equal(result.rows[0].daysSinceLastStockActivity, null);
   assert.equal(result.deadStock180.length, 0);
   assert.equal(result.unvaluedStockItems, 0);
 });
@@ -113,7 +113,7 @@ test('partial exchange removes fully returned product lines from last-sale agein
     ],
   });
   const exchange = {
-    id: 'ex-1', exNo: 'EX-0001', date: '2026-01-20T10:00:00.000Z',
+    id: 'ex-1', exNo: 'EX-0001', date: '2026-02-19T10:00:00.000Z',
     billNo: 'B1', customerName: 'Customer', reason: 'Defective item',
     items: [{ productId: 'p1', name: 'Phone', qty: 1, amount: 150, itemIdx: 0 }],
     refund: 0, additional: 0, by: 'Admin',
@@ -128,9 +128,13 @@ test('partial exchange removes fully returned product lines from last-sale agein
   const returnedPhone = result.rows.find(row => row.productId === 'p1');
   const retainedChargerSale = result.rows.find(row => row.productId === 'p2');
   assert.equal(returnedPhone?.lastSoldAt, null);
-  assert.equal(returnedPhone?.ageSource, 'product-created');
+  assert.equal(returnedPhone?.lastReturnedAt, '2026-02-19T10:00:00.000Z');
+  assert.equal(returnedPhone?.daysSinceLastStockActivity, 1);
+  assert.equal(returnedPhone?.ageSource, 'last-return');
   assert.equal(retainedChargerSale?.lastSoldAt, '2026-01-10T10:00:00.000Z');
   assert.equal(retainedChargerSale?.ageSource, 'last-sale');
+  assert.equal(result.neverSold.some(row => row.productId === 'p1'), false);
+  assert.equal(result.deadStock30.some(row => row.productId === 'p1'), false);
 });
 
 test('partially returned product line still records a sale when some quantity remains sold', () => {
@@ -150,4 +154,7 @@ test('partially returned product line still records a sale when some quantity re
     new Date('2026-02-20T12:00:00.000Z'),
   );
   assert.equal(result.rows[0].lastSoldAt, '2026-01-10T10:00:00.000Z');
+  assert.equal(result.rows[0].lastReturnedAt, '2026-01-20T10:00:00.000Z');
+  assert.equal(result.rows[0].daysSinceLastStockActivity, 31);
+  assert.equal(result.rows[0].ageSource, 'last-return');
 });
