@@ -1,0 +1,91 @@
+# NexFix POS — SAP Crystal Reports integration plan
+
+Status: **preflight / dependency identification** (2026-12-15). This document does not claim that Crystal Reports is integrated.
+
+## Owner-provided dependency
+
+The owner reports having an installer described as **“SAP Crystal Reports, version for Microsoft Visual Studio”**. The exact Support Pack (SP), build, installer filename, and whether its x64 .NET runtime is included are not yet verified.
+
+Do not assume this is SP40, and do not install or upgrade it on a shop PC until the installer is identified. The developer installer is intended for a development workstation with Visual Studio; a runtime MSI is a separate deployment component.
+
+## Supported target
+
+- Windows x64 only. NexFix POS's Electron Windows targets are x64; do not introduce x86 or AnyCPU Crystal components.
+- SAP Crystal Reports for Visual Studio .NET SDK, with the matching 64-bit .NET Framework runtime.
+- A small out-of-process .NET Framework 4.8 helper/sidecar launched by Electron main. Keep Crystal's native/runtime dependencies out of Electron's Node process.
+- Local/offline report data only. The helper must not connect directly to Supabase, access credentials, or make cloud writes.
+- Electron main owns process lifecycle and IPC. Renderer must never provide arbitrary executable paths, report paths, export paths, connection strings, SQL, or raw file-system paths.
+- Use an allowlisted report ID and a validated payload. Main resolves a report template only from an application-controlled per-shop template directory, and validates all output paths under an application-controlled temporary/export directory.
+- Do not put SAP installer binaries, runtime DLLs, user templates, licence keys, or other proprietary files in the public GitHub repository.
+
+## What must be verified about the supplied setup
+
+1. Exact installer filename and Support Pack/build (for example, SPxx).
+2. Whether it is the full developer installer (setup.exe / CrystalReportsForVisualStudio...) or only a runtime MSI/ZIP.
+3. Whether it is the 64-bit-only package or a combined 32/64-bit package.
+4. Whether the development PC has a supported full Visual Studio edition. SAP's current compatibility guidance lists Visual Studio 2022 support from SP32 onward; Visual Studio Express editions are not supported.
+5. Whether the optional 64-bit .NET runtime was installed. SAP states that runtime architecture follows the application target, not the Windows OS architecture.
+6. Confirm the installed runtime version and .NET Framework 4.8 availability before building or running the helper.
+
+Do not uninstall an existing Crystal runtime or install a different support pack over it as an exploratory step. SAP documents a specific upgrade/uninstall order; preserve any existing Crystal-dependent applications.
+
+## Licensing gate — do not skip
+
+SAP's published licensing guidance distinguishes:
+- Runtime embedded in an externally distributed desktop client application with local processing: runtime redistribution is listed as free.
+- If end users directly view .rpt files without editing or refreshing, SAP's guidance says each end user needs an appropriate SAP Crystal Reports Viewer licence.
+- If end users edit or refresh .rpt files in self-service, each named user needs an SAP Crystal Reports licence.
+- Developers who create/edit/refresh report templates need their own named-user licence.
+
+Therefore, before choosing an embedded .rpt viewer UX or distributing report templates, confirm the intended user workflow and licensing. A safer initial milestone is application-generated report output (PDF/XLSX/CSV/HTML) from owner-authored, allowlisted templates, but even that must follow SAP's current terms.
+
+SAP also documents a maximum of three simultaneous requests for the embedded Crystal Reports for Visual Studio report engine. Keep report execution bounded and sequential per POS instance unless a supported architecture and licence are separately confirmed.
+
+## Implementation phases
+
+### Phase 0 — dependency and licence preflight
+- Identify the supplied installer version and package type.
+- Verify developer licence / template ownership and end-user viewing requirements.
+- Verify the 64-bit runtime and .NET Framework prerequisites on a dedicated development/test PC.
+- Record the exact runtime build and test environment. Do not use production shop data for the first run.
+
+### Phase 1 — isolated helper proof of concept
+- Create a .NET Framework 4.8 x64 helper with a narrow, versioned JSON stdin/stdout contract.
+- Support health and one harmless sample report using synthetic data first.
+- Validate request size, report ID allowlist, date range, shop scope, output format, and destination path.
+- Return structured success/error results; never log business/customer data or credentials.
+- Launch only from Electron main with a fixed executable path, bounded timeout, bounded output, and child-process cleanup.
+- Keep all renderer IPC guarded by the existing trusted-renderer check.
+
+### Phase 2 — report data adapters and templates
+- Map existing NexFix report models into explicit Crystal data tables; do not expose the whole POS store.
+- Add templates only after their fields, shop scoping, date semantics, totals, and rounding are reviewed.
+- Use local snapshot data and stable report schemas so reports remain usable offline.
+- Test Sinhala/English text, Unicode, currency formatting, date boundaries, empty data, large datasets, and shop isolation.
+
+### Phase 3 — viewer and exports
+- Implement the viewer only after SAP licensing is confirmed for the intended user workflow.
+- Add PDF, XLSX, CSV, Word/RTF, and HTML exports only where Crystal and the current licence/runtime support them.
+- Preserve the existing native workbook/CSV/Print/PDF paths as fallbacks; Crystal must not become a single point of failure for daily billing or essential reports.
+
+### Phase 4 — packaging and acceptance
+- Detect the required x64 runtime and show a clear setup/repair message if it is missing or incompatible.
+- Package only approved redistributable runtime components; never bundle the developer installer.
+- Add Windows CI tests for helper protocol, path traversal rejection, timeouts, process cleanup, runtime-missing behavior, and artifact integrity.
+- Perform manual acceptance on a non-production Windows test shop before release. Verify installer upgrade/uninstall behavior and confirm no report data is uploaded.
+
+## Official SAP references
+
+- Downloads, support packs and Visual Studio compatibility: https://help.sap.com/docs/support_content/crystalreports/3354091173.html
+- SP40 fixed issues and 64-bit-only runtime change: https://help.sap.com/docs/SUPPORT_CONTENT/crystalreports/6162088275.html
+- Installation best practices (run developer EXE as Administrator; select x64 runtime for x64 app): https://userapps.support.sap.com/sap/support/knowledge/en/2806940
+- Developer installer versus runtime MSI distinction: https://userapps.support.sap.com/sap/support/knowledge/en/2977776
+- Runtime and viewer licensing rules: https://pages.community.sap.com/topics/crystal-reports/visual-studio
+- Embedded engine request limit and RAS architecture notes: https://pages.community.sap.com/topics/crystal-reports/faq
+
+## Current verified state
+
+- NexFix already has native report views and exports; see src/pages/Reports.tsx, src/pages/ReportView.tsx, src/lib/reportWorkbook.ts, and the report regression tests.
+- Electron main/preload are CommonJS (electron/main.cjs, electron/preload.cjs), sandboxed, context-isolated, and use trusted-renderer checks for privileged IPC.
+- No Crystal SDK references, .rpt templates, helper executable/project, runtime detection, or Crystal-specific CI tests are present at this checkpoint.
+- The public Windows workflows intentionally do not publish downloadable EXEs. No production release, R2 upload, or PR merge is part of this preflight.
