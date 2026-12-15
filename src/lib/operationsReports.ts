@@ -1,4 +1,4 @@
-import type { Customer, DaySession, Expense, InventoryUnit, Product, Purchase, PurchaseReturn, RepairJob, ReverseRequest, Sale, WarrantyClaim } from './types';
+import type { Customer, DaySession, Expense, InventoryUnit, Product, Purchase, PurchaseReturn, RepairJob, ReverseRequest, Sale, Supplier, WarrantyClaim } from './types';
 import type { CustomerCreditPayment } from './customerCredit.ts';
 import type { SupplierPayment } from './supplierPayments.ts';
 import type { InventoryTransaction } from './inventoryLedger.ts';
@@ -641,4 +641,100 @@ export function buildRepairPartsConsumptionRows(
       };
     })
     .sort((a, b) => b.date.localeCompare(a.date) || a.id.localeCompare(b.id));
+}
+
+
+export interface SupplierAccountStatementRow {
+  id: string;
+  supplierId: string;
+  supplierName: string;
+  date: string;
+  eventType: 'Opening Balance' | 'GRN Purchase' | 'Purchase Return' | 'Supplier Payment';
+  reference: string;
+  debit: number;
+  credit: number;
+  balance: number;
+  paymentMethod: string;
+  recordedBy: string;
+  note: string;
+}
+
+/** Reconstructs supplier account activity; opening balances use recorded events only. */
+export function buildSupplierAccountStatementRows(
+  suppliers: readonly Supplier[],
+  purchases: readonly Purchase[],
+  payments: readonly SupplierPayment[],
+  purchaseReturns: readonly PurchaseReturn[],
+  from: string,
+  to: string,
+): SupplierAccountStatementRow[] {
+  type Event = Omit<SupplierAccountStatementRow, 'balance'> & { priority: number };
+  const names = new Map<string, string>();
+  suppliers.forEach(supplier => names.set(supplier.id, supplier.name || supplier.id));
+  purchases.forEach(purchase => { if (!names.has(purchase.supplierId)) names.set(purchase.supplierId, purchase.supplierName || purchase.supplierId); });
+  purchaseReturns.forEach(item => { if (!names.has(item.supplierId)) names.set(item.supplierId, item.supplierName || item.supplierId); });
+  payments.forEach(payment => { if (!names.has(payment.supplierId)) names.set(payment.supplierId, payment.supplierId); });
+
+  const eventsBySupplier = new Map<string, Event[]>();
+  const add = (event: Event) => {
+    const list = eventsBySupplier.get(event.supplierId) || [];
+    list.push(event);
+    eventsBySupplier.set(event.supplierId, list);
+  };
+  purchases.forEach(purchase => {
+    if (purchase.status !== 'received' || !Number.isFinite(purchase.total) || purchase.total < 0) return;
+    const date = purchase.processedAt || purchase.date;
+    if (!dkey(date)) return;
+    add({
+      id: 'purchase:' + purchase.id, supplierId: purchase.supplierId,
+      supplierName: names.get(purchase.supplierId) || purchase.supplierName,
+      date, eventType: 'GRN Purchase', reference: purchase.supplierInvoiceNo || purchase.poNo,
+      debit: safeMoney(purchase.total), credit: 0, paymentMethod: '',
+      recordedBy: purchase.processedBy || '', note: purchase.notes || '', priority: 0,
+    });
+  });
+  purchaseReturns.forEach(item => {
+    if (!Number.isFinite(item.total) || item.total <= 0 || !dkey(item.date)) return;
+    add({
+      id: 'return:' + item.id, supplierId: item.supplierId,
+      supplierName: names.get(item.supplierId) || item.supplierName,
+      date: item.date, eventType: 'Purchase Return', reference: item.dnNo || item.poNo,
+      debit: 0, credit: safeMoney(item.total), paymentMethod: '',
+      recordedBy: item.by || '', note: item.reason || '', priority: 1,
+    });
+  });
+  payments.forEach(payment => {
+    if (!Number.isFinite(payment.amount) || payment.amount <= 0 || !dkey(payment.date)) return;
+    add({
+      id: 'payment:' + payment.id, supplierId: payment.supplierId,
+      supplierName: names.get(payment.supplierId) || payment.supplierId,
+      date: payment.date, eventType: 'Supplier Payment',
+      reference: payment.purchaseId || payment.id,
+      debit: 0, credit: safeMoney(payment.amount), paymentMethod: payment.method || '',
+      recordedBy: payment.by || '', note: payment.note || '', priority: 2,
+    });
+  });
+
+  const output: SupplierAccountStatementRow[] = [];
+  [...names.entries()].sort((a, b) => a[1].localeCompare(b[1])).forEach(([supplierId, supplierName]) => {
+    const events = (eventsBySupplier.get(supplierId) || []).sort((a, b) =>
+      dkey(a.date).localeCompare(dkey(b.date)) || a.priority - b.priority || a.reference.localeCompare(b.reference) || a.id.localeCompare(b.id));
+    const opening = from
+      ? events.filter(event => dkey(event.date) < from).reduce((sum, event) => sum + event.debit - event.credit, 0)
+      : 0;
+    const periodEvents = events.filter(event => inRange(event.date, from, to));
+    if (!periodEvents.length && Math.abs(opening) < 0.005) return;
+    let balance = Math.round(opening * 100) / 100;
+    if (from) output.push({
+      id: 'opening:' + supplierId, supplierId, supplierName, date: from,
+      eventType: 'Opening Balance', reference: 'Brought forward',
+      debit: 0, credit: 0, balance, paymentMethod: '', recordedBy: '', note: '',
+    });
+    periodEvents.forEach(event => {
+      balance = Math.round((balance + event.debit - event.credit) * 100) / 100;
+      const { priority: _priority, ...row } = event;
+      output.push({ ...row, balance });
+    });
+  });
+  return output;
 }
