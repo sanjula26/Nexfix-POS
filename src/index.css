@@ -306,8 +306,7 @@ h1,h2,h3,.font-display { font-family:var(--font-display); }
   .catalog-print-area, .catalog-print-area * { visibility: visible !important; }
   .catalog-print-area {
     display: block !important;
-    position: fixed !important;
-    inset: 0 !important;
+    position: static !important;
     width: 100% !important;
     padding: 0 !important;
     background: #fff !important;
@@ -339,10 +338,8 @@ h1,h2,h3,.font-display { font-family:var(--font-display); }
   body.printing-credit-payment-a4 .credit-payment-print-area * { visibility: visible !important; }
   body.printing-credit-payment-a4 .credit-payment-print-area {
     display: block !important;
-    position: fixed !important;
-    inset: 0 !important;
+    position: static !important;
     width: 100% !important;
-    min-height: 260mm;
     padding: 0 !important;
     background: #fff !important;
     color: #102a43 !important;
