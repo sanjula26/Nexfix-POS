@@ -63,6 +63,13 @@ Status: research-backed implementation plan, reviewed 2026-12-15. This document 
 - Same-period-last-year comparison preserves the selected number of calendar days. When the selected start is 29 February and the prior year is not a leap year, the prior-year window starts on 28 February and extends for the same number of days; this prevents leap-day ranges from collapsing into shorter comparison windows. Refund and exchange event dates follow the same recorded-event-date treatment in all three windows.
 - Regression tests cover month-length windows, refund event dates, legacy full-refund fallback, exchange credits, zero-data prior periods, invalid ranges, all-history date inference, prior-year totals and leap-day mapping.
 
+### Staff Performance Comparison
+
+- Added `buildCashierPeriodComparison` in `src/lib/operationsReports.ts` and the Admin-protected detail report `/reports/view/cashier-period-comparison`.
+- The Report Center shortcut and `Staff Performance Comparison` XLSX sheet compare saved cashier sales, bill counts, units and recorded gross profit across the selected period, the preceding equal-length period and the same calendar dates in the prior year.
+- Sales use the cashier ID/name saved on each bill. Refunds use the saved refund actor and event date; they are not silently assigned to the cashier who created the original bill. Name-only actors map to an ID only when the retained history has exactly one matching ID.
+- Exchange credits are attributed only when an exchange cashier ID exists. Credits without that ID and refunds without actor information appear as separate unattributed activity rows. Legacy refunded bills without refund events are not allocated to a staff member.
+- Recorded gross profit remains the saved bill profit before subsequent refund cost adjustments. This is an operational comparison, not a wage, commission, fraud or staff-quality judgement; review source bills and refund records before acting on it.
 ## Next candidates — only after data readiness checks
 
 | Priority | Candidate | Why useful | Data gate before implementation |
