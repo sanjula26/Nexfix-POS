@@ -70,6 +70,12 @@ Status: research-backed implementation plan, reviewed 2026-12-15. This document 
 - Sales use the cashier ID/name saved on each bill. Refunds use the saved refund actor and event date; they are not silently assigned to the cashier who created the original bill. Name-only actors map to an ID only when the retained history has exactly one matching ID.
 - Exchange credits are attributed only when an exchange cashier ID exists. Credits without that ID and refunds without actor information appear as separate unattributed activity rows. Legacy refunded bills without refund events are not allocated to a staff member.
 - Recorded gross profit remains the saved bill profit before subsequent refund cost adjustments. This is an operational comparison, not a wage, commission, fraud or staff-quality judgement; review source bills and refund records before acting on it.
+### Supplier Delivery Lead Time
+
+- Added Admin-protected detail report `/reports/view/supplier-delivery-lead-time` and the `Supplier Delivery Lead Time` XLSX sheet.
+- Measures calendar days between the saved purchase-order date and actual recorded `processedAt` receipt date; includes per-order detail and supplier average lead time for the selected receipt-date window.
+- This is an actual lead-time report, not an on-time-delivery score. The data model does not store promised/expected receipt dates or partial-delivery milestones, so late/on-time classification and full supplier reliability metrics remain unavailable.
+
 ### Audit History
 
 - Added Admin-only detail report `/reports/view/audit-history` to the Report Center.
@@ -90,7 +96,7 @@ Status: research-backed implementation plan, reviewed 2026-12-15. This document 
 | Stock valuation | Current Inventory / Item Wise Stock snapshot and stock-cost value. Historical valuation remains blocked by missing complete dated cost/opening-stock history. |
 | Stock movement | Inventory Movements and Stock Adjustment Register. |
 | GRN history | GRN Reports, GRN And Selling, Purchases GRN and purchase-cost history. |
-| Supplier purchases and returns | Supplier Purchase History, Supplier Returns, Supplier Account Statement, Supplier Payable Ageing and purchasing summary. |
+| Supplier purchases and returns | Supplier Purchase History, Supplier Returns, Supplier Account Statement, Supplier Payable Ageing, purchasing summary and actual Supplier Delivery Lead Time. |
 | IMEI / serial tracking | IMEI / Serial Trace and tracked-unit history. |
 | Day-end reporting | Day End Reports and Cash Session Reconciliation. |
 | Branch / cashier comparison | Cashier comparison is implemented. Branch-level comparison remains blocked by server-enforced branch isolation Issue #259; UI-only filtering is not authorization. |
@@ -109,7 +115,7 @@ The original catalogue is represented in the current Report Center, with the exp
 | High | Historical inventory valuation / COGS reconciliation | Supports stock valuation and accounting reconciliation. | Need a complete dated inventory/value ledger, cost-at-receipt or weighted-average cost history, returns and adjustments. Current product cost × current stock is only a snapshot. |
 | Medium | Inventory turns and GMROI | Helps compare stock investment efficiency across products/categories. | Requires COGS and average inventory value for the same period, including opening and closing valuations. Current on-hand values are insufficient. |
 | Medium | Missed-sales / stockout opportunity | Estimates sales potentially lost while products were unavailable. | Need reliable stock availability intervals and enough in-stock days for a baseline; mark estimates separately and suppress low-data rows. |
-| Medium | Supplier delivery performance | Helps evaluate supplier lead time and reliability. | Need ordered date, promised/expected receipt date, actual GRN processed date, partial deliveries and cancellations. |
+| Medium | Full supplier delivery performance / on-time SLA | Actual order-to-receipt lead time is implemented. | Promised/expected receipt date, partial-delivery milestones and cancellation history are still needed before on-time/late reliability scores can be shown. |
 | Medium | Cash-flow outlook | Helps identify future cash shortfalls/surpluses. | Need due dates/payment terms for receivables/payables, recurring expenses, confirmed orders and a cash/bank opening balance. Current invoice-age reports are not due-date ageing. |
 | Medium | Branch-level report views | Useful for multi-branch managers. | Blocked until Issue #259 server-enforced branch isolation and negative cross-branch tests are completed. UI-only filtering is not authorization. |
 
