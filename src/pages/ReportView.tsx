@@ -125,6 +125,7 @@ export default function ReportView() {
             {id:'bills',values:['Completed / exchanged bills',forecast.billCount,forecast.historyDays ? Math.round(forecast.billCount / forecast.historyDays * 100) / 100 : 0,'—','—','—',forecast.confidence]},
             {id:'days',values:['Distinct selling days',forecast.sellingDays,'—','—','—','—',forecast.confidence]},
             {id:'history',values:['History calendar days',forecast.historyDays,'—','—','—','—',forecast.confidence]},
+            {id:'confidence-reason',values:['Confidence reason',forecast.confidenceReason,'—','—','—','—',forecast.confidence]},
           ],
         };
       }
