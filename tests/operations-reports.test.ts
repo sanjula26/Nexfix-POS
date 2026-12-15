@@ -6,11 +6,11 @@ import {
   buildCustomerCreditOutstandingRows, buildCustomerCreditCollectionRows, buildCustomerSalesReturnRows, buildCustomerStatementRows, buildSupplierPayableAgeingRows, getSupplierPayableAgeingBand, buildDiscountOverrideRows,
   buildRefundReversalRows,
   buildStockAdjustmentRows,
-  buildRepairPartsConsumptionRows, buildSupplierAccountStatementRows,
+  buildRepairPartsConsumptionRows, buildSupplierAccountStatementRows, buildSalesPeriodComparison,
 } from '../src/lib/operationsReports.ts';
 import type { CustomerCreditPayment } from '../src/lib/customerCredit.ts';
 import type { InventoryTransaction } from '../src/lib/inventoryLedger.ts';
-import type { Customer, DaySession, Expense, InventoryUnit, Product, Purchase, PurchaseReturn, RepairJob, ReverseRequest, Sale, Supplier, WarrantyClaim } from '../src/lib/types.ts';
+import type { Customer, DaySession, Exchange, Expense, InventoryUnit, Product, Purchase, PurchaseReturn, RepairJob, ReverseRequest, Sale, Supplier, WarrantyClaim } from '../src/lib/types.ts';
 import type { SupplierPayment } from '../src/lib/supplierPayments.ts';
 import { buildSalesProfitForecast } from '../src/lib/salesProfitForecast.ts';
 
@@ -542,4 +542,69 @@ test('sales and profit outlook uses earliest retained sale for an all-history ra
   assert.equal(forecast.to, '2026-01-20');
   assert.equal(forecast.historyDays, 11);
   assert.equal(forecast.actualSalesExTax, 500);
+});
+
+
+test('sales period comparison uses equal calendar windows and records refunds on event dates', () => {
+  const base = {
+    cashierId: 'cashier', cashierName: 'Cashier', customerName: 'Customer',
+    items: [], subtotal: 1000, discount: 0, tax: 0, total: 1000,
+    payment: 'cash', amountPaid: 1000, change: 0, profit: 100,
+  };
+  const sales = [
+    {
+      ...base, id: 'current-sale', billNo: 'CUR-001', date: '2026-01-10T10:00:00.000Z',
+      subtotal: 1000, tax: 100, total: 1100, profit: 300,
+      items: [{ productId: 'p1', name: 'Phone', qty: 2, price: 500, cost: 350 }],
+      refunds: [{ id: 'current-refund', date: '2026-01-20T10:00:00.000Z', amount: 100 }],
+      status: 'completed',
+    },
+    {
+      ...base, id: 'previous-sale', billNo: 'PREV-001', date: '2025-12-10T10:00:00.000Z',
+      subtotal: 500, tax: 50, total: 550, profit: 100,
+      items: [{ productId: 'p1', name: 'Phone', qty: 1, price: 500, cost: 400 }],
+      refunds: [{ id: 'previous-refund', date: '2025-12-15T10:00:00.000Z', amount: 50 }],
+      status: 'completed',
+    },
+    {
+      ...base, id: 'legacy-refunded', billNo: 'REF-001', date: '2026-01-05T10:00:00.000Z',
+      total: 500, status: 'refunded', refunds: [],
+    },
+  ] as Sale[];
+  const exchanges = [{
+    id: 'exchange-1', exNo: 'EX-001', date: '2026-01-22T10:00:00.000Z',
+    billNo: 'CUR-001', customerName: 'Customer', reason: 'Return',
+    items: [], refund: 50, additional: 0, by: 'Admin',
+  }] as Exchange[];
+
+  const result = buildSalesPeriodComparison(sales, exchanges, '2026-01-01', '2026-01-31');
+  assert.ok(result);
+  assert.equal(result.periodDays, 31);
+  assert.equal(result.previousFrom, '2025-12-01');
+  assert.equal(result.previousTo, '2025-12-31');
+  assert.deepEqual(result.current, {
+    grossBillSales: 1100, refunds: 650, netSales: 450,
+    bills: 1, units: 2, averageGrossBillValue: 1100, recordedGrossProfit: 300,
+  });
+  assert.deepEqual(result.previous, {
+    grossBillSales: 550, refunds: 50, netSales: 500,
+    bills: 1, units: 1, averageGrossBillValue: 550, recordedGrossProfit: 100,
+  });
+});
+
+test('sales period comparison rejects invalid ranges and derives the all-history start from saved events', () => {
+  const sale = {
+    id: 'all-period', billNo: 'ALL-001', date: '2026-01-10T10:00:00.000Z',
+    cashierId: 'cashier', cashierName: 'Cashier', customerName: 'Customer',
+    items: [], subtotal: 100, discount: 0, tax: 0, total: 100,
+    payment: 'cash', amountPaid: 100, change: 0, profit: 20, status: 'completed',
+  } as Sale;
+  assert.equal(buildSalesPeriodComparison([sale], [], '2026-01-31', '2026-01-01'), null);
+  const allHistory = buildSalesPeriodComparison([sale], [], '', '2026-01-20');
+  assert.ok(allHistory);
+  assert.equal(allHistory.currentFrom, '2026-01-10');
+  assert.equal(allHistory.currentTo, '2026-01-20');
+  assert.equal(allHistory.periodDays, 11);
+  assert.equal(allHistory.previousFrom, '2025-12-30');
+  assert.equal(allHistory.previousTo, '2026-01-09');
 });
