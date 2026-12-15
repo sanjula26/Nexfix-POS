@@ -289,6 +289,7 @@ export default function Reports() {
             ['Reporting period', rangeText, ''],
             ['Comparison period', compareText || 'Not selected', ''],
             ['Sales scope', 'Completed and exchanged bills included; uses the same report filter as Analytics.', ''],
+            ['Exchange note', 'Exchange and replacement-sale accounting follows the existing POS report logic; confirm the shop accounting policy before treating this as a statutory total.', ''],
             ['Revenue', money(A.revenue), 'LKR'],
             ['Recorded gross profit', money(A.profit), 'LKR'],
             ['Expenses', money(expA), 'LKR'],
