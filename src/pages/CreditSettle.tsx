@@ -108,7 +108,7 @@ export default function CreditSettle() {
       if (recentTo && day > recentTo) return false;
       if (!recentQuery) return true;
       const c = state.customers.find(x => x.id === p.customerId);
-      const searchable = [c?.name, c?.address, ...(p.allocations || []).map(a => a.billNo)]
+      const searchable = [p.id, c?.name, c?.address, ...(p.allocations || []).map(a => a.billNo)]
         .filter(Boolean).join(' ').toLocaleLowerCase();
       return searchable.includes(recentQuery) || matchesCreditPhoneDigits(c?.phone || '', recentQuery);
     })
@@ -275,7 +275,7 @@ export default function CreditSettle() {
           <div className="card overflow-hidden">
             <div className="p-4 border-b border-line space-y-3">
               <div><div className="font-bold">Recent credit collections</div><div className="text-xs text-sub mt-1">{customer ? `History for ${customer.name}` : 'Latest repayments across all customers'}</div></div>
-              <SearchInput value={recentSearch} onChange={value => { setRecentSearch(value); setVisibleRecentCount(5); }} placeholder="Search customer, mobile, address, bill no…" />
+              <SearchInput value={recentSearch} onChange={value => { setRecentSearch(value); setVisibleRecentCount(5); }} placeholder="Search receipt no., customer, mobile or bill no…" />
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <label className="text-xs text-sub">Date from<input className="input w-full mt-1" type="date" value={recentFrom} max={recentTo || undefined} onChange={e => { setRecentFrom(e.target.value); setVisibleRecentCount(5); }} /></label>
                 <label className="text-xs text-sub">Date to<input className="input w-full mt-1" type="date" value={recentTo} min={recentFrom || undefined} onChange={e => { setRecentTo(e.target.value); setVisibleRecentCount(5); }} /></label>
@@ -292,7 +292,7 @@ export default function CreditSettle() {
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0 flex-1">
                     <div className="text-sm font-semibold">{c?.name || 'Unknown customer'}</div>
-                    <div className="text-[11px] text-sub">{fmtDateTime(p.date)} · {p.by}</div>
+                    <div className="text-[11px] text-sub">Receipt #{p.id.slice(0, 12).toUpperCase()} · {fmtDateTime(p.date)} · {p.by}</div>
                     {c?.phone && <div className="text-[11px] text-sub">{c.phone}</div>}
                     {c?.address && <div className="text-[11px] text-sub">{c.address}</div>}
                     <div className="text-[11px] text-sub mt-1">{legs.map(x => `${x.method.toUpperCase()} ${fmtRs(x.amount)}`).join(' + ')}</div>
