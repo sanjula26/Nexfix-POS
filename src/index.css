@@ -329,3 +329,46 @@ h1,h2,h3,.font-display { font-family:var(--font-display); }
   .catalog-print-area .catalog-price { text-align:right; white-space:nowrap; }
   .catalog-print-area footer { margin-top:5mm; padding-top:2mm; border-top:1px solid #cbd5df; color:#526579 !important; font-size:7pt; }
 }
+
+
+/* A4 credit collection receipt, suitable for printing or saving as PDF. */
+.credit-payment-print-area { display: none; }
+@media print {
+  body.printing-credit-payment-a4 .print-area { display: none !important; visibility: hidden !important; }
+  body.printing-credit-payment-a4 .credit-payment-print-area,
+  body.printing-credit-payment-a4 .credit-payment-print-area * { visibility: visible !important; }
+  body.printing-credit-payment-a4 .credit-payment-print-area {
+    display: block !important;
+    position: fixed !important;
+    inset: 0 !important;
+    width: 100% !important;
+    min-height: 260mm;
+    padding: 0 !important;
+    background: #fff !important;
+    color: #102a43 !important;
+    font-family: Arial, sans-serif !important;
+    page: credit-payment-page;
+  }
+  @page credit-payment-page { size: A4 portrait; margin: 14mm; }
+  .credit-payment-print-area header { text-align:center; border-bottom:2px solid #0b5fa5; padding-bottom:7mm; color:#102a43 !important; }
+  .credit-payment-print-area header > div { font-size:9pt; color:#526579 !important; }
+  .credit-payment-print-area .credit-payment-print-brand { font-size:22pt; font-weight:800; color:#0b4f86 !important; }
+  .credit-payment-print-area h1 { margin-top:7mm; font-size:19pt; font-weight:800; color:#0b4f86 !important; }
+  .credit-payment-print-area header p { font-size:10pt; color:#526579 !important; }
+  .credit-payment-print-meta { display:grid; grid-template-columns:1fr 1fr; gap:4mm; margin:8mm 0; }
+  .credit-payment-print-meta > div { display:flex; flex-direction:column; border:1px solid #cbd8e4; border-radius:2mm; padding:3mm; }
+  .credit-payment-print-meta span { font-size:8pt; color:#526579 !important; }
+  .credit-payment-print-meta strong { font-size:10pt; color:#102a43 !important; overflow-wrap:anywhere; }
+  .credit-payment-print-area h2 { margin:7mm 0 3mm; font-size:12pt; font-weight:800; color:#0b4f86 !important; }
+  .credit-payment-print-area table { width:100%; border-collapse:collapse; font-size:10pt; }
+  .credit-payment-print-area th { background:#eaf2f8 !important; color:#123b5d !important; text-align:left; }
+  .credit-payment-print-area th,.credit-payment-print-area td { border:1px solid #cbd5df; padding:3mm; color:#102a43 !important; }
+  .credit-payment-print-money { text-align:right; font-weight:700; }
+  .credit-payment-print-totals { width:90mm; margin:7mm 0 0 auto; }
+  .credit-payment-print-totals > div { display:flex; justify-content:space-between; gap:5mm; padding:2mm 0; border-bottom:1px solid #d8e1ea; color:#102a43 !important; }
+  .credit-payment-print-grand { font-size:13pt; font-weight:800; border-top:2px solid #0b5fa5 !important; }
+  .credit-payment-print-balance { font-size:12pt; font-weight:800; color:#9a3412 !important; }
+  .credit-payment-print-note { margin-top:8mm; font-size:9pt; color:#526579 !important; }
+  .credit-payment-print-paid { margin-top:8mm; padding:4mm; border:1px solid #059669; text-align:center; font-size:13pt; font-weight:900; color:#047857 !important; }
+  .credit-payment-print-area footer { margin-top:18mm; padding-top:4mm; border-top:1px solid #cbd5df; text-align:center; font-size:8pt; color:#526579 !important; }
+}
