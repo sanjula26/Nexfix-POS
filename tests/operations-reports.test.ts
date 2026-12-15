@@ -6,11 +6,11 @@ import {
   buildCustomerCreditOutstandingRows, buildCustomerCreditCollectionRows, buildCustomerSalesReturnRows, buildCustomerStatementRows, buildSupplierPayableAgeingRows, getSupplierPayableAgeingBand, buildDiscountOverrideRows,
   buildRefundReversalRows,
   buildStockAdjustmentRows,
-  buildRepairPartsConsumptionRows,
+  buildRepairPartsConsumptionRows, buildSupplierAccountStatementRows,
 } from '../src/lib/operationsReports.ts';
 import type { CustomerCreditPayment } from '../src/lib/customerCredit.ts';
 import type { InventoryTransaction } from '../src/lib/inventoryLedger.ts';
-import type { Customer, DaySession, Expense, InventoryUnit, Product, Purchase, PurchaseReturn, RepairJob, ReverseRequest, Sale, WarrantyClaim } from '../src/lib/types.ts';
+import type { Customer, DaySession, Expense, InventoryUnit, Product, Purchase, PurchaseReturn, RepairJob, ReverseRequest, Sale, Supplier, WarrantyClaim } from '../src/lib/types.ts';
 import type { SupplierPayment } from '../src/lib/supplierPayments.ts';
 
 test('repair operations report calculates elapsed time and recorded parts/labour values without inventing revenue', () => {
@@ -439,4 +439,42 @@ test('supplier payable ageing bands handle boundaries and invalid values', () =>
   assert.equal(getSupplierPayableAgeingBand(120),'91–120 days');
   assert.equal(getSupplierPayableAgeingBand(121),'121+ days');
   assert.equal(getSupplierPayableAgeingBand(-1),'Unknown');
+});
+
+
+test('supplier account statement reconstructs brought-forward and running balances without allocating unlinked payments to invoices', () => {
+  const suppliers = [{ id: 'supplier-statement', name: 'Statement Supplier' }] as Supplier[];
+  const purchases = [{
+    id: 'statement-purchase-1', poNo: 'PO-100', supplierInvoiceNo: 'INV-100',
+    date: '2026-11-01', processedAt: '2026-11-02T09:00:00.000Z',
+    supplierId: 'supplier-statement', supplierName: 'Statement Supplier',
+    items: [], total: 1000, status: 'received', processedBy: 'Admin',
+  }, {
+    id: 'statement-purchase-pending', poNo: 'PO-PENDING', date: '2026-12-05',
+    supplierId: 'supplier-statement', supplierName: 'Statement Supplier',
+    items: [], total: 900, status: 'pending',
+  }] as Purchase[];
+  const payments = [{
+    id: 'statement-payment-linked', supplierId: 'supplier-statement', amount: 200,
+    method: 'cash', date: '2026-11-10', purchaseId: 'statement-purchase-1', by: 'Cashier',
+  }, {
+    id: 'statement-payment-unlinked', supplierId: 'supplier-statement', amount: 100,
+    method: 'bank', date: '2026-12-06', note: 'Account payment', by: 'Admin',
+  }] as SupplierPayment[];
+  const returns = [{
+    id: 'statement-return', dnNo: 'DN-100', purchaseId: 'statement-purchase-1',
+    poNo: 'PO-100', supplierId: 'supplier-statement', supplierName: 'Statement Supplier',
+    date: '2026-12-04', items: [], total: 50, reason: 'Damaged', by: 'Admin',
+  }] as PurchaseReturn[];
+  const rows = buildSupplierAccountStatementRows(suppliers, purchases, payments, returns, '2026-12-01', '2026-12-31');
+  assert.deepEqual(rows.map(row => row.eventType), ['Opening Balance', 'Purchase Return', 'Supplier Payment']);
+  assert.deepEqual(rows.map(row => row.balance), [800, 750, 650]);
+  assert.equal(rows[0].debit, 0);
+  assert.equal(rows[0].credit, 0);
+  assert.equal(rows[2].reference, 'statement-payment-unlinked');
+  assert.equal(rows[2].paymentMethod, 'bank');
+  assert.equal(rows[1].reference, 'DN-100');
+  assert.equal(rows.some(row => row.reference === 'PO-PENDING'), false);
+  const allHistory = buildSupplierAccountStatementRows(suppliers, purchases, payments, returns, '', '2026-11-09');
+  assert.equal(allHistory[allHistory.length - 1]?.balance, 1000);
 });
