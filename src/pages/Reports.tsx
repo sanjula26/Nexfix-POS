@@ -16,6 +16,7 @@ import { Badge, Avatar, EmptyState } from '../components/ui';
 import DatePicker from '../components/DatePicker';
 import { fmtRs, fmtNum, dkey, downloadFile, periodRange, inRange, PeriodKey } from '../lib/utils';
 import { buildInventoryIntelligence } from '../lib/inventoryIntelligence';
+import { buildFuturePlanning } from '../lib/futurePlanning';
 import { isRevenueBearingSale } from '../lib/reporting';
 import { toCsv } from '../lib/csvExport';
 import { createReportWorkbookBlob } from '../lib/reportWorkbook';
@@ -52,9 +53,16 @@ export default function Reports() {
   const [compareTo, setCompareTo] = useState('');
   const [chartMetric, setChartMetric] = useState<'revenue' | 'profit'>('revenue');
   const [xlsxError, setXlsxError] = useState('');
+  const [planningHistoryDays, setPlanningHistoryDays] = useState(90);
+  const [planningLeadDays, setPlanningLeadDays] = useState(14);
+  const [planningCoverDays, setPlanningCoverDays] = useState(30);
 
   const [from, to] = useMemo(() => periodRange(period, custom), [period, custom]);
   const inventoryInsights = useMemo(() => buildInventoryIntelligence(state.products, state.sales, state.exchanges || [], new Date(), state.inventoryTransactions || []), [state.products, state.sales, state.exchanges, state.inventoryTransactions]);
+  const futurePlanning = useMemo(() => buildFuturePlanning(
+    state.products, state.sales, state.exchanges || [], reportNow,
+    planningHistoryDays, planningLeadDays, planningCoverDays,
+  ), [state.products, state.sales, state.exchanges, reportNow, planningHistoryDays, planningLeadDays, planningCoverDays]);
   const spanMs = to.getTime() - from.getTime();
 
   const shiftRange = (start: Date, end: Date, months = 0, years = 0): [Date, Date] => {
@@ -384,6 +392,12 @@ export default function Reports() {
           headers: ['Debit Note', 'Date', 'Supplier', 'PO No', 'Product', 'Returned Qty', 'Unit Cost (LKR)', 'Return Value (LKR)', 'Reason', 'Recorded By'],
           rows: supplierReturnRows,
           dateColumns: [1], numberColumns: [5], moneyColumns: [6, 7],
+        },
+        {
+          name: 'Demand Planning',
+          headers: ['Product', 'SKU', 'Category', 'Brand', 'Current Stock', 'Units Sold In History', 'History Days', 'Active Selling Days', 'Avg Units / Day', 'Forecast 30d', 'Forecast 60d', 'Forecast 90d', 'Stock Cover Days', 'Estimated Stockout Date', 'Suggested Reorder Qty', 'Unit Cost (LKR)', 'Stock Cost Value (LKR)', 'Estimated Reorder Cash (LKR)', 'Confidence', 'Confidence Reason'],
+          rows: futurePlanning.rows.map(row => [row.name, row.sku, row.category, row.brand, row.currentStock, row.unitsSold, futurePlanning.historyDays, row.activeSellingDays, row.averageUnitsPerDay, row.forecast30Days, row.forecast60Days, row.forecast90Days, row.daysOfStockCover, excelDate(row.estimatedStockoutDate), row.suggestedReorderQty, row.unitCost, row.stockCostValue, row.estimatedCashToReorder, row.confidence, row.confidenceReason]),
+          dateColumns: [13], numberColumns: [4, 5, 6, 7, 8, 9, 10, 11, 12, 14], moneyColumns: [15, 16, 17],
         },
       ];
 
@@ -850,6 +864,44 @@ export default function Reports() {
             </tbody>
           </table>
         </div>
+      {user?.role === 'admin' && <div className="card p-5 mt-5">
+        <div className="flex flex-wrap items-start justify-between gap-3 mb-4">
+          <div>
+            <h3 className="font-bold text-ink">Future Demand & Purchase Planning</h3>
+            <p className="text-xs text-faint mt-1">Forecast uses completed sales retained in local POS history. Estimates only — review before buying.</p>
+          </div>
+          <div className="flex flex-wrap gap-2 text-xs">
+            <label className="flex items-center gap-2">History
+              <select className="input input-sm" value={planningHistoryDays} onChange={e => setPlanningHistoryDays(Number(e.target.value))}>
+                <option value={30}>30 days</option><option value={60}>60 days</option><option value={90}>90 days</option><option value={180}>180 days</option>
+              </select>
+            </label>
+            <label className="flex items-center gap-2">Supplier lead time
+              <input className="input input-sm w-16" type="number" min="0" max="365" value={planningLeadDays} onChange={e => setPlanningLeadDays(Math.max(0, Math.min(365, Number(e.target.value) || 0)))} />
+            </label>
+            <label className="flex items-center gap-2">Target cover
+              <input className="input input-sm w-16" type="number" min="1" max="365" value={planningCoverDays} onChange={e => setPlanningCoverDays(Math.max(1, Math.min(365, Number(e.target.value) || 1)))} />
+            </label>
+          </div>
+        </div>
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">
+          <div className="rounded-xl bg-raised p-3"><div className="text-xs text-faint">Risk: stockout ≤ 30d</div><div className="num text-lg font-extrabold text-ink">{fmtNum(futurePlanning.likelyStockouts30Days.length)}</div></div>
+          <div className="rounded-xl bg-raised p-3"><div className="text-xs text-faint">Suggested reorder lines</div><div className="num text-lg font-extrabold text-ink">{fmtNum(futurePlanning.rows.filter(row => row.suggestedReorderQty > 0).length)}</div></div>
+          <div className="rounded-xl bg-raised p-3"><div className="text-xs text-faint">No sales in selected history</div><div className="num text-lg font-extrabold text-ink">{fmtNum(futurePlanning.noRecentSales.length)}</div></div>
+          <div className="rounded-xl bg-raised p-3"><div className="text-xs text-faint">Excess cover (&gt;90d)</div><div className="num text-lg font-extrabold text-ink">{fmtNum(futurePlanning.excessStock.length)}</div></div>
+        </div>
+        <p className="text-[11px] text-faint mb-3">From {futurePlanning.from.slice(0, 10)} to {futurePlanning.to.slice(0, 10)} · 30/60/90-day demand is a calendar-day run-rate estimate, not an AI prediction. Reorder = estimated demand for lead time + target cover minus current stock. Pending purchase orders, pack sizes, seasonality and stockout-suppressed sales are not yet included. Confidence reflects history length and selling-day count, not validated forecast accuracy. Stock value uses current product cost; missing costs remain blank. This is not an automatic purchase order.</p>
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[1050px] text-sm">
+            <thead><tr className="text-left text-[10px] uppercase tracking-wider text-faint border-b border-line"><th className="py-2">Product</th><th className="py-2 text-right">Stock</th><th className="py-2 text-right">Sold</th><th className="py-2 text-right">Forecast 30d</th><th className="py-2 text-right">Cover days</th><th className="py-2 text-right">Reorder qty</th><th className="py-2 text-right">Reorder cash</th><th className="py-2">Confidence</th></tr></thead>
+            <tbody>
+              {futurePlanning.rows.filter(row => row.suggestedReorderQty > 0 || row.daysOfStockCover !== null && row.daysOfStockCover > 90 || row.unitsSold === 0).slice(0, 50).map(row => <tr key={row.productId} className="border-b border-line last:border-0"><td className="py-2"><div className="font-semibold">{row.name}</div><div className="text-[11px] text-sub">{row.sku || row.category}</div></td><td className="py-2 text-right num">{fmtNum(row.currentStock)}</td><td className="py-2 text-right num">{fmtNum(row.unitsSold)}</td><td className="py-2 text-right num">{fmtNum(row.forecast30Days)}</td><td className="py-2 text-right num">{row.daysOfStockCover === null ? '—' : fmtNum(row.daysOfStockCover)}</td><td className="py-2 text-right num font-semibold">{fmtNum(row.suggestedReorderQty)}</td><td className="py-2 text-right num">{row.estimatedCashToReorder === null ? 'Uncosted' : fmtRs(row.estimatedCashToReorder, false)}</td><td className="py-2 text-xs">{row.confidence}</td></tr>)}
+              {futurePlanning.rows.every(row => row.suggestedReorderQty === 0 && (row.daysOfStockCover === null || row.daysOfStockCover <= 90) && row.unitsSold > 0) && <tr><td className="py-5 text-center text-faint" colSpan={8}>No reorder or excess-stock alerts from the selected history.</td></tr>}
+              {futurePlanning.rows.length === 0 && <tr><td className="py-5 text-center text-faint" colSpan={8}>No active products available.</td></tr>}
+            </tbody>
+          </table>
+        </div>
+      </div>}
       {user?.role === 'admin' && <div className="card p-5 mt-5">
         <div className="flex flex-wrap items-start justify-between gap-3 mb-4">
           <div>
