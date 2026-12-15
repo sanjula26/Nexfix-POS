@@ -29,7 +29,7 @@ import {
   buildWarrantyClaimRows, buildWarrantyExpiryRows, buildImeiTraceRows,
   buildDiscountOverrideRows, buildDaySessionRows, buildExpenseRows,
   buildCustomerCreditCollectionRows, buildCustomerCreditOutstandingRows, buildCustomerStatementRows, buildSupplierPayableAgeingRows, getCustomerCreditAgeingBand,
-  buildCustomerSalesReturnRows, buildRefundReversalRows, buildStockAdjustmentRows, buildSupplierAccountStatementRows, buildSalesPeriodComparison,
+  buildCustomerSalesReturnRows, buildRefundReversalRows, buildStockAdjustmentRows, buildSupplierAccountStatementRows, buildSalesPeriodComparison, buildCashierPeriodComparison,
 } from '../lib/operationsReports';
 import { buildSupplierPurchasingSummary } from '../lib/supplierPurchasingReport';
 
@@ -77,6 +77,9 @@ export default function Reports() {
     state.sales || [], dkey(new Date(reportNow.getTime() - 179 * 86400000)), dkey(reportNow),
   ), [state.sales, reportNow]);
   const salesPeriodComparison = useMemo(() => buildSalesPeriodComparison(
+    state.sales || [], state.exchanges || [], dkey(from), dkey(to),
+  ), [state.sales, state.exchanges, from, to]);
+  const cashierPeriodComparison = useMemo(() => buildCashierPeriodComparison(
     state.sales || [], state.exchanges || [], dkey(from), dkey(to),
   ), [state.sales, state.exchanges, from, to]);
   const spanMs = to.getTime() - from.getTime();
@@ -487,6 +490,31 @@ export default function Reports() {
           numberColumns: [1, 2, 3, 4],
         },
         {
+          name: 'Staff Performance Comparison',
+          headers: [
+            'Cashier / Activity', 'Selected Sales (LKR)', 'Selected Bills', 'Selected Units',
+            'Selected Recorded Gross Profit (LKR)', 'Selected Refunds / Exchange Credits (LKR)', 'Selected Return Events',
+            'Previous Sales (LKR)', 'Previous Bills', 'Previous Units', 'Previous Recorded Gross Profit (LKR)',
+            'Same Period Last Year Sales (LKR)', 'Last Year Bills', 'Last Year Units', 'Last Year Recorded Gross Profit (LKR)',
+            'YoY Sales Change (LKR)', 'YoY Sales Change %',
+          ],
+          rows: cashierPeriodComparison?.rows.length ? cashierPeriodComparison.rows.map(row => {
+            const change = row.current.grossBillSales - row.previousYear.grossBillSales;
+            const changePct = row.previousYear.grossBillSales === 0
+              ? 'N/A (base is zero)'
+              : (change / Math.abs(row.previousYear.grossBillSales) * 100).toFixed(1) + '%';
+            return [
+              row.name, row.current.grossBillSales, row.current.bills, row.current.units,
+              row.current.recordedGrossProfit, row.current.refundsRecorded, row.current.refundEvents,
+              row.previous.grossBillSales, row.previous.bills, row.previous.units, row.previous.recordedGrossProfit,
+              row.previousYear.grossBillSales, row.previousYear.bills, row.previousYear.units, row.previousYear.recordedGrossProfit,
+              change, changePct,
+            ];
+          }) : [['No cashier or refund activity in the selected comparison windows', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '']],
+          numberColumns: [2, 3, 6, 8, 9, 12, 13],
+          moneyColumns: [1, 4, 5, 7, 10, 11, 14, 15],
+        },
+        {
           name: 'Demand Planning',
           headers: ['Product', 'SKU', 'Category', 'Brand', 'Current Stock', 'Units Sold In History', 'History Days', 'Active Selling Days', 'Avg Units / Day', 'Forecast 30d', 'Forecast 60d', 'Forecast 90d', 'Stock Cover Days', 'Estimated Stockout Date', 'Suggested Reorder Qty', 'Unit Cost (LKR)', 'Stock Cost Value (LKR)', 'Estimated Reorder Cash (LKR)', 'Confidence', 'Confidence Reason'],
           rows: futurePlanning.rows.map(row => [row.name, row.sku, row.category, row.brand, row.currentStock, row.unitsSold, futurePlanning.historyDays, row.activeSellingDays, row.averageUnitsPerDay, row.forecast30Days, row.forecast60Days, row.forecast90Days, row.daysOfStockCover, excelDate(row.estimatedStockoutDate), row.suggestedReorderQty, row.unitCost, row.stockCostValue, row.estimatedCashToReorder, row.confidence, row.confidenceReason]),
@@ -622,6 +650,7 @@ export default function Reports() {
       { label: 'Sales Period Comparison', detail: 'Compare sales, refunds, bills, units and recorded gross profit with the previous equal-length period', path: '/reports/view/sales-period-comparison', permission: 'page:reports', icon: GitCompareArrows },
       { label: 'Item Wise Sales', detail: 'Quantity, sales value and cost by product', path: '/reports/view/item-wise-sales', permission: 'page:reports', icon: PackageCheck },
       { label: 'Cashier Performance', detail: 'Bills, units, sales and recorded profit by cashier', path: '/reports/view/cashier-wise-sales', permission: 'page:reports', icon: Users },
+      { label: 'Staff Performance Comparison', detail: 'Compare cashier sales, recorded profit and refund activity year over year', path: '/reports/view/cashier-period-comparison', permission: 'page:reports', icon: GitCompareArrows },
       { label: 'Payment Breakdown', detail: 'Cash, card, bank, mobile and credit payment totals', path: '/reports/view/payment-breakdown', permission: 'page:reports', icon: Wallet },
       { label: 'Discount & Price Override Review', detail: 'Review bill discounts, line discounts and recorded price overrides by cashier', path: '/reports/view/discount-override-review', permission: 'page:reports', icon: ShieldCheck },
       { label: 'Sales by Hour', detail: 'Find the busiest hours using completed bills', path: '/reports/view/sales-by-hour', permission: 'page:reports', icon: CalendarDays },
