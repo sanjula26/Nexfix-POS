@@ -52,6 +52,19 @@ test('recent GRN receipt resets stock ageing even when the previous sale is olde
   assert.equal(result.deadStock30.length, 0);
 });
 
+test('products with a known stock receipt and no retained sale appear in never-sold', () => {
+  const result = buildInventoryIntelligence(
+    [product({ id: 'never-sold', name: 'New accessory' })],
+    [],
+    [],
+    new Date('2026-02-20T12:00:00.000Z'),
+    [inventoryTransaction({ id: 'tx-never-sold', productId: 'never-sold' })],
+  );
+
+  assert.equal(result.neverSold.some(row => row.productId === 'never-sold'), true);
+  assert.equal(result.rows[0].lastStockAddedType, 'PURCHASE_RECEIVE');
+});
+
 test('negative stock adjustments do not make old stock look newly received', () => {
   const result = buildInventoryIntelligence(
     [product()],
