@@ -26,7 +26,7 @@ const money = (value: number) => fmtRs(Number.isFinite(value) ? value : 0);
 const dateText = (value: string) => value ? fmtDate(value) : '—';
 const getReportDateDefaults = (reportType: string, now: Date) => {
   const today = dkey(now);
-  const allHistory = ['warranty-claims', 'imei-serial-trace', 'customer-credit-outstanding', 'customer-credit-collections'].includes(reportType);
+  const allHistory = ['warranty-claims', 'warranty-expiry', 'imei-serial-trace', 'customer-credit-outstanding', 'customer-credit-collections'].includes(reportType);
   const futureWindow = reportType === 'warranty-expiry';
   return {
     from: allHistory ? '' : dkey(new Date(now.getTime() - 29 * 86400000)),
