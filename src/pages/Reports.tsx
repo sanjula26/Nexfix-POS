@@ -61,7 +61,7 @@ export default function Reports() {
   const [planningLeadDays, setPlanningLeadDays] = useState(14);
   const [planningCoverDays, setPlanningCoverDays] = useState(30);
 
-  const [from, to] = useMemo(() => periodRange(period, custom), [period, custom]);
+  const [from, to] = useMemo(() => periodRange(period, custom, state.settings.systemStartDate), [period, custom, state.settings.systemStartDate]);
   const inventoryInsights = useMemo(() => buildInventoryIntelligence(state.products, state.sales, state.exchanges || [], new Date(), state.inventoryTransactions || []), [state.products, state.sales, state.exchanges, state.inventoryTransactions]);
   const futurePlanning = useMemo(() => buildFuturePlanning(
     state.products, state.sales, state.exchanges || [], reportNow,
