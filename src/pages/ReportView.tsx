@@ -10,6 +10,7 @@ import ReportPrintButton from '../components/ReportPrintButton';
 import { toCsv } from '../lib/csvExport';
 import { buildDailySalesSummary, isRevenueBearingSale } from '../lib/reporting';
 import { buildSalesProfitForecast } from '../lib/salesProfitForecast';
+import { buildFuturePlanning } from '../lib/futurePlanning';
 import { buildProfitLossReport } from '../lib/profitLossReport';
 import { buildRecordedTaxSummary } from '../lib/recordedTaxReport';
 import {
@@ -33,9 +34,10 @@ const getReportDateDefaults = (reportType: string, now: Date) => {
   const today = dkey(now);
   const allHistory = ['warranty-claims', 'warranty-expiry', 'imei-serial-trace', 'customer-credit-outstanding', 'customer-credit-collections', 'customer-credit-ageing', 'customer-statement', 'supplier-payable-ageing', 'supplier-account-statement', 'audit-history'].includes(reportType);
   const extendedHistory = reportType === 'sales-profit-forecast';
+  const planningHistory = reportType === 'future-planning';
   const futureWindow = reportType === 'warranty-expiry';
   return {
-    from: allHistory ? '' : dkey(new Date(now.getTime() - (extendedHistory ? 179 : 29) * 86400000)),
+    from: allHistory ? '' : dkey(new Date(now.getTime() - (extendedHistory ? 179 : planningHistory ? 89 : 29) * 86400000)),
     to: futureWindow ? dkey(new Date(now.getTime() + 30 * 86400000)) : today,
   };
 };
@@ -349,6 +351,34 @@ export default function ReportView() {
             { id: 'total', values: ['Total', 'Selected period', report.bills, money(report.sales), money(report.grossProfit), money(report.expenses), money(report.netOperatingResult), moneyPct(report.grossMarginPct), moneyPct(report.netMarginPct)] },
             ...report.daily.map(row => ({ id: row.day, values: ['Daily', dateText(row.day), row.bills, money(row.sales), money(row.grossProfit), money(row.expenses), money(row.netOperatingResult), moneyPct(row.grossMarginPct), moneyPct(row.netMarginPct)] })),
           ],
+        };
+      }
+      case 'future-planning': {
+        const selectedFrom = from || dkey(new Date(reportNow.getTime() - 89 * 86400000));
+        const selectedTo = to || today;
+        const fromMs = new Date(selectedFrom + 'T00:00:00').getTime();
+        const toMs = new Date(selectedTo + 'T23:59:59.999').getTime();
+        const historyDays = Number.isFinite(fromMs) && Number.isFinite(toMs) && toMs >= fromMs
+          ? Math.max(1, Math.min(3650, Math.floor((toMs - fromMs) / 86400000) + 1))
+          : 90;
+        const plan = buildFuturePlanning(state.products || [], state.sales || [], state.exchanges || [], reportNow, historyDays, 14, 30);
+        return {
+          title: 'Future Stock & Demand Planning',
+          description: 'Evidence-aware 30/60/90-day product demand and reorder planning from retained completed sales.',
+          note: 'This is a calendar-day run-rate estimate, not an AI/seasonal forecast. It uses retained completed-sale quantities and recorded exchanges, and does not infer demand while an item was out of stock. Stock cover and reorder quantity are estimates using the current on-hand quantity, a 14-day lead-time assumption and a 30-day target cover. Confidence must be reviewed before buying. Products with no recent sales are shown separately as insufficient history rather than assigned invented demand.',
+          columns: ['Product','SKU','Category','Current Stock','Units Sold','Selling Days','Average Units / Day','Forecast 30 Days','Forecast 60 Days','Forecast 90 Days','Stock Cover Days','Estimated Stockout Date','Suggested Reorder Qty','Estimated Reorder Cash','Confidence','Confidence Reason'],
+          rows: plan.rows.map(row => ({
+            id: row.productId,
+            values: [
+              row.name, row.sku || '—', row.category || '—', row.currentStock, row.unitsSold,
+              row.activeSellingDays, row.averageUnitsPerDay.toFixed(2),
+              row.forecast30Days.toFixed(1), row.forecast60Days.toFixed(1), row.forecast90Days.toFixed(1),
+              row.daysOfStockCover === null ? '—' : row.daysOfStockCover.toFixed(1),
+              row.estimatedStockoutDate ? dateText(row.estimatedStockoutDate) : '—',
+              row.suggestedReorderQty, row.estimatedCashToReorder === null ? 'Not costed' : money(row.estimatedCashToReorder),
+              row.confidence, row.confidenceReason,
+            ],
+          })),
         };
       }
       case 'recorded-tax-summary': {
