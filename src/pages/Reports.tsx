@@ -1,10 +1,10 @@
-import { useMemo, useState } from 'react';
+import { useDeferredValue, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   BarChart3, CalendarDays, Download, Banknote, TrendingUp, Trophy,
   ReceiptText, Wallet, CreditCard, Banknote as Bank, Smartphone, Landmark, HandCoins,
   ArrowRight, ArrowDownRight, ArrowUpRight, Minus, GitCompareArrows, CalendarX2,
-  PackageCheck, Boxes, AlertTriangle, RotateCcw, ClipboardList, Users, Wrench, ShieldCheck, FileSpreadsheet,
+  PackageCheck, Boxes, AlertTriangle, RotateCcw, ClipboardList, Users, Wrench, ShieldCheck, FileSpreadsheet, Search, Star,
 } from 'lucide-react';
 import {
   ResponsiveContainer, AreaChart, Area, XAxis, YAxis, Tooltip, CartesianGrid,
@@ -692,43 +692,41 @@ export default function Reports() {
   };
 
   const reportGroups = [
-    { title: 'Sales Reports', description: 'Sales by date, product, invoice and customer returns', items: [
+    { title: 'Sales & Billing', description: 'Sales by date, product, bill, cashier, payment method and customer returns', items: [
       { label: 'Date Wise Sales', detail: 'Daily sales totals for a selected date range', path: '/reports/view/date-wise-sales', permission: 'page:reports', icon: CalendarDays },
       { label: 'Sales Period Comparison', detail: 'Compare sales, refunds, bills, units and recorded gross profit with the previous equal-length period', path: '/reports/view/sales-period-comparison', permission: 'page:reports', icon: GitCompareArrows },
       { label: 'Item Wise Sales', detail: 'Quantity, sales value and cost by product', path: '/reports/view/item-wise-sales', permission: 'page:reports', icon: PackageCheck },
+      { label: 'Item Sales (Date Range)', detail: 'Product sales between selected dates', path: '/reports/view/item-sales-date-range', permission: 'page:reports', icon: CalendarDays },
+      { label: 'Category Wise Sales', detail: 'Sales totals grouped by product category', path: '/reports/view/category-wise-sales', permission: 'page:reports', icon: Boxes },
       { label: 'Cashier Performance', detail: 'Bills, units, sales and recorded profit by cashier', path: '/reports/view/cashier-wise-sales', permission: 'page:reports', icon: Users },
       { label: 'Staff Performance Comparison', detail: 'Compare cashier sales, recorded profit and refund activity year over year', path: '/reports/view/cashier-period-comparison', permission: 'page:reports', icon: GitCompareArrows },
       { label: 'Payment Breakdown', detail: 'Cash, card, bank, mobile and credit payment totals', path: '/reports/view/payment-breakdown', permission: 'page:reports', icon: Wallet },
-      { label: 'Discount & Price Override Review', detail: 'Review bill discounts, line discounts and recorded price overrides by cashier', path: '/reports/view/discount-override-review', permission: 'page:reports', icon: ShieldCheck },
       { label: 'Sales by Hour', detail: 'Find the busiest hours using completed bills', path: '/reports/view/sales-by-hour', permission: 'page:reports', icon: CalendarDays },
-      { label: 'Day End Reports', detail: 'Cashier sign-offs and tender breakdown', path: '/day-close-report', permission: 'page:reports', adminOnly: true, icon: ReceiptText },
       { label: 'Invoice Wise Sales', detail: 'Search bills, view invoices and reprint receipts', path: '/sales', permission: 'page:sales', icon: ReceiptText },
       { label: 'Returns', detail: 'Review customer exchanges and return history', path: '/exchanges', permission: 'page:exchanges', icon: RotateCcw },
     ]},
-    { title: 'Stock Reports', description: 'Current stock, expiry, receiving and product movement', items: [
-      { label: 'Stock Balance', detail: 'Current products, quantities and stock values', path: '/inventory', permission: 'page:inventory', icon: Boxes },
-      { label: 'Item Wise Stock', detail: 'Stock quantity and value for each product', path: '/reports/view/item-wise-stock', permission: 'page:reports', icon: PackageCheck },
-      { label: 'Expired Items', detail: 'Tracked units whose recorded expiry date has passed', path: '/reports/view/expired-items', permission: 'page:reports', icon: AlertTriangle },
-      { label: 'Low Stock Items', detail: 'Products at or below their reorder level', path: '/low-stock', permission: 'page:reports', icon: AlertTriangle },
-      { label: 'GRN Reports', detail: 'Received and pending goods-received records', path: '/grn-report', permission: 'page:purchases', icon: ClipboardList },
-      { label: 'GRN And Selling Reports', detail: 'Compare received quantities, sold quantities and current stock', path: '/reports/view/grn-selling', permission: 'page:reports', icon: GitCompareArrows },
-      { label: 'Stock Movement History', detail: 'Receipts, sales, returns and manual stock adjustments', path: '/reports/view/inventory-movements', permission: 'page:inventory', icon: ClipboardList },
-      { label: 'Stock Adjustment Register', detail: 'Signed manual stock changes and tracked-unit deletions from the immutable ledger', path: '/reports/view/stock-adjustment-register', permission: 'page:reports', icon: ClipboardList },
-    ]},
-    { title: 'Profit Reports', description: 'Gross profit based on recorded sale line costs and prices', items: [
+    { title: 'Profit & Finance', description: 'Gross profit, operating expenses, net operating result and financial snapshots', items: [
       { label: 'Item Wise Profits', detail: 'Gross profit grouped by product', path: '/reports/view/item-wise-profits', permission: 'page:reports', icon: TrendingUp },
       { label: 'Date Wise Profits', detail: 'Recorded profit grouped by sale date', path: '/reports/view/date-wise-profits', permission: 'page:reports', icon: CalendarDays },
       { label: 'Profit & Loss Summary', detail: 'Recorded gross profit less recorded shop expenses, with daily breakdown', path: '/reports/view/profit-and-loss', permission: 'page:reports', icon: Wallet },
       { label: 'Sales & Profit Analytics', detail: 'Charts and trends for the selected reporting period', path: '#analytics', permission: 'page:reports', icon: TrendingUp, current: true },
       { label: 'Sales & Profit Outlook', detail: '30/60/90-day baseline bill-total (ex tax) and recorded gross-profit outlook from 180 days of sales history', path: '/reports/view/sales-profit-forecast', permission: 'page:reports', icon: TrendingUp },
       { label: 'Balance Sheet Overview', detail: 'Limited POS balance snapshot — not a full accounting statement', path: '/reports/view/balance-overview', permission: 'page:reports', icon: Landmark },
-    ]},
-    { title: 'More Reports', description: 'Customers, categories, expenses and supplier activity', items: [
-      { label: 'Member Wise Sales', detail: 'Sales grouped by customer or walk-in member', path: '/reports/view/member-wise-sales', permission: 'page:reports', icon: Users },
-      { label: 'Category Wise Sales', detail: 'Sales totals grouped by product category', path: '/reports/view/category-wise-sales', permission: 'page:reports', icon: Boxes },
       { label: 'Expenses Report', detail: 'Review expenses, categories and payment methods', path: '/expenses', permission: 'page:expenses', icon: CreditCard },
+      { label: 'Expense Detail', detail: 'Expense records by category, method, staff and branch', path: '/reports/view/expense-detail', permission: 'page:reports', icon: CreditCard },
+    ]},
+    { title: 'Inventory & Stock', description: 'Current quantities, low stock, expiry, stock movement and tracked units', items: [
+      { label: 'Stock Balance', detail: 'Current products, quantities and stock values', path: '/inventory', permission: 'page:inventory', icon: Boxes },
+      { label: 'Item Wise Stock', detail: 'Stock quantity and value for each product', path: '/reports/view/item-wise-stock', permission: 'page:reports', icon: PackageCheck },
+      { label: 'Expired Items', detail: 'Tracked units whose recorded expiry date has passed', path: '/reports/view/expired-items', permission: 'page:reports', icon: AlertTriangle },
+      { label: 'Low Stock Items', detail: 'Products at or below their reorder level', path: '/low-stock', permission: 'page:reports', icon: AlertTriangle },
       { label: 'Item Tracking', detail: 'Find IMEI, serial number and tracked unit status', path: '/units', permission: 'page:units', icon: Smartphone },
-      { label: 'Item Sales (Date Range)', detail: 'Product sales between selected dates', path: '/reports/view/item-sales-date-range', permission: 'page:reports', icon: CalendarDays },
+      { label: 'Stock Movement History', detail: 'Receipts, sales, returns and manual stock adjustments', path: '/reports/view/inventory-movements', permission: 'page:inventory', icon: ClipboardList },
+      { label: 'Stock Adjustment Register', detail: 'Signed manual stock changes and tracked-unit deletions from the immutable ledger', path: '/reports/view/stock-adjustment-register', permission: 'page:reports', icon: ClipboardList },
+    ]},
+    { title: 'Purchases & Suppliers', description: 'GRNs, supplier purchases, returns, payments and delivery lead times', items: [
+      { label: 'GRN Reports', detail: 'Received and pending goods-received records', path: '/grn-report', permission: 'page:purchases', icon: ClipboardList },
+      { label: 'GRN And Selling Reports', detail: 'Compare received quantities, sold quantities and current stock', path: '/reports/view/grn-selling', permission: 'page:reports', icon: GitCompareArrows },
       { label: 'Supplier Wise Sales', detail: 'Sales and gross profit grouped by product supplier', path: '/reports/view/supplier-wise-sales', permission: 'page:reports', icon: HandCoins },
       { label: 'Supplier Purchase History', detail: 'Received GRNs, purchased quantities and recorded payments', path: '/reports/view/supplier-purchase-history', permission: 'page:purchases', icon: HandCoins },
       { label: 'Supplier Delivery Lead Time', detail: 'Actual days from purchase order to recorded receipt; no promised-date SLA', path: '/reports/view/supplier-delivery-lead-time', permission: 'page:purchases', icon: CalendarDays },
@@ -737,19 +735,25 @@ export default function Reports() {
       { label: 'Supplier Returns', detail: 'Debit notes and goods returned to suppliers', path: '/purchase-return-report', permission: 'page:purchases', icon: RotateCcw },
       { label: 'Supplier Payments', detail: 'Supplier payments and outstanding balances', path: '/supplier-payments', permission: 'page:suppliers', icon: Wallet },
     ]},
-    { title: 'Service & Finance Controls', description: 'Repair operations, device warranty, cash sessions, expenses and customer credit', items: [
-      { label: 'Repair Operations', detail: 'Job status, technician, device trace and turnaround time', path: '/reports/view/repair-operations', permission: 'page:reports', icon: Wrench },
-      { label: 'Repair Parts Consumption', detail: 'Actual stock deductions by repair job, device, IMEI and technician', path: '/reports/view/repair-parts-consumption', permission: 'page:reports', icon: Wrench },
-      { label: 'Warranty Claims', detail: 'Claim history, resolution and closure time', path: '/reports/view/warranty-claims', permission: 'page:reports', icon: ShieldCheck },
-      { label: 'Warranty Expiry', detail: 'Tracked units with upcoming or expired warranty dates', path: '/reports/view/warranty-expiry', permission: 'page:reports', icon: ShieldCheck },
-      { label: 'IMEI / Serial Trace', detail: 'Device unit history from receipt through sale and warranty', path: '/reports/view/imei-serial-trace', permission: 'page:reports', icon: Smartphone },
-      { label: 'Cash Session Reconciliation', detail: 'Opening float, expected cash, closing cash and variance', path: '/reports/view/day-end-reconciliation', permission: 'page:reports', icon: ClipboardList },
-      { label: 'Expense Detail', detail: 'Expense records by category, method, staff and branch', path: '/reports/view/expense-detail', permission: 'page:reports', icon: CreditCard },
+    { title: 'Customers & Credit', description: 'Customer sales, outstanding credit, collections and account statements', items: [
+      { label: 'Member Wise Sales', detail: 'Sales grouped by customer or walk-in member', path: '/reports/view/member-wise-sales', permission: 'page:reports', icon: Users },
       { label: 'Customer Credit Outstanding', detail: 'Open credit invoices after recorded settlement allocations', path: '/reports/view/customer-credit-outstanding', permission: 'page:reports', icon: Wallet },
       { label: 'Customer Credit Ageing', detail: 'Outstanding invoices grouped by days since invoice (not contractual overdue days)', path: '/reports/view/customer-credit-ageing', permission: 'page:reports', icon: CalendarX2 },
       { label: 'Customer Account Statement', detail: 'Chronological invoice and credit-collection activity; search by customer or bill', path: '/reports/view/customer-statement', permission: 'page:reports', icon: FileSpreadsheet },
       { label: 'Customer Credit Collections', detail: 'Collection history, payment methods, linked invoices and collectors', path: '/reports/view/customer-credit-collections', permission: 'page:reports', icon: HandCoins },
       { label: 'Customer Sales & Returns Profile', detail: 'Customer sales, refunds, credit collections and current outstanding', path: '/reports/view/customer-sales-returns', permission: 'page:reports', icon: Users },
+    ]},
+    { title: 'Repairs & Warranty', description: 'Repair jobs, parts usage, warranty claims and device history', items: [
+      { label: 'Repair Operations', detail: 'Job status, technician, device trace and turnaround time', path: '/reports/view/repair-operations', permission: 'page:reports', icon: Wrench },
+      { label: 'Repair Parts Consumption', detail: 'Actual stock deductions by repair job, device, IMEI and technician', path: '/reports/view/repair-parts-consumption', permission: 'page:reports', icon: Wrench },
+      { label: 'Warranty Claims', detail: 'Claim history, resolution and closure time', path: '/reports/view/warranty-claims', permission: 'page:reports', icon: ShieldCheck },
+      { label: 'Warranty Expiry', detail: 'Tracked units with upcoming or expired warranty dates', path: '/reports/view/warranty-expiry', permission: 'page:reports', icon: ShieldCheck },
+      { label: 'IMEI / Serial Trace', detail: 'Device unit history from receipt through sale and warranty', path: '/reports/view/imei-serial-trace', permission: 'page:reports', icon: Smartphone },
+    ]},
+    { title: 'Cash, Security & Audit', description: 'Cashier close, approvals, refund review and recorded POS activity', items: [
+      { label: 'Day End Reports', detail: 'Cashier sign-offs and tender breakdown', path: '/day-close-report', permission: 'page:reports', adminOnly: true, icon: ReceiptText },
+      { label: 'Cash Session Reconciliation', detail: 'Opening float, expected cash, closing cash and variance', path: '/reports/view/day-end-reconciliation', permission: 'page:reports', icon: ClipboardList },
+      { label: 'Discount & Price Override Review', detail: 'Review bill discounts, line discounts and recorded price overrides by cashier', path: '/reports/view/discount-override-review', permission: 'page:reports', icon: ShieldCheck },
       { label: 'Refund & Reversal Audit', detail: 'Refund events, reversal requests, bill value, cash/credit split and reviewer trail', path: '/reports/view/refund-reversal-audit', permission: 'page:reports', icon: ShieldCheck },
       { label: 'Audit History', detail: 'Recorded POS actions by date, user, action and entity', path: '/reports/view/audit-history', permission: 'page:reports', icon: ShieldCheck },
     ]},
@@ -758,6 +762,59 @@ export default function Reports() {
   const canOpenReportItem = (item: (typeof reportGroups)[number]['items'][number]) => {
     const adminOnlyView = ('adminOnly' in item && item.adminOnly) || item.path.startsWith('/reports/view/');
     return adminOnlyView ? user?.role === 'admin' : can(item.permission || 'page:reports');
+  };
+
+  const [reportSearch, setReportSearch] = useState('');
+  const deferredReportSearch = useDeferredValue(reportSearch);
+  const [activeReportCategory, setActiveReportCategory] = useState('All Reports');
+  const [favoriteReports, setFavoriteReports] = useState<string[]>(() => {
+    try {
+      const saved: unknown = JSON.parse(localStorage.getItem('nexfix_report_favorites_v1') || '[]');
+      return Array.isArray(saved) ? saved.filter((value): value is string => typeof value === 'string').slice(0, 100) : [];
+    } catch { return []; }
+  });
+  const toggleFavorite = (path: string) => setFavoriteReports(current => {
+    const next = current.includes(path) ? current.filter(value => value !== path) : [...current, path].slice(-100);
+    try { localStorage.setItem('nexfix_report_favorites_v1', JSON.stringify(next)); } catch { /* local storage may be unavailable */ }
+    return next;
+  });
+  const availableReportGroups = reportGroups.map(group => ({
+    ...group,
+    items: group.items.filter(canOpenReportItem),
+  })).filter(group => group.items.length > 0);
+  const query = deferredReportSearch.trim().toLocaleLowerCase();
+  const visibleReportGroups = availableReportGroups
+    .filter(group => activeReportCategory === 'All Reports' || group.title === activeReportCategory)
+    .map(group => ({
+      ...group,
+      items: group.items.filter(item => !query || [
+        item.label, tReport(item.label, 'si'), item.detail, tReport(item.detail, 'si'),
+        group.title, tReport(group.title, 'si'),
+      ].join(' ').toLocaleLowerCase().includes(query)),
+    }))
+    .filter(group => group.items.length > 0);
+  const favoriteItems = availableReportGroups.flatMap(group => group.items)
+    .filter(item => favoriteReports.includes(item.path));
+  const availableReportCount = availableReportGroups.reduce((sum, group) => sum + group.items.length, 0);
+  const renderReportCard = (item: (typeof reportGroups)[number]['items'][number]) => {
+    const Icon = item.icon;
+    const favorite = favoriteReports.includes(item.path);
+    return (
+      <div key={item.path} className="flex items-stretch gap-1 rounded-xl border border-line bg-raised/60 p-1 transition-colors hover:border-violet-500/50">
+        <button type="button" onClick={() => ('current' in item && item.current) ? document.getElementById('reports-analytics')?.scrollIntoView({ behavior: 'smooth', block: 'start' }) : navigate(item.path)}
+          className="group flex min-w-0 flex-1 items-center gap-3 rounded-lg p-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500">
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-violet-500/10 text-violet-600"><Icon size={19} /></span>
+          <span className="min-w-0 flex-1"><span className="block text-sm font-bold text-ink">{tReport(item.label, language)}</span><span className="mt-1 block text-xs leading-relaxed text-sub">{tReport(item.detail, language)}</span></span>
+          <ArrowRight size={16} className="shrink-0 text-faint transition-transform group-hover:translate-x-1" />
+        </button>
+        <button type="button" onClick={() => toggleFavorite(item.path)} aria-pressed={favorite}
+          aria-label={(favorite ? 'Remove favorite: ' : 'Add favorite: ') + item.label}
+          title={favorite ? 'Remove from favorites' : 'Add to favorites'}
+          className="self-center rounded-lg p-2 text-amber-500 hover:bg-amber-500/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500">
+          <Star size={17} fill={favorite ? 'currentColor' : 'none'} />
+        </button>
+      </div>
+    );
   };
 
   return (
@@ -785,35 +842,47 @@ export default function Reports() {
 
       {user?.role === 'admin' && (
         <section className="card p-5 mb-6 no-print" aria-label="Report Center">
-          <div className="flex flex-wrap items-end justify-between gap-2 mb-5">
+          <div className="flex flex-wrap items-end justify-between gap-2 mb-4">
             <div><h2 className="text-lg font-extrabold text-ink">{tReport('Report Center', language)}</h2><p className="text-sm text-sub mt-1">{tReport('Choose a section to open the report or business records you need.', language)}</p></div>
-            <Badge tone="blue">{reportGroups.reduce((n, group) => n + group.items.filter(canOpenReportItem).length, 0)} available views</Badge>
+            <Badge tone="blue">{availableReportCount} {tReport('available report links', language)}</Badge>
           </div>
-          <div className="space-y-5">
-            {reportGroups.map(group => {
-              const available = group.items.filter(canOpenReportItem);
-              if (!available.length) return null;
-              return (
-                <section key={group.title}>
-                  <div className="flex items-center gap-3 mb-3"><div className="h-px flex-1 bg-line" /><div className="text-xs font-extrabold uppercase tracking-wider text-sub">{tReport(group.title, language)}</div><div className="h-px flex-1 bg-line" /></div>
-                  <p className="text-xs text-faint mb-3 text-center">{tReport(group.description, language)}</p>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
-                    {available.map(item => {
-                      const Icon = item.icon;
-                      return (
-                        <button key={item.label} type="button"
-                          onClick={() => ('current' in item && item.current) ? document.getElementById('reports-analytics')?.scrollIntoView({ behavior: 'smooth', block: 'start' }) : navigate(item.path)}
-                          className="group flex items-center gap-3 rounded-xl border border-line bg-raised/60 p-4 text-left transition-all hover:border-violet-500/50 hover:bg-violet-500/[0.06] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500">
-                          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-violet-500/10 text-violet-600"><Icon size={20} /></span>
-                          <span className="min-w-0 flex-1"><span className="block text-sm font-bold text-ink">{tReport(item.label, language)}</span><span className="mt-1 block text-xs leading-relaxed text-sub">{tReport(item.detail, language)}</span></span>
-                          <ArrowRight size={16} className="shrink-0 text-faint transition-transform group-hover:translate-x-1" />
-                        </button>
-                      );
-                    })}
-                  </div>
-                </section>
-              );
-            })}
+          <label className="relative mb-4 block">
+            <Search size={17} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-faint" />
+            <input value={reportSearch} onChange={event => setReportSearch(event.target.value)} placeholder={tReport('Search reports by name, topic or keyword...', language)}
+              aria-label={tReport('Search reports by name, topic or keyword...', language)}
+              className="input w-full pl-10 pr-10" />
+            {reportSearch && <button type="button" onClick={() => setReportSearch('')} aria-label="Clear report search" className="absolute right-3 top-1/2 -translate-y-1/2 text-faint hover:text-ink">×</button>}
+          </label>
+          <div className="flex flex-wrap gap-2 mb-5" aria-label="Report categories">
+            <button type="button" onClick={() => setActiveReportCategory('All Reports')} aria-pressed={activeReportCategory === 'All Reports'}
+              className={'rounded-full border px-3 py-1.5 text-xs font-semibold ' + (activeReportCategory === 'All Reports' ? 'border-violet-500 bg-violet-500/10 text-violet-700' : 'border-line text-sub')}>
+              {tReport('All Reports', language)} · {availableReportCount}
+            </button>
+            {availableReportGroups.map(group => (
+              <button key={group.title} type="button" onClick={() => setActiveReportCategory(group.title)} aria-pressed={activeReportCategory === group.title}
+                className={'rounded-full border px-3 py-1.5 text-xs font-semibold ' + (activeReportCategory === group.title ? 'border-violet-500 bg-violet-500/10 text-violet-700' : 'border-line text-sub')}>
+                {tReport(group.title, language)} · {group.items.length}
+              </button>
+            ))}
+          </div>
+          {favoriteItems.length > 0 && !deferredReportSearch && activeReportCategory === 'All Reports' && (
+            <section className="mb-5 rounded-xl border border-amber-400/40 bg-amber-400/5 p-4">
+              <div className="mb-3 flex items-center gap-2"><Star size={16} className="text-amber-500" fill="currentColor" /><h3 className="text-sm font-bold text-ink">{tReport('Pinned Reports', language)}</h3><span className="text-xs text-faint">({favoriteItems.length})</span></div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-2">{favoriteItems.map(renderReportCard)}</div>
+            </section>
+          )}
+          <div className="space-y-3">
+            {visibleReportGroups.map(group => (
+              <details key={group.title} open={Boolean(deferredReportSearch) || activeReportCategory === group.title}
+                className="rounded-xl border border-line p-3">
+                <summary className="flex cursor-pointer list-none items-center gap-3 rounded-lg px-2 py-2 hover:bg-raised focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500">
+                  <span className="min-w-0 flex-1"><span className="block text-sm font-extrabold text-ink">{tReport(group.title, language)}</span><span className="mt-0.5 block text-xs text-sub">{tReport(group.description, language)}</span></span>
+                  <Badge>{group.items.length} {tReport('reports', language)}</Badge>
+                </summary>
+                <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-2 pt-3">{group.items.map(renderReportCard)}</div>
+              </details>
+            ))}
+            {visibleReportGroups.length === 0 && <div className="rounded-xl border border-dashed border-line p-6 text-center text-sm text-sub">{tReport('No reports match your search.', language)}</div>}
           </div>
           <p className="mt-4 text-xs text-sub">Detailed report views are Admin-only until server-enforced branch-level report isolation is verified.</p>
         </section>
