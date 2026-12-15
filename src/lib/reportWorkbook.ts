@@ -10,6 +10,7 @@ export interface ReportSheetInput {
   dateColumns?: number[];
   moneyColumns?: number[];
   numberColumns?: number[];
+  percentColumns?: number[];
 }
 
 const HEADER_STYLE: CellStyle = {
@@ -22,6 +23,7 @@ const HEADER_STYLE: CellStyle = {
 const DATE_FORMAT = 'yyyy-mm-dd hh:mm';
 const MONEY_FORMAT = '#,##0.00;[Red](#,##0.00)';
 const NUMBER_FORMAT = '#,##0.##';
+const PERCENT_FORMAT = '0.00%';
 const MAX_EXCEL_ROWS = 1_048_576;
 
 function excelColumnName(columnCount: number): string {
@@ -60,6 +62,9 @@ function toExcelSheet(input: ReportSheetInput): ExcelData {
     }
     for (const column of input.numberColumns ?? []) {
       styles[`${excelRow}-${column}`] = { numberFormat: NUMBER_FORMAT };
+    }
+    for (const column of input.percentColumns ?? []) {
+      styles[`${excelRow}-${column}`] = { numberFormat: PERCENT_FORMAT };
     }
   });
 
