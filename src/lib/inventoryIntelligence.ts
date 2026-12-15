@@ -117,7 +117,7 @@ export function buildInventoryIntelligence(
         stockCostValue: Number.isFinite(stockCostValue) ? stockCostValue : null,
         lastSoldAt: lastSold === undefined ? null : new Date(lastSold).toISOString(),
         lastReturnedAt: lastReturned === undefined ? null : new Date(lastReturned).toISOString(),
-        daysSinceLastStockActivity,
+        daysSinceLastStockActivity: daysSinceStockActivity,
         ageSource,
       };
     });
