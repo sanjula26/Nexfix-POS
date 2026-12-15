@@ -38,6 +38,13 @@ const getReportDateDefaults = (reportType: string, now: Date) => {
     to: futureWindow ? dkey(new Date(now.getTime() + 30 * 86400000)) : today,
   };
 };
+const REPORT_TYPES_USING_FILTERED_SALES = new Set([
+  'item-wise-sales', 'item-sales-date-range', 'item-wise-profits', 'cashier-wise-sales',
+  'payment-breakdown', 'sales-by-hour', 'date-wise-profits', 'member-wise-sales',
+  'category-wise-sales', 'supplier-wise-sales', 'grn-selling',
+]);
+const REPORT_TYPES_USING_RECEIVED_PURCHASES = new Set(['grn-selling', 'supplier-purchase-history']);
+
 const inDateRange = (value: string, from: string, to: string) => {
   const day = dkey(value);
   return (!from || day >= from) && (!to || day <= to);
@@ -106,8 +113,14 @@ export default function ReportView() {
   };
 
   const dataset = useMemo<Dataset>(() => {
-    const sales = state.sales.filter(sale => isRevenueBearingSale(sale) && inDateRange(sale.date, from, to));
-    const purchases = state.purchases.filter(purchase => purchase.status === 'received' && inDateRange(purchase.processedAt || purchase.date, from, to));
+    // Only build date-filtered transaction arrays for report types that consume them.
+    // Many reports use their own domain helpers or snapshots and should not scan every bill/PO.
+    const sales = REPORT_TYPES_USING_FILTERED_SALES.has(reportType)
+      ? state.sales.filter(sale => isRevenueBearingSale(sale) && inDateRange(sale.date, from, to))
+      : [];
+    const purchases = REPORT_TYPES_USING_RECEIVED_PURCHASES.has(reportType)
+      ? state.purchases.filter(purchase => purchase.status === 'received' && inDateRange(purchase.processedAt || purchase.date, from, to))
+      : [];
     const groupedItems = () => {
       const map = new Map<string, { name: string; qty: number; revenue: number; cost: number; profit: number }>();
       sales.forEach(sale => sale.items.forEach(item => {
