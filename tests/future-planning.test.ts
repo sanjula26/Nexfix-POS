@@ -93,3 +93,24 @@ test('only completed sales inside the selected date window contribute', () => {
   assert.equal(result.rows[0].unitsSold, 3);
   assert.equal(result.rows[0].confidence, 'low');
 });
+
+test('allocates legacy exchange returns once across duplicate product lines', () => {
+  const legacyExchange = {
+    id: 'ex-legacy', exNo: 'EX-LEGACY', date: '2026-12-12T10:00:00.000Z', billNo: 'B-DUP',
+    customerName: 'Customer', reason: 'Legacy return without item index',
+    items: [{ productId: 'p1', name: 'Laptop Charger', qty: 3, amount: 4500 }],
+    refund: 0, additional: 0, by: 'Admin',
+  } as Exchange;
+  const duplicateLineSale = sale({
+    billNo: 'B-DUP',
+    items: [
+      { productId: 'p1', name: 'Laptop Charger', qty: 2, price: 1500, cost: 1000 },
+      { productId: 'p1', name: 'Laptop Charger', qty: 2, price: 1500, cost: 1000 },
+    ],
+  });
+  const result = buildFuturePlanning(
+    [product()], [duplicateLineSale], [legacyExchange],
+    new Date('2026-12-15T12:00:00.000Z'), 90,
+  );
+  assert.equal(result.rows[0].unitsSold, 1);
+});
