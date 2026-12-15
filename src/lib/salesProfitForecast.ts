@@ -1,5 +1,5 @@
 import type { Sale } from './types';
-import { isRevenueBearingSale } from './reporting';
+import { isRevenueBearingSale } from './reporting.ts';
 
 export type SalesProfitForecastConfidence = 'high' | 'medium' | 'low' | 'insufficient-history';
 
