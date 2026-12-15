@@ -622,16 +622,31 @@ test('sales period comparison rejects invalid ranges and derives the all-history
   assert.equal(allHistory.previousYearTo, '2025-01-20');
 });
 
-test('sales period comparison clamps leap day when mapping the same calendar dates to a non-leap year', () => {
-  const sale = {
-    id: 'leap-day', billNo: 'LEAP-001', date: '2024-02-29T10:00:00.000Z',
-    cashierId: 'cashier', cashierName: 'Cashier', customerName: 'Customer',
-    items: [], subtotal: 100, discount: 0, tax: 0, total: 100,
-    payment: 'cash', amountPaid: 100, change: 0, profit: 20, status: 'completed',
-  } as Sale;
-  const result = buildSalesPeriodComparison([sale], [], '2024-02-28', '2024-02-29');
+test('sales period comparison preserves the window length when a leap-day range maps to a non-leap year', () => {
+  const sales = [
+    {
+      id: 'leap-day', billNo: 'LEAP-001', date: '2024-02-29T10:00:00.000Z',
+      cashierId: 'cashier', cashierName: 'Cashier', customerName: 'Customer',
+      items: [], subtotal: 100, discount: 0, tax: 0, total: 100,
+      payment: 'cash', amountPaid: 100, change: 0, profit: 20, status: 'completed',
+    },
+    {
+      id: 'prior-feb', billNo: 'PRIOR-028', date: '2023-02-28T10:00:00.000Z',
+      cashierId: 'cashier', cashierName: 'Cashier', customerName: 'Customer',
+      items: [], subtotal: 100, discount: 0, tax: 0, total: 100,
+      payment: 'cash', amountPaid: 100, change: 0, profit: 20, status: 'completed',
+    },
+    {
+      id: 'prior-mar', billNo: 'PRIOR-001', date: '2023-03-01T10:00:00.000Z',
+      cashierId: 'cashier', cashierName: 'Cashier', customerName: 'Customer',
+      items: [], subtotal: 200, discount: 0, tax: 0, total: 200,
+      payment: 'cash', amountPaid: 200, change: 0, profit: 40, status: 'completed',
+    },
+  ] as Sale[];
+  const result = buildSalesPeriodComparison(sales, [], '2024-02-28', '2024-02-29');
   assert.ok(result);
   assert.equal(result.previousYearFrom, '2023-02-28');
-  assert.equal(result.previousYearTo, '2023-02-28');
-  assert.equal(result.previousYear.bills, 0);
+  assert.equal(result.previousYearTo, '2023-03-01');
+  assert.equal(result.previousYear.bills, 2);
+  assert.equal(result.previousYear.grossBillSales, 300);
 });
