@@ -291,7 +291,14 @@ const translations: Record<string, string> = Object.fromEntries([
   ["Rows per page", "පිටුවකට පේළි"],
   ["Updating results...", "ප්‍රතිඵල යාවත්කාලීන වෙමින්..."],
   ["Print current page / Save PDF", "වත්මන් පිටුව මුද්‍රණය / PDF සුරකින්න"],
-  ["Exports include all filtered rows; the table and PDF preview show the current page.", "CSV, JSON සහ HTML export වල පෙරූ සියලු පේළි ඇතුළත් වේ; table සහ PDF preview පෙන්වන්නේ වත්මන් පිටුව පමණි."]
+  ["Exports include all filtered rows; the table and PDF preview show the current page.", "CSV, JSON සහ HTML export වල පෙරූ සියලු පේළි ඇතුළත් වේ; table සහ PDF preview පෙන්වන්නේ වත්මන් පිටුව පමණි."],
+  ["Recorded Tax Summary", "වාර්තාගත බදු සාරාංශය"],
+  ["Saved tax amounts by bill and date; operational summary, not a VAT return", "බිල්පත සහ දිනය අනුව සුරක්ෂිත බදු මුදල්; මෙය මෙහෙයුම් සාරාංශයක් මිස VAT වාර්තාවක් නොවේ"],
+  ["A date-range summary of the tax amounts saved on completed and exchanged POS bills.", "සම්පූර්ණ කළ සහ හුවමාරු කළ POS බිල්පත්වල සුරක්ෂිත බදු අගයන් දින පරාසය අනුව සාරාංශ කරයි."],
+  ["This report totals only the Sale.tax values stored on recognized sales. It does not calculate line-level taxable supplies, tax rates, TIN compliance, credit-note/refund tax adjustments or a VAT return. Refunded and reversed bills are excluded; later refunds against older bills do not reduce the originally recorded tax value here. Use this as an operational POS summary only, not for statutory filing.", "මෙම වාර්තාව ගණනය කරන්නේ පිළිගත් විකුණුම් බිල්පත්වල සුරක්ෂිත Sale.tax අගයන් පමණි. භාණ්ඩ පේළි අනුව බදු අය කළ හැකි වටිනාකම, බදු අනුපාත, TIN නීතිමය අනුකූලතාව, Credit Note/Refund බදු සංශෝධන හෝ VAT return එකක් මෙය ගණනය නොකරයි. ආපසු ගෙවූ සහ අවලංගු කළ බිල්පත් ඉවත් කර ඇත. පැරණි බිල්පතකට පසුව කළ ආපසු ගෙවීමක් මෙහි මුල් බදු අගය අඩු නොකරයි. මෙය POS මෙහෙයුම් සාරාංශයක් පමණක් වන අතර නීතිමය ගොනු කිරීම සඳහා භාවිතා නොකරන්න."],
+  ["Bill Total", "බිල් එකතුව"],
+  ["Recorded Tax", "සුරක්ෂිත බදු මුදල"],
+  ["Bill", "බිල්පත"]
 ]) as Record<string, string>;
 
 export const tReport = (value: string, language: ReportLanguage): string =>
