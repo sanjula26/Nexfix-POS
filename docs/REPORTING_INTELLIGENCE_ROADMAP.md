@@ -151,3 +151,30 @@ Crystal Reports remains a separate Windows x64/.NET Framework helper integration
 - This is an operational report, not a statutory/audited P&L. It excludes costs not entered as POS expenses, payroll not recorded as expenses, depreciation, financing, tax adjustments and later refund cost changes. It does not recalculate historical profit using today's product cost.
 - Added unit tests for completed/exchanged/refunded status handling, date filtering, expense-only days and zero-sales margins. The new test is included in the test:domain CI command.
 - Excel workbook percentage columns use an explicit percentage number format. Native XLSX remains a multi-sheet Report Center export; detailed report pages continue to offer CSV/JSON/HTML and Print/Save PDF rather than a per-detail XLSX button.
+
+
+## Report navigation and responsiveness — 2026-12-15
+
+### Easier report discovery
+
+- Reorganized the 51 Report Center shortcuts into seven practical categories: Sales & Billing; Profit & Finance; Inventory & Stock; Purchases & Suppliers; Customers & Credit; Repairs & Warranty; Cash, Security & Audit.
+- Added bilingual search by report name, description and category; matches English and the available Sinhala translations. Category chips narrow the list. Collapsible category sections reduce visual clutter.
+- Added locally saved star/favourite shortcuts for frequently opened reports. Favourites are stored on the current Windows/POS installation and are not synced between shop PCs.
+- Preserved existing route targets and role gates. The 40 detailed `/reports/view/*` routes remain Admin-only while server-enforced branch isolation Issue #259 is unresolved; navigation changes do not widen permissions.
+
+### Large report handling
+
+- Detailed report tables default to 50 visible rows, with 25 / 50 / 100 / 250 row choices and bounded previous/next/first/last navigation.
+- Search filtering uses React `useDeferredValue` so result-list rendering can yield to typing; only the visible page rows are localized and placed in the DOM. Full-row localization is deferred until the operator explicitly exports CSV, JSON or HTML.
+- CSV, JSON and HTML exports include all currently filtered rows. The built-in Print / Save PDF preview explicitly prints the current page only, so operators are not misled about omitted pages.
+- ReportView now skips building the date-filtered sales/purchase arrays for report types that do not use those arrays; this avoids scanning all bills and received purchase orders for unrelated reports such as Audit History, repairs, warranty, credit and stock snapshots.
+- The Reports overview reuses memoized expense date-range arrays instead of rebuilding them on every state change.
+- Added regression tests for pagination bounds/empty results, seven category integrity, unique shortcut targets and exact one-to-one mapping of the 40 detailed Report Center links to the 40 ReportView cases.
+
+### Performance rationale and acceptance boundaries
+
+- React guidance explains that `useDeferredValue` can keep a controlled input responsive while a slow list render updates at lower priority; it is not a substitute for measuring the work itself: https://react.dev/reference/react/useDeferredValue.
+- web.dev recommends keeping main-thread tasks short and optimizing interaction latency. The INP good target is 200 ms or less at the 75th percentile; actual shop-PC performance still needs profiling with realistic local sales, audit and IMEI histories: https://web.dev/articles/optimize-inp and https://web.dev/articles/optimize-long-tasks.
+- React's performance guidance recommends windowing for very long lists. This first pass uses 50-row pagination instead of adding a new virtualized-table dependency; if real shop data still produces slow first-page preparation, profile and add row virtualization in a separate tested change: https://legacy.reactjs.org/docs/optimizing-performance.html.
+- No numeric load-time improvement is claimed yet: CI checks correctness and Windows packaging, not real operator-perceived load speed. Physical Windows shop-PC profiling is still required.
+- English remains the default language. Sinhala translations cover the Report Center, common report labels, navigation, pagination and many workbook headings; long narrative notes and uncommon field values may remain in English where no safe translation has been verified.
