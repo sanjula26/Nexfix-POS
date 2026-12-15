@@ -12,8 +12,9 @@ export interface InventoryIntelligenceRow {
   unitCost: number | null;
   stockCostValue: number | null;
   lastSoldAt: string | null;
-  daysSinceLastSale: number | null;
-  ageSource: 'last-sale' | 'product-created' | 'unknown';
+  lastReturnedAt: string | null;
+  daysSinceLastStockActivity: number | null;
+  ageSource: 'last-sale' | 'last-return' | 'product-created' | 'unknown';
 }
 
 export interface InventoryIntelligenceSummary {
@@ -57,6 +58,17 @@ export function buildInventoryIntelligence(
     }
   }
 
+  const lastReturnedByProduct = new Map<string, number>();
+  for (const exchange of exchanges) {
+    const returnedAt = Date.parse(exchange.date);
+    if (!Number.isFinite(returnedAt)) continue;
+    for (const item of exchange.items || []) {
+      if (!item.productId || !Number.isFinite(item.qty) || item.qty <= 0) continue;
+      const previous = lastReturnedByProduct.get(item.productId);
+      if (previous === undefined || returnedAt > previous) lastReturnedByProduct.set(item.productId, returnedAt);
+    }
+  }
+
   const lastSoldByProduct = new Map<string, number>();
   for (const sale of sales) {
     if (sale.status !== 'completed' || !Number.isFinite(Date.parse(sale.date))) continue;
@@ -79,10 +91,16 @@ export function buildInventoryIntelligence(
     .filter(product => Number.isFinite(product.stock))
     .map(product => {
       const lastSold = lastSoldByProduct.get(product.id);
+      const lastReturned = lastReturnedByProduct.get(product.id);
       const created = Date.parse(product.createdAt);
       const hasCreated = Number.isFinite(created);
-      const ageBase = lastSold ?? (hasCreated ? created : null);
-      const days = ageBase === null ? null : Math.max(0, Math.floor((asOf.getTime() - ageBase) / 86400000));
+      const latestStockActivity = Math.max(lastSold ?? Number.NEGATIVE_INFINITY, lastReturned ?? Number.NEGATIVE_INFINITY);
+      const hasStockActivity = Number.isFinite(latestStockActivity);
+      const ageBase = hasStockActivity ? latestStockActivity : hasCreated ? created : null;
+      const daysSinceStockActivity = ageBase === null ? null : Math.max(0, Math.floor((asOf.getTime() - ageBase) / 86400000));
+      const ageSource = hasStockActivity
+        ? lastSold !== undefined && lastSold >= (lastReturned ?? Number.NEGATIVE_INFINITY) ? 'last-sale' as const : 'last-return' as const
+        : hasCreated ? 'product-created' as const : 'unknown' as const;
       const validCost = Number.isFinite(product.cost) && product.cost >= 0;
       const reorderLevel = Number.isFinite(product.reorderLevel) && product.reorderLevel > 0 ? product.reorderLevel : 0;
       const stockCostValue = product.stock > 0 && validCost ? product.stock * product.cost : null;
@@ -98,14 +116,15 @@ export function buildInventoryIntelligence(
         unitCost: product.stock > 0 && validCost ? product.cost : null,
         stockCostValue: Number.isFinite(stockCostValue) ? stockCostValue : null,
         lastSoldAt: lastSold === undefined ? null : new Date(lastSold).toISOString(),
-        daysSinceLastSale: days,
-        ageSource: lastSold !== undefined ? 'last-sale' as const : hasCreated ? 'product-created' as const : 'unknown' as const,
+        lastReturnedAt: lastReturned === undefined ? null : new Date(lastReturned).toISOString(),
+        daysSinceLastStockActivity,
+        ageSource,
       };
     });
 
   const rows = allRows
     .filter(row => row.stock > 0)
-    .sort((a, b) => (b.daysSinceLastSale ?? -1) - (a.daysSinceLastSale ?? -1));
+    .sort((a, b) => (b.daysSinceLastStockActivity ?? -1) - (a.daysSinceLastStockActivity ?? -1));
   const activeProductIds = new Set(products.filter(product => product.active).map(product => product.id));
   const lowStock = allRows
     .filter(row => activeProductIds.has(row.productId) && row.reorderLevel > 0 && row.stock > 0 && row.stock <= row.reorderLevel)
@@ -114,8 +133,8 @@ export function buildInventoryIntelligence(
     .filter(row => activeProductIds.has(row.productId) && row.reorderLevel > 0 && row.stock <= 0)
     .sort((a, b) => a.stock - b.stock);
 
-  const aged = (days: number) => rows.filter(row => row.daysSinceLastSale !== null && row.daysSinceLastSale >= days);
-  const neverSold = rows.filter(row => row.lastSoldAt === null && row.ageSource === 'product-created');
+  const aged = (days: number) => rows.filter(row => row.daysSinceLastStockActivity !== null && row.daysSinceLastStockActivity >= days);
+  const neverSold = rows.filter(row => row.lastSoldAt === null && row.lastReturnedAt === null && row.ageSource === 'product-created');
   return {
     stockUnits: rows.reduce((sum, row) => sum + row.stock, 0),
     valuedStockCost: rows.reduce((sum, row) => sum + (row.stockCostValue ?? 0), 0),
