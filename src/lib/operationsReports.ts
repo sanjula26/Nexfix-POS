@@ -1,5 +1,6 @@
-import type { Customer, DaySession, Expense, InventoryUnit, Product, RepairJob, ReverseRequest, Sale, WarrantyClaim } from './types';
+import type { Customer, DaySession, Expense, InventoryUnit, Product, Purchase, PurchaseReturn, RepairJob, ReverseRequest, Sale, WarrantyClaim } from './types';
 import type { CustomerCreditPayment } from './customerCredit.ts';
+import type { SupplierPayment } from './supplierPayments.ts';
 import type { InventoryTransaction } from './inventoryLedger.ts';
 import { getOpenCreditInvoiceBalance } from './customerCredit.ts';
 import { isRevenueBearingSale } from './reporting.ts';
@@ -301,6 +302,62 @@ export function buildCustomerStatementRows(
   for (const sale of sales) if (sale.customerId && sale.customerName && !customerNames.has(sale.customerId)) customerNames.set(sale.customerId, sale.customerName);
   return rows.map(row => ({ ...row, customerName: customerNames.get(row.customerId) || row.customerName }))
     .sort((a, b) => a.date.localeCompare(b.date) || a.customerName.localeCompare(b.customerName) || a.reference.localeCompare(b.reference) || a.id.localeCompare(b.id));
+}
+
+
+export interface SupplierPayableAgeingRow {
+  id: string;
+  supplierId: string;
+  supplierName: string;
+  purchaseOrder: string;
+  supplierInvoiceNo: string;
+  receivedAt: string;
+  invoiceTotal: number;
+  returnValue: number;
+  linkedPayments: number;
+  outstanding: number;
+  daysSinceReceived: number;
+  ageBand: string;
+}
+
+/** Groups received supplier invoices by age since GRN receipt, not contractual due date. */
+export function getSupplierPayableAgeingBand(daysSinceReceived: number): string {
+  if (!Number.isFinite(daysSinceReceived) || daysSinceReceived < 0) return 'Unknown';
+  if (daysSinceReceived <= 30) return '0–30 days';
+  if (daysSinceReceived <= 60) return '31–60 days';
+  if (daysSinceReceived <= 90) return '61–90 days';
+  if (daysSinceReceived <= 120) return '91–120 days';
+  return '121+ days';
+}
+
+/**
+ * Invoice-linked payable ageing only. Payments without purchaseId are not guessed
+ * against invoices and must be reconciled separately in the supplier account ledger.
+ */
+export function buildSupplierPayableAgeingRows(
+  purchases: readonly Purchase[],
+  payments: readonly SupplierPayment[],
+  purchaseReturns: readonly PurchaseReturn[],
+  from: string,
+  to: string,
+  today: string,
+): SupplierPayableAgeingRow[] {
+  return purchases.filter(purchase => purchase.status === 'received').map(purchase => {
+    const receivedAt = purchase.processedAt || purchase.date;
+    const returnValue = purchaseReturns.filter(item => item.purchaseId === purchase.id && item.supplierId === purchase.supplierId)
+      .reduce((sum, item) => sum + safeMoney(item.total), 0);
+    const linkedPayments = payments.filter(payment => payment.purchaseId === purchase.id && payment.supplierId === purchase.supplierId)
+      .reduce((sum, payment) => sum + safeMoney(payment.amount), 0);
+    const outstanding = Math.max(0, Math.round((safeMoney(purchase.total) - returnValue - linkedPayments) * 100) / 100);
+    return {
+      id: purchase.id, supplierId: purchase.supplierId, supplierName: purchase.supplierName,
+      purchaseOrder: purchase.poNo, supplierInvoiceNo: purchase.supplierInvoiceNo || '',
+      receivedAt, invoiceTotal: safeMoney(purchase.total), returnValue, linkedPayments,
+      outstanding, daysSinceReceived: Math.max(0, daysBetween(receivedAt, today)),
+      ageBand: getSupplierPayableAgeingBand(Math.max(0, daysBetween(receivedAt, today))),
+    };
+  }).filter(row => row.outstanding > 0.009 && inRange(row.receivedAt, from, to))
+    .sort((a, b) => b.receivedAt.localeCompare(a.receivedAt) || a.supplierName.localeCompare(b.supplierName));
 }
 
 
