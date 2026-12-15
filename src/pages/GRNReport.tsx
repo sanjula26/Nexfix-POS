@@ -25,7 +25,7 @@ export default function GRNReport() {
     const today = new Date();
     return { from: dkey(new Date(today.getTime() - 29 * 86400000)), to: dkey(today) };
   });
-  const [from, to] = useMemo(() => period === 'custom' ? [new Date(custom.from + 'T00:00:00'), new Date(custom.to + 'T23:59:59.999')] : periodRange(period, custom), [period, custom]);
+  const [from, to] = useMemo(() => period === 'custom' ? [new Date(custom.from + 'T00:00:00'), new Date(custom.to + 'T23:59:59.999')] : periodRange(period, custom, state.settings.systemStartDate), [period, custom, state.settings.systemStartDate]);
 
   const rows = useMemo(() => {
     const q = search.trim().toLowerCase();
