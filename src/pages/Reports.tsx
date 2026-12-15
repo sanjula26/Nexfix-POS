@@ -32,6 +32,7 @@ import {
   buildCustomerSalesReturnRows, buildRefundReversalRows, buildStockAdjustmentRows, buildSupplierAccountStatementRows, buildSalesPeriodComparison, buildCashierPeriodComparison,
 } from '../lib/operationsReports';
 import { buildSupplierPurchasingSummary } from '../lib/supplierPurchasingReport';
+import { useReportLanguage, tReport } from '../lib/reportLanguage';
 
 const PRIMARY: { key: PeriodKey; label: string }[] = [
   { key: 'today', label: 'Today' },
@@ -54,6 +55,7 @@ const endOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate(
 
 export default function Reports() {
   const { state, user, can } = usePOS();
+  const { language, setLanguage } = useReportLanguage();
   const navigate = useNavigate();
   const [period, setPeriod] = useState<PeriodKey>('week');
   const [reportNow] = useState(() => new Date());
@@ -256,6 +258,11 @@ export default function Reports() {
         return Number.isFinite(parsed.getTime()) ? parsed : value;
       };
       const safeNumber = (value: number) => Number.isFinite(value) ? value : 0;
+      const profitLossDaily = new Map<string, { bills:number; sales:number; grossProfit:number; expenses:number }>();
+      salesA.forEach(sale=>{const day=dkey(sale.date);const row=profitLossDaily.get(day)||{bills:0,sales:0,grossProfit:0,expenses:0};row.bills+=1;row.sales+=sale.total;row.grossProfit+=sale.profit;profitLossDaily.set(day,row);});
+      expensesA.forEach(expense=>{const day=dkey(expense.date);const row=profitLossDaily.get(day)||{bills:0,sales:0,grossProfit:0,expenses:0};row.expenses+=expense.amount;profitLossDaily.set(day,row);});
+      const profitLossSales=salesA.reduce((sum,sale)=>sum+sale.total,0), profitLossGross=salesA.reduce((sum,sale)=>sum+sale.profit,0), profitLossExpenses=expensesA.reduce((sum,expense)=>sum+expense.amount,0);
+      const profitLossRows=[['TOTAL','Selected period',salesA.length,profitLossSales,profitLossGross,profitLossExpenses,profitLossGross-profitLossExpenses,profitLossSales>0?profitLossGross/profitLossSales:null,profitLossSales>0?(profitLossGross-profitLossExpenses)/profitLossSales:null],...[...profitLossDaily.entries()].sort((a,b)=>a[0].localeCompare(b[0])).map(([day,row])=>['DAILY',excelDate(day),row.bills,row.sales,row.grossProfit,row.expenses,row.grossProfit-row.expenses,row.sales>0?row.grossProfit/row.sales:null,row.sales>0?(row.grossProfit-row.expenses)/row.sales:null]);
       const paymentTotals = new Map<string, number>();
       salesA.forEach(sale => {
         const legs = sale.payments && sale.payments.length > 1
@@ -405,6 +412,12 @@ export default function Reports() {
           headers: ['Day', 'Revenue (LKR)', 'Recorded Profit (LKR)', 'Compare Revenue (LKR)', 'Compare Profit (LKR)'],
           rows: daily.map(row => [row.d, safeNumber(row.revenue), safeNumber(row.profit), row.compareRevenue === null ? null : safeNumber(row.compareRevenue), row.compareProfit === null ? null : safeNumber(row.compareProfit)]),
           moneyColumns: [1, 2, 3, 4],
+        },
+        {
+          name: 'Profit & Loss Summary',
+          headers: ['Section','Date','Bills','Sales (Bill Total) (LKR)','Recorded Gross Profit (LKR)','Operating Expenses (LKR)','Net Operating Result (LKR)','Gross Margin %','Net Margin %'],
+          rows: profitLossRows,
+          dateColumns: [1], numberColumns: [2], moneyColumns: [3,4,5,6],
         },
         {
           name: 'Expenses',
@@ -706,6 +719,7 @@ export default function Reports() {
     { title: 'Profit Reports', description: 'Gross profit based on recorded sale line costs and prices', items: [
       { label: 'Item Wise Profits', detail: 'Gross profit grouped by product', path: '/reports/view/item-wise-profits', permission: 'page:reports', icon: TrendingUp },
       { label: 'Date Wise Profits', detail: 'Recorded profit grouped by sale date', path: '/reports/view/date-wise-profits', permission: 'page:reports', icon: CalendarDays },
+      { label: 'Profit & Loss Summary', detail: 'Recorded gross profit less recorded shop expenses, with daily breakdown', path: '/reports/view/profit-and-loss', permission: 'page:reports', icon: Wallet },
       { label: 'Sales & Profit Analytics', detail: 'Charts and trends for the selected reporting period', path: '#analytics', permission: 'page:reports', icon: TrendingUp, current: true },
       { label: 'Sales & Profit Outlook', detail: '30/60/90-day baseline bill-total (ex tax) and recorded gross-profit outlook from 180 days of sales history', path: '/reports/view/sales-profit-forecast', permission: 'page:reports', icon: TrendingUp },
       { label: 'Balance Sheet Overview', detail: 'Limited POS balance snapshot — not a full accounting statement', path: '/reports/view/balance-overview', permission: 'page:reports', icon: Landmark },
@@ -752,10 +766,11 @@ export default function Reports() {
       <div className="flex flex-wrap items-start justify-between gap-4 mb-6">
         <div>
           <Badge tone="violet" className="uppercase mb-2"><BarChart3 size={11} /> Analytics</Badge>
-          <h1 className="text-[26px] sm:text-3xl font-extrabold text-ink tracking-tight">Reports &amp; Analytics</h1>
+          <h1 className="text-[26px] sm:text-3xl font-extrabold text-ink tracking-tight">{tReport('Reports & Analytics', language)}</h1>
           <p className="text-sm text-sub mt-1">Sales, profit, inventory insights with date picker</p>
         </div>
         <div className="flex flex-wrap gap-2">
+          <div className="inline-flex rounded-lg border border-line p-1" aria-label="Report language"><button type="button" className={'px-2 py-1 text-xs rounded ' + (language === 'en' ? 'bg-violet-600 text-white' : 'text-sub')} onClick={() => setLanguage('en')}>English</button><button type="button" className={'px-2 py-1 text-xs rounded ' + (language === 'si' ? 'bg-violet-600 text-white' : 'text-sub')} onClick={() => setLanguage('si')}>සිංහල</button></div>
           <ReportPrintButton />
           <button className="btn btn-outline-emerald bg-surface" onClick={exportCsv}>
             <Download size={15} /> Export CSV
@@ -772,7 +787,7 @@ export default function Reports() {
       {user?.role === 'admin' && (
         <section className="card p-5 mb-6 no-print" aria-label="Report Center">
           <div className="flex flex-wrap items-end justify-between gap-2 mb-5">
-            <div><h2 className="text-lg font-extrabold text-ink">Report Center</h2><p className="text-sm text-sub mt-1">Choose a section to open the report or business records you need.</p></div>
+            <div><h2 className="text-lg font-extrabold text-ink">{tReport('Report Center', language)}</h2><p className="text-sm text-sub mt-1">{tReport('Choose a section to open the report or business records you need.', language)}</p></div>
             <Badge tone="blue">{reportGroups.reduce((n, group) => n + group.items.filter(canOpenReportItem).length, 0)} available views</Badge>
           </div>
           <div className="space-y-5">
@@ -781,7 +796,7 @@ export default function Reports() {
               if (!available.length) return null;
               return (
                 <section key={group.title}>
-                  <div className="flex items-center gap-3 mb-3"><div className="h-px flex-1 bg-line" /><div className="text-xs font-extrabold uppercase tracking-wider text-sub">{group.title}</div><div className="h-px flex-1 bg-line" /></div>
+                  <div className="flex items-center gap-3 mb-3"><div className="h-px flex-1 bg-line" /><div className="text-xs font-extrabold uppercase tracking-wider text-sub">{tReport(group.title, language)}</div><div className="h-px flex-1 bg-line" /></div>
                   <p className="text-xs text-faint mb-3 text-center">{group.description}</p>
                   <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
                     {available.map(item => {
@@ -791,7 +806,7 @@ export default function Reports() {
                           onClick={() => ('current' in item && item.current) ? document.getElementById('reports-analytics')?.scrollIntoView({ behavior: 'smooth', block: 'start' }) : navigate(item.path)}
                           className="group flex items-center gap-3 rounded-xl border border-line bg-raised/60 p-4 text-left transition-all hover:border-violet-500/50 hover:bg-violet-500/[0.06] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500">
                           <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-violet-500/10 text-violet-600"><Icon size={20} /></span>
-                          <span className="min-w-0 flex-1"><span className="block text-sm font-bold text-ink">{item.label}</span><span className="mt-1 block text-xs leading-relaxed text-sub">{item.detail}</span></span>
+                          <span className="min-w-0 flex-1"><span className="block text-sm font-bold text-ink">{tReport(item.label, language)}</span><span className="mt-1 block text-xs leading-relaxed text-sub">{tReport(item.detail, language)}</span></span>
                           <ArrowRight size={16} className="shrink-0 text-faint transition-transform group-hover:translate-x-1" />
                         </button>
                       );
