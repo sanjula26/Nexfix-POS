@@ -22,6 +22,10 @@ import { toCsv } from '../lib/csvExport';
 import { createReportWorkbookBlob } from '../lib/reportWorkbook';
 import { downloadXlsx } from 'excel-bridge';
 import { buildPurchaseCostHistoryRows, buildSupplierReturnReportRows, getPurchaseReportDate } from '../lib/grnReports';
+import {
+  buildRepairOperationsRows, buildRepairPartsConsumptionRows,
+  buildWarrantyClaimRows, buildWarrantyExpiryRows, buildImeiTraceRows,
+} from '../lib/operationsReports';
 
 const PRIMARY: { key: PeriodKey; label: string }[] = [
   { key: 'today', label: 'Today' },
@@ -398,6 +402,36 @@ export default function Reports() {
           headers: ['Product', 'SKU', 'Category', 'Brand', 'Current Stock', 'Units Sold In History', 'History Days', 'Active Selling Days', 'Avg Units / Day', 'Forecast 30d', 'Forecast 60d', 'Forecast 90d', 'Stock Cover Days', 'Estimated Stockout Date', 'Suggested Reorder Qty', 'Unit Cost (LKR)', 'Stock Cost Value (LKR)', 'Estimated Reorder Cash (LKR)', 'Confidence', 'Confidence Reason'],
           rows: futurePlanning.rows.map(row => [row.name, row.sku, row.category, row.brand, row.currentStock, row.unitsSold, futurePlanning.historyDays, row.activeSellingDays, row.averageUnitsPerDay, row.forecast30Days, row.forecast60Days, row.forecast90Days, row.daysOfStockCover, excelDate(row.estimatedStockoutDate), row.suggestedReorderQty, row.unitCost, row.stockCostValue, row.estimatedCashToReorder, row.confidence, row.confidenceReason]),
           dateColumns: [13], numberColumns: [4, 5, 6, 7, 8, 9, 10, 11, 12, 14], moneyColumns: [15, 16, 17],
+        },
+        {
+          name: 'Repair Operations',
+          headers: ['Job No', 'Received', 'Customer', 'Device', 'IMEI / Serial', 'Technician', 'Status', 'Promised', 'Completed', 'Delivered', 'Elapsed Hours', 'Parts Cost (LKR)', 'Recorded Labour (LKR)'],
+          rows: buildRepairOperationsRows(state.repairs || [], from, to, new Date().toISOString()).map(row => [row.jobNo, excelDate(row.receivedAt), row.customerName, row.device, row.imeiOrSerial, row.technicianName, row.status, excelDate(row.promisedAt), excelDate(row.completedAt), excelDate(row.deliveredAt), row.elapsedHours, safeNumber(row.partsCost), safeNumber(row.labourAmount)]),
+          dateColumns: [1, 7, 8, 9], numberColumns: [10], moneyColumns: [11, 12],
+        },
+        {
+          name: 'Repair Parts Consumption',
+          headers: ['Deduction Date', 'Job No', 'Customer', 'Device', 'IMEI / Serial', 'Technician', 'Part', 'Product ID', 'Quantity Used', 'Deducted By', 'Stock Reference'],
+          rows: buildRepairPartsConsumptionRows(state.repairs || [], state.inventoryTransactions || [], state.products || [], from, to).map(row => [excelDate(row.date), row.jobNo, row.customerName, row.device, row.imeiOrSerial, row.technicianName, row.partName, row.productId, row.quantityUsed, row.deductedBy, row.reference]),
+          dateColumns: [0], numberColumns: [8],
+        },
+        {
+          name: 'Warranty Claims',
+          headers: ['Claim No', 'Created', 'Customer', 'Product', 'IMEI / Serial', 'Issue', 'Status', 'Closed', 'Days To Close', 'Resolution', 'Created By'],
+          rows: buildWarrantyClaimRows(state.warrantyClaims || [], from, to).map(row => [row.claimNo, excelDate(row.createdAt), row.customerName, row.productName, row.imeiOrSerial, row.issue, row.status, excelDate(row.closedAt), row.daysToClose, row.resolution, row.by]),
+          dateColumns: [1, 7], numberColumns: [8],
+        },
+        {
+          name: 'Warranty Expiry',
+          headers: ['Product', 'IMEI / Serial', 'Unit Status', 'Warranty Expires', 'Days To Expiry', 'Expiry Classification', 'Sale Bill', 'Recorded Unit Cost (LKR)'],
+          rows: buildWarrantyExpiryRows(state.units || [], state.products || [], from, to, dkey(new Date())).map(row => [row.productName, row.imeiOrSerial || row.id, row.status, excelDate(row.warrantyExpiresAt), row.daysToExpiry, row.daysToExpiry < 0 ? 'Expired' : row.daysToExpiry === 0 ? 'Expires today' : 'Upcoming', row.saleBillNo, safeNumber(row.cost)]),
+          dateColumns: [3], numberColumns: [4], moneyColumns: [7],
+        },
+        {
+          name: 'IMEI Serial Trace',
+          headers: ['Product', 'IMEI', 'Serial', 'Unit Status', 'Purchase Ref', 'Sale Bill', 'Added', 'Sold', 'Warranty Expires', 'Branch Ref'],
+          rows: buildImeiTraceRows(state.units || [], state.products || [], from, to).map(row => [row.productName, row.imei, row.serial, row.status, row.purchaseId, row.saleBillNo, excelDate(row.createdAt), excelDate(row.soldAt), excelDate(row.warrantyExpiresAt), row.branchId]),
+          dateColumns: [6, 7, 8],
         },
       ];
 
