@@ -43,7 +43,7 @@ const inDateRange = (value: string, from: string, to: string) => {
 
 /** Plain-language definitions are shown only when a report contains the related metric. */
 const buildReportGlossary = (dataset: Dataset): { term: string; meaning: string }[] => {
-  const context = [displayDataset.title, displayDataset.description, ...displayDataset.columns, displayDataset.note || ''].join(' ').toLowerCase();
+  const context = [dataset.title, dataset.description, ...dataset.columns, dataset.note || ''].join(' ').toLowerCase();
   const definitions: { matches: RegExp; term: string; meaning: string }[] = [
     { matches: /sales value|gross sales|net sales|revenue/, term: 'Sales value', meaning: 'The sales amount included by this report. Check the report description and note for which bill statuses and dates are counted.' },
     { matches: /gross profit|recorded profit|profit/, term: 'Profit', meaning: 'POS-recorded gross profit before shop operating expenses and tax. It is not the same as net profit.' },
