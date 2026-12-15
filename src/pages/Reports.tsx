@@ -4,7 +4,7 @@ import {
   BarChart3, CalendarDays, Download, Banknote, TrendingUp, Trophy,
   ReceiptText, Wallet, CreditCard, Banknote as Bank, Smartphone, Landmark, HandCoins,
   ArrowRight, ArrowDownRight, ArrowUpRight, Minus, GitCompareArrows, CalendarX2,
-  PackageCheck, Boxes, AlertTriangle, RotateCcw, ClipboardList, Users, Wrench, ShieldCheck,
+  PackageCheck, Boxes, AlertTriangle, RotateCcw, ClipboardList, Users, Wrench, ShieldCheck, FileSpreadsheet,
 } from 'lucide-react';
 import {
   ResponsiveContainer, AreaChart, Area, XAxis, YAxis, Tooltip, CartesianGrid,
@@ -18,6 +18,9 @@ import { fmtRs, fmtNum, dkey, downloadFile, periodRange, inRange, PeriodKey } fr
 import { buildInventoryIntelligence } from '../lib/inventoryIntelligence';
 import { isRevenueBearingSale } from '../lib/reporting';
 import { toCsv } from '../lib/csvExport';
+import { createReportWorkbookBlob } from '../lib/reportWorkbook';
+import { downloadXlsx } from 'excel-bridge';
+import { buildPurchaseCostHistoryRows, buildSupplierReturnReportRows, getPurchaseReportDate } from '../lib/grnReports';
 
 const PRIMARY: { key: PeriodKey; label: string }[] = [
   { key: 'today', label: 'Today' },
@@ -48,6 +51,7 @@ export default function Reports() {
   const [compareFrom, setCompareFrom] = useState('');
   const [compareTo, setCompareTo] = useState('');
   const [chartMetric, setChartMetric] = useState<'revenue' | 'profit'>('revenue');
+  const [xlsxError, setXlsxError] = useState('');
 
   const [from, to] = useMemo(() => periodRange(period, custom), [period, custom]);
   const inventoryInsights = useMemo(() => buildInventoryIntelligence(state.products, state.sales, state.exchanges || [], new Date(), state.inventoryTransactions || []), [state.products, state.sales, state.exchanges, state.inventoryTransactions]);
@@ -216,6 +220,181 @@ export default function Reports() {
   const customRangeError = period === 'custom' && custom.from > custom.to;
   const customCompareError = compareMode === 'custom' && compareFrom && compareTo && compareFrom > compareTo;
 
+  const exportExcel = () => {
+    setXlsxError('');
+    try {
+      const excelDate = (value?: string | null) => {
+        if (!value) return null;
+        const parsed = new Date(value);
+        return Number.isFinite(parsed.getTime()) ? parsed : value;
+      };
+      const money = (value: number) => Number.isFinite(value) ? value : 0;
+      const paymentTotals = new Map<string, number>();
+      salesA.forEach(sale => {
+        const legs = sale.payments && sale.payments.length > 1
+          ? sale.payments
+          : [{ method: sale.payment, amount: sale.total }];
+        legs.forEach(leg => paymentTotals.set(leg.method, (paymentTotals.get(leg.method) || 0) + money(leg.amount)));
+      });
+
+      const productTotals = new Map<string, { name: string; qty: number; revenue: number }>();
+      salesA.forEach(sale => sale.items.forEach(item => {
+        const current = productTotals.get(item.productId) || { name: item.name, qty: 0, revenue: 0 };
+        current.qty += money(item.qty);
+        current.revenue += money(item.qty * item.price - (item.discount || 0));
+        productTotals.set(item.productId, current);
+      }));
+
+      const purchaseRows = state.purchases
+        .filter(purchase => inRange(getPurchaseReportDate(purchase), [from, to]))
+        .flatMap(purchase => purchase.items.map(item => [
+          purchase.poNo, excelDate(getPurchaseReportDate(purchase)), purchase.supplierName,
+          purchase.supplierInvoiceNo || '', purchase.status, item.name, item.qty, item.cost,
+          money(item.qty * item.cost), purchase.processedBy || '',
+        ]));
+      const purchaseCostRows = buildPurchaseCostHistoryRows(state.purchases, state.purchaseReturns || [])
+        .filter(row => inRange(row.date, [from, to]))
+        .map(row => [
+          row.poNo, excelDate(row.date), row.supplierName, row.supplierInvoiceNo,
+          row.productName, row.purchaseQty, row.returnedQty, row.netQty,
+          row.unitCost, row.netValue,
+        ]);
+      const supplierReturnRows = buildSupplierReturnReportRows(state.purchaseReturns || [])
+        .filter(row => inRange(row.date, [from, to]))
+        .map(row => [
+          row.dnNo, excelDate(row.date), row.supplierName, row.poNo, row.productName,
+          row.qty, row.unitCost, row.total, row.reason, row.by,
+        ]);
+
+      const stockRows = [...inventoryInsights.rows, ...inventoryInsights.outOfStock]
+        .filter((row, index, all) => all.findIndex(candidate => candidate.productId === row.productId) === index)
+        .map(row => [
+          row.name, row.sku, row.category, row.brand, row.stock, row.reorderLevel,
+          row.unitCost ?? null, row.stockCostValue ?? null, excelDate(row.lastSoldAt),
+          excelDate(row.lastReturnedAt), excelDate(row.lastStockAddedAt),
+          row.lastStockAddedType || '', row.daysSinceLastStockActivity ?? null, row.ageSource,
+        ]);
+      const reorderRows = [...inventoryInsights.outOfStock, ...inventoryInsights.lowStock]
+        .filter((row, index, all) => all.findIndex(candidate => candidate.productId === row.productId) === index)
+        .map(row => [
+          row.name, row.sku, row.category, row.stock, row.reorderLevel,
+          row.minimumReorderGap, row.unitCost ?? null, row.stockCostValue ?? null,
+        ]);
+
+      const sheets = [
+        {
+          name: 'Summary',
+          headers: ['Metric', 'Value'],
+          rows: [
+            ['Reporting period', rangeText],
+            ['Comparison period', compareText || 'Not selected'],
+            ['Sales scope', 'Completed and exchanged bills included; uses the same report filter as Analytics.'],
+            ['Revenue (LKR)', money(A.revenue)],
+            ['Recorded gross profit (LKR)', money(A.profit)],
+            ['Expenses (LKR)', money(expA)],
+            ['Net after expenses (LKR)', money(netA)],
+            ['Bill count', A.bills],
+            ['Average bill (LKR)', A.bills ? money(A.revenue / A.bills) : 0],
+            ['Current stock units', inventoryInsights.stockUnits],
+            ['Current stock cost value (LKR)', money(inventoryInsights.valuedStockCost)],
+            ['Current unvalued stock items', inventoryInsights.unvaluedStockItems],
+            ['Inventory note', 'Inventory sheet is a current snapshot, not a historical period-end balance.'],
+            ['Profit note', 'Net after expenses = recorded gross profit less recorded expenses; not a statutory accounting profit.'],
+          ],
+          moneyColumns: [1],
+          numberColumns: [1],
+        },
+        {
+          name: 'Sales',
+          headers: ['Bill No', 'Date', 'Customer', 'Cashier', 'Items', 'Payment', 'Status', 'Total (LKR)', 'Recorded Profit (LKR)'],
+          rows: salesA.map(sale => [
+            sale.billNo, excelDate(sale.date), sale.customerName, sale.cashierName,
+            sale.items.reduce((sum, item) => sum + money(item.qty), 0),
+            sale.payments && sale.payments.length > 1 ? 'SPLIT' : sale.payment,
+            sale.status, money(sale.total), money(sale.profit),
+          ]),
+          dateColumns: [1], moneyColumns: [7, 8], numberColumns: [4],
+        },
+        {
+          name: 'Daily Summary',
+          headers: ['Day', 'Revenue (LKR)', 'Recorded Profit (LKR)', 'Compare Revenue (LKR)', 'Compare Profit (LKR)'],
+          rows: daily.map(row => [row.d, row.revenue, row.profit, row.compareRevenue, row.compareProfit]),
+          moneyColumns: [1, 2, 3, 4],
+        },
+        {
+          name: 'Expenses',
+          headers: ['Date', 'Category', 'Description', 'Payment Method', 'Recorded By', 'Amount (LKR)'],
+          rows: expensesA.map(expense => [
+            excelDate(expense.date), expense.category, expense.note, expense.paymentMethod || '',
+            expense.by, money(expense.amount),
+          ]),
+          dateColumns: [0], moneyColumns: [5],
+        },
+        {
+          name: 'Top Products',
+          headers: ['Product', 'Quantity Sold', 'Sales Value (LKR)'],
+          rows: [...productTotals.values()].sort((a, b) => b.revenue - a.revenue)
+            .map(row => [row.name, row.qty, row.revenue]),
+          numberColumns: [1], moneyColumns: [2],
+        },
+        {
+          name: 'Cashier Performance',
+          headers: ['Cashier', 'Bills', 'Revenue (LKR)', 'Recorded Profit (LKR)'],
+          rows: cashierRows.map(row => [row.name, row.bills, row.revenue, row.profit]),
+          numberColumns: [1], moneyColumns: [2, 3],
+        },
+        {
+          name: 'Machine Performance',
+          headers: ['Machine ID', 'Machine', 'Bills', 'Revenue (LKR)', 'Recorded Profit (LKR)'],
+          rows: machineRows.map(row => [row.id, row.name, row.bills, row.revenue, row.profit]),
+          numberColumns: [2], moneyColumns: [3, 4],
+        },
+        {
+          name: 'Payment Breakdown',
+          headers: ['Payment Method', 'Amount (LKR)'],
+          rows: [...paymentTotals.entries()].map(([method, amount]) => [method.toUpperCase(), amount]),
+          moneyColumns: [1],
+        },
+        {
+          name: 'Current Inventory',
+          headers: ['Product', 'SKU', 'Category', 'Brand', 'Stock', 'Reorder Level', 'Unit Cost (LKR)', 'Stock Cost Value (LKR)', 'Last Sold', 'Last Returned', 'Last Stock Added', 'Stock Addition Type', 'Days Since Activity', 'Age Basis'],
+          rows: stockRows,
+          dateColumns: [8, 9, 10], numberColumns: [4, 5, 12], moneyColumns: [6, 7],
+        },
+        {
+          name: 'Reorder Watch',
+          headers: ['Product', 'SKU', 'Category', 'Current Stock', 'Reorder Level', 'Minimum Gap', 'Unit Cost (LKR)', 'Stock Cost Value (LKR)'],
+          rows: reorderRows,
+          numberColumns: [3, 4, 5], moneyColumns: [6, 7],
+        },
+        {
+          name: 'Purchases GRN',
+          headers: ['PO No', 'Report Date', 'Supplier', 'Supplier Invoice', 'Status', 'Product', 'Received / Ordered Qty', 'Unit Cost (LKR)', 'Line Value (LKR)', 'Processed By'],
+          rows: purchaseRows,
+          dateColumns: [1], numberColumns: [6], moneyColumns: [7, 8],
+        },
+        {
+          name: 'Purchase Cost History',
+          headers: ['PO No', 'Received Date', 'Supplier', 'Supplier Invoice', 'Product', 'Purchased Qty', 'Returned Qty', 'Net Qty', 'Unit Cost (LKR)', 'Net Value (LKR)'],
+          rows: purchaseCostRows,
+          dateColumns: [1], numberColumns: [5, 6, 7], moneyColumns: [8, 9],
+        },
+        {
+          name: 'Supplier Returns',
+          headers: ['Debit Note', 'Date', 'Supplier', 'PO No', 'Product', 'Returned Qty', 'Unit Cost (LKR)', 'Return Value (LKR)', 'Reason', 'Recorded By'],
+          rows: supplierReturnRows,
+          dateColumns: [1], numberColumns: [5], moneyColumns: [6, 7],
+        },
+      ];
+
+      const blob = createReportWorkbookBlob(sheets);
+      downloadXlsx(blob, `nexfix-report-${dkey(from)}_to_${dkey(to)}.xlsx`);
+    } catch (error) {
+      console.error('[Nexfix Reports] Excel export failed:', error);
+      setXlsxError('Excel export could not be completed. Please use CSV or Print / Save PDF for now.');
+    }
+  };
+
   const reportGroups = [
     { title: 'Sales Reports', description: 'Sales by date, product, invoice and customer returns', items: [
       { label: 'Date Wise Sales', detail: 'Daily sales totals for a selected date range', path: '/reports/view/date-wise-sales', permission: 'page:reports', icon: CalendarDays },
@@ -288,8 +467,14 @@ export default function Reports() {
           <button className="btn btn-outline-emerald bg-surface" onClick={exportCsv}>
             <Download size={15} /> Export CSV
           </button>
+          {user?.role === 'admin' && (
+            <button className="btn btn-outline bg-surface" onClick={exportExcel} disabled={customRangeError || Boolean(customCompareError)}>
+              <FileSpreadsheet size={15} /> Export Excel
+            </button>
+          )}
         </div>
       </div>
+      {xlsxError && <p className="text-xs text-red-500 mb-3" role="alert">{xlsxError}</p>}
 
       {user?.role === 'admin' && (
         <section className="card p-5 mb-6 no-print" aria-label="Report Center">
