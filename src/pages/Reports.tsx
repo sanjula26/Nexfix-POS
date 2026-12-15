@@ -27,7 +27,7 @@ import {
   buildRepairOperationsRows, buildRepairPartsConsumptionRows,
   buildWarrantyClaimRows, buildWarrantyExpiryRows, buildImeiTraceRows,
   buildDiscountOverrideRows, buildDaySessionRows, buildExpenseRows,
-  buildCustomerCreditCollectionRows, buildCustomerCreditOutstandingRows,
+  buildCustomerCreditCollectionRows, buildCustomerCreditOutstandingRows, getCustomerCreditAgeingBand,
   buildCustomerSalesReturnRows, buildRefundReversalRows, buildStockAdjustmentRows,
 } from '../lib/operationsReports';
 import { buildSupplierPurchasingSummary } from '../lib/supplierPurchasingReport';
@@ -499,6 +499,12 @@ export default function Reports() {
           dateColumns: [1, 7], numberColumns: [8], moneyColumns: [3, 4, 5, 6],
         },
         {
+          name: 'Credit Ageing',
+          headers: ['Age Band', 'Days Since Invoice', 'Invoice', 'Invoice Date', 'Customer', 'Invoice Total (LKR)', 'Initially Paid (LKR)', 'Allocated Settlements (LKR)', 'Outstanding (LKR)', 'Last Collection'],
+          rows: creditOutstandingRows.map(row => [getCustomerCreditAgeingBand(row.daysSinceInvoice), row.daysSinceInvoice, row.billNo, excelDate(row.invoiceDate), row.customerName, row.invoiceTotal, row.amountPaid, row.settledAmount, row.outstanding, excelDate(row.lastCollectionAt)]),
+          dateColumns: [3, 9], numberColumns: [1], moneyColumns: [5, 6, 7, 8],
+        },
+        {
           name: 'Customer Sales Returns',
           headers: ['Customer', 'Sales Bills', 'Units Sold', 'Gross Sales (LKR)', 'Refund Events', 'Refund Amount (LKR)', 'Net Sales (LKR)', 'Credit Collections (LKR)', 'Current Outstanding (LKR)', 'Last Purchase', 'Last Collection'],
           rows: customerProfileRows.map(row => [row.customerName, row.salesBills, row.unitsSold, row.grossSales, row.refundEvents, row.refundAmount, row.netSales, row.creditCollections, row.currentOutstanding, excelDate(row.lastPurchaseAt), excelDate(row.lastCollectionAt)]),
@@ -586,6 +592,7 @@ export default function Reports() {
       { label: 'Cash Session Reconciliation', detail: 'Opening float, expected cash, closing cash and variance', path: '/reports/view/day-end-reconciliation', permission: 'page:reports', icon: ClipboardList },
       { label: 'Expense Detail', detail: 'Expense records by category, method, staff and branch', path: '/reports/view/expense-detail', permission: 'page:reports', icon: CreditCard },
       { label: 'Customer Credit Outstanding', detail: 'Open credit invoices after recorded settlement allocations', path: '/reports/view/customer-credit-outstanding', permission: 'page:reports', icon: Wallet },
+      { label: 'Customer Credit Ageing', detail: 'Outstanding invoices grouped by days since invoice (not contractual overdue days)', path: '/reports/view/customer-credit-ageing', permission: 'page:reports', icon: CalendarX2 },
       { label: 'Customer Credit Collections', detail: 'Collection history, payment methods, linked invoices and collectors', path: '/reports/view/customer-credit-collections', permission: 'page:reports', icon: HandCoins },
       { label: 'Customer Sales & Returns Profile', detail: 'Customer sales, refunds, credit collections and current outstanding', path: '/reports/view/customer-sales-returns', permission: 'page:reports', icon: Users },
       { label: 'Refund & Reversal Audit', detail: 'Refund events, reversal requests, bill value, cash/credit split and reviewer trail', path: '/reports/view/refund-reversal-audit', permission: 'page:reports', icon: ShieldCheck },
