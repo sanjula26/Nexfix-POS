@@ -287,7 +287,7 @@ const translations: Record<string, string> = Object.fromEntries([
   ["Next", "ඊළඟ"],
   ["Last", "අවසානය"],
   ["Page", "පිටුව"],
-  ["to", "සිට"],
+  ["to", "දක්වා"],
   ["Rows per page", "පිටුවකට පේළි"],
   ["Updating results...", "ප්‍රතිඵල යාවත්කාලීන වෙමින්..."],
   ["Print current page / Save PDF", "වත්මන් පිටුව මුද්‍රණය / PDF සුරකින්න"],
@@ -338,7 +338,12 @@ const translations: Record<string, string> = Object.fromEntries([
   ["Bill no", "බිල් අංකය"],
   ["Commission %", "කොමිස් %"],
   ["Collected", "එකතු කළ මුදල"],
-  ["bill(s)", "බිල්පත්"]
+  ["bill(s)", "බිල්පත්"],
+  ["Report access follows the existing Reports permission. Commission rates are read from user settings and are not payroll calculations.", "වාර්තා ප්‍රවේශය දැනට ඇති Reports permission අනුව පාලනය වේ. කොමිස් අනුපාත පරිශීලක සැකසුම්වලින් ගන්නා අතර මෙය වැටුප් ගණනයක් නොවේ."],
+  ["commission rate", "කොමිස් අනුපාතය"],
+  ["No salesman bills in this range", "මෙම දින පරාසයේ විකුණුම් නියෝජිත බිල්පත් නැත"],
+  ["Check the date range or select another salesman. Older bills use their saved staff attribution as a fallback.", "දින පරාසය පරීක්ෂා කරන්න හෝ වෙනත් විකුණුම් නියෝජිතයෙකු තෝරන්න. පැරණි බිල්පත් සඳහා එහි සුරක්ෂිත සේවක තොරතුරු භාවිතා කරයි."],
+  ["Commission is an estimate calculated as bill net total × the selected user’s commission percentage. A 0% or missing rate shows no per-bill commission. This report does not change sales or staff settings.", "කොමිස් මුදල බිල්පතේ ශුද්ධ එකතුව × තෝරාගත් පරිශීලකයාගේ කොමිස් ප්‍රතිශතය ලෙස ගණනය කළ ඇස්තමේන්තුවකි. 0% හෝ අනුපාතයක් නොමැති විට බිල්පතකට කොමිස් නොපෙන්වයි. මෙම වාර්තාව විකුණුම් හෝ සේවක සැකසුම් වෙනස් නොකරයි."]
 ]) as Record<string, string>;
 
 export const tReport = (value: string, language: ReportLanguage): string =>
