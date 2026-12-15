@@ -321,12 +321,14 @@ h1,h2,h3,.font-display { font-family:var(--font-display); }
   .catalog-print-kicker { font-weight:700; letter-spacing:1px; }
   .catalog-print-count { font-size:10pt; font-weight:700; border:1px solid #9fb4c8; padding:2mm 3mm; border-radius:2mm; }
   .catalog-print-area table { width:100%; border-collapse:collapse; font-size:7.5pt; }
+  .catalog-print-area thead { display:table-header-group; }
+  .catalog-print-area tfoot { display:table-footer-group; }
   .catalog-print-area th { background:#eaf2f8 !important; color:#123b5d !important; text-align:left; font-weight:800; }
   .catalog-print-area th, .catalog-print-area td { border:1px solid #cbd5df; padding:2mm 1.5mm; vertical-align:top; color:#111 !important; }
   .catalog-print-area tr { break-inside:avoid; }
   .catalog-print-area td small { display:block; color:#526579 !important; font-size:6.5pt; }
   .catalog-print-area .catalog-price { text-align:right; white-space:nowrap; }
-  .catalog-print-area footer { margin-top:5mm; padding-top:2mm; border-top:1px solid #cbd5df; color:#526579 !important; font-size:7pt; }
+  .catalog-print-area footer { margin-top:5mm; padding-top:2mm; border-top:1px solid #cbd5df; color:#526579 !important; font-size:7pt; break-inside:avoid; }
 }
 
 
@@ -358,6 +360,8 @@ h1,h2,h3,.font-display { font-family:var(--font-display); }
   .credit-payment-print-meta strong { font-size:10pt; color:#102a43 !important; overflow-wrap:anywhere; }
   .credit-payment-print-area h2 { margin:7mm 0 3mm; font-size:12pt; font-weight:800; color:#0b4f86 !important; }
   .credit-payment-print-area table { width:100%; border-collapse:collapse; font-size:10pt; }
+  .credit-payment-print-area thead { display:table-header-group; }
+  .credit-payment-print-area tr { break-inside:avoid; }
   .credit-payment-print-area th { background:#eaf2f8 !important; color:#123b5d !important; text-align:left; }
   .credit-payment-print-area th,.credit-payment-print-area td { border:1px solid #cbd5df; padding:3mm; color:#102a43 !important; }
   .credit-payment-print-money { text-align:right; font-weight:700; }
