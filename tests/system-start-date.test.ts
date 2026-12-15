@@ -41,6 +41,14 @@ test('All Time period starts at the persisted shop reporting start date', () => 
   assert.equal(to.getMilliseconds(), 999);
 });
 
+test('Custom range with a blank start date begins at the shop start and ends on the chosen day', () => {
+  const [from, to] = periodRange('custom', { from: '', to: '2026-02-10' }, '2025-04-09');
+  assert.equal(dkey(from), '2025-04-09');
+  assert.equal(dkey(to), '2026-02-10');
+  assert.equal(to.getHours(), 23);
+  assert.equal(to.getMinutes(), 59);
+});
+
 test('All Time without a stored start date safely falls back to today, not a hard-coded year', () => {
   const today = dkey(new Date());
   const [from] = periodRange('all');
