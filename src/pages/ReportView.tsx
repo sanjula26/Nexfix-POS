@@ -13,7 +13,7 @@ import {
   buildCustomerCreditOutstandingRows, buildCustomerCreditCollectionRows, buildCustomerSalesReturnRows, buildCustomerStatementRows, buildDiscountOverrideRows,
   buildRefundReversalRows,
   buildStockAdjustmentRows,
-  buildRepairPartsConsumptionRows, getCustomerCreditAgeingBand, buildSupplierPayableAgeingRows,
+  buildRepairPartsConsumptionRows, getCustomerCreditAgeingBand, buildSupplierPayableAgeingRows, buildSupplierAccountStatementRows,
 } from '../lib/operationsReports';
 
 type Cell = string | number;
@@ -26,7 +26,7 @@ const money = (value: number) => fmtRs(Number.isFinite(value) ? value : 0);
 const dateText = (value: string) => value ? fmtDate(value) : '—';
 const getReportDateDefaults = (reportType: string, now: Date) => {
   const today = dkey(now);
-  const allHistory = ['warranty-claims', 'warranty-expiry', 'imei-serial-trace', 'customer-credit-outstanding', 'customer-credit-collections', 'customer-credit-ageing', 'customer-statement', 'supplier-payable-ageing'].includes(reportType);
+  const allHistory = ['warranty-claims', 'warranty-expiry', 'imei-serial-trace', 'customer-credit-outstanding', 'customer-credit-collections', 'customer-credit-ageing', 'customer-statement', 'supplier-payable-ageing', 'supplier-account-statement'].includes(reportType);
   const futureWindow = reportType === 'warranty-expiry';
   return {
     from: allHistory ? '' : dkey(new Date(now.getTime() - 29 * 86400000)),
@@ -355,6 +355,16 @@ export default function ReportView() {
           note: 'Rows show saved collection records. Unallocated / legacy entries are kept visible; they are not silently assigned to invoices.',
           columns: ['Collection Date','Customer','Collected Amount','Payment Method','Invoice References','Allocated Amount','Unallocated Amount','Collected By','Branch Ref','Note'],
           rows: rows.map(row=>({id:row.id,values:[dateText(row.date),row.customerName,money(row.amount),row.paymentMethod,row.invoiceReferences,money(row.allocatedAmount),money(row.unallocatedAmount),row.collectedBy,row.branchId||'—',row.note||'—']})),
+        };
+      }
+      case 'supplier-account-statement': {
+        const rows = buildSupplierAccountStatementRows(state.suppliers || [], state.purchases || [], state.supplierPayments || [], state.purchaseReturns || [], from, to);
+        return {
+          title: 'Supplier Account Statement',
+          description: 'Supplier-wise chronological activity with brought-forward balance, GRN purchases, purchase returns, payments and running balance.',
+          note: 'Opening balances are reconstructed only from saved received purchases, returns and payments before the selected start date. Manually imported supplier opening balances are not stored in the current data model and are excluded. All supplier payments are shown as account credits, including payments without a purchase link; they are not assigned to a specific invoice. Pending purchase orders are excluded. Negative balances indicate recorded supplier credit.',
+          columns: ['Date','Supplier','Event','Reference','Debit (LKR)','Credit (LKR)','Running Balance (LKR)','Payment Method','Recorded By','Note'],
+          rows: rows.map(row=>({id:row.id,values:[dateText(row.date),row.supplierName,row.eventType,row.reference,money(row.debit),money(row.credit),money(row.balance),row.paymentMethod||'—',row.recordedBy||'—',row.note||'—']})),
         };
       }
       case 'supplier-payable-ageing': {
