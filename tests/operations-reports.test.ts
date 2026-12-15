@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  buildRepairOperationsRows, buildWarrantyClaimRows, buildWarrantyExpiryRows,
+  buildRepairOperationsRows, buildWarrantyClaimRows, buildWarrantyExpiryRows, getCustomerCreditAgeingBand,
   buildImeiTraceRows, buildDaySessionRows, buildExpenseRows,
   buildCustomerCreditOutstandingRows, buildCustomerCreditCollectionRows, buildCustomerSalesReturnRows, buildDiscountOverrideRows,
   buildRefundReversalRows,
@@ -338,4 +338,19 @@ test('customer sales and returns profile separates invoice sales, refund events,
   assert.equal(rows[0].currentOutstanding, 700);
   assert.equal(rows[0].lastPurchaseAt, '2026-12-04T10:00:00.000Z');
   assert.equal(rows[0].lastCollectionAt, '2026-12-09T10:00:00.000Z');
+});
+
+
+test('customer credit ageing bands use invoice age boundaries and never imply contractual overdue status', () => {
+  assert.equal(getCustomerCreditAgeingBand(0), '0–30 days');
+  assert.equal(getCustomerCreditAgeingBand(30), '0–30 days');
+  assert.equal(getCustomerCreditAgeingBand(31), '31–60 days');
+  assert.equal(getCustomerCreditAgeingBand(60), '31–60 days');
+  assert.equal(getCustomerCreditAgeingBand(61), '61–90 days');
+  assert.equal(getCustomerCreditAgeingBand(90), '61–90 days');
+  assert.equal(getCustomerCreditAgeingBand(91), '91–120 days');
+  assert.equal(getCustomerCreditAgeingBand(120), '91–120 days');
+  assert.equal(getCustomerCreditAgeingBand(121), '121+ days');
+  assert.equal(getCustomerCreditAgeingBand(-1), 'Unknown');
+  assert.equal(getCustomerCreditAgeingBand(Number.NaN), 'Unknown');
 });
