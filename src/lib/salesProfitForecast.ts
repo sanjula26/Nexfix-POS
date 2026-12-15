@@ -9,13 +9,13 @@ export interface SalesProfitForecast {
   historyDays: number;
   billCount: number;
   sellingDays: number;
-  actualRevenue: number;
+  actualSalesExTax: number;
   actualRecordedProfit: number;
-  averageDailyRevenue: number;
+  averageDailySalesExTax: number;
   averageDailyRecordedProfit: number;
-  forecast30DayRevenue: number;
-  forecast60DayRevenue: number;
-  forecast90DayRevenue: number;
+  forecast30DaySalesExTax: number;
+  forecast60DaySalesExTax: number;
+  forecast90DaySalesExTax: number;
   forecast30DayRecordedProfit: number;
   forecast60DayRecordedProfit: number;
   forecast90DayRecordedProfit: number;
@@ -49,12 +49,8 @@ export function buildSalesProfitForecast(
     const day = dateKey(sale.date);
     return !earliest || day < earliest ? day : earliest;
   }, '');
-  const latestSale = validSales.reduce((latest, sale) => {
-    const day = dateKey(sale.date);
-    return day > latest ? day : latest;
-  }, '');
   const today = dateKey(new Date().toISOString());
-  const end = to || today || latestSale;
+  const end = to || today;
   const start = from || earliestSale || end;
   const startMs = Date.parse(start + 'T00:00:00');
   const endMs = Date.parse(end + 'T00:00:00');
@@ -67,13 +63,16 @@ export function buildSalesProfitForecast(
       return day >= start && day <= end;
     })
     : [];
-  const actualRevenue = money(selected.reduce((sum, sale) =>
-    sum + (Number.isFinite(sale.total) ? sale.total : 0), 0));
+  const actualSalesExTax = money(selected.reduce((sum, sale) => {
+    const total = Number.isFinite(sale.total) ? sale.total : 0;
+    const tax = Number.isFinite(sale.tax) ? sale.tax : 0;
+    return sum + Math.max(0, total - tax);
+  }, 0));
   const actualRecordedProfit = money(selected.reduce((sum, sale) =>
     sum + (Number.isFinite(sale.profit) ? sale.profit : 0), 0));
   const sellingDays = new Set(selected.map(sale => dateKey(sale.date))).size;
   const billCount = selected.length;
-  const averageDailyRevenue = historyDays ? actualRevenue / historyDays : 0;
+  const averageDailySalesExTax = historyDays ? actualSalesExTax / historyDays : 0;
   const averageDailyRecordedProfit = historyDays ? actualRecordedProfit / historyDays : 0;
   const confidence: SalesProfitForecastConfidence = historyDays >= 180 && sellingDays >= 30
     ? 'high'
@@ -95,13 +94,13 @@ export function buildSalesProfitForecast(
     historyDays,
     billCount,
     sellingDays,
-    actualRevenue,
+    actualSalesExTax,
     actualRecordedProfit,
-    averageDailyRevenue: money(averageDailyRevenue),
+    averageDailySalesExTax: money(averageDailySalesExTax),
     averageDailyRecordedProfit: money(averageDailyRecordedProfit),
-    forecast30DayRevenue: money(averageDailyRevenue * 30),
-    forecast60DayRevenue: money(averageDailyRevenue * 60),
-    forecast90DayRevenue: money(averageDailyRevenue * 90),
+    forecast30DaySalesExTax: money(averageDailySalesExTax * 30),
+    forecast60DaySalesExTax: money(averageDailySalesExTax * 60),
+    forecast90DaySalesExTax: money(averageDailySalesExTax * 90),
     forecast30DayRecordedProfit: money(averageDailyRecordedProfit * 30),
     forecast60DayRecordedProfit: money(averageDailyRecordedProfit * 60),
     forecast90DayRecordedProfit: money(averageDailyRecordedProfit * 90),
