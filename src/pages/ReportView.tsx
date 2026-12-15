@@ -27,7 +27,7 @@ const money = (value: number) => fmtRs(Number.isFinite(value) ? value : 0);
 const dateText = (value: string) => value ? fmtDate(value) : '—';
 const getReportDateDefaults = (reportType: string, now: Date) => {
   const today = dkey(now);
-  const allHistory = ['warranty-claims', 'warranty-expiry', 'imei-serial-trace', 'customer-credit-outstanding', 'customer-credit-collections', 'customer-credit-ageing', 'customer-statement', 'supplier-payable-ageing', 'supplier-account-statement'].includes(reportType);
+  const allHistory = ['warranty-claims', 'warranty-expiry', 'imei-serial-trace', 'customer-credit-outstanding', 'customer-credit-collections', 'customer-credit-ageing', 'customer-statement', 'supplier-payable-ageing', 'supplier-account-statement', 'audit-history'].includes(reportType);
   const extendedHistory = reportType === 'sales-profit-forecast';
   const futureWindow = reportType === 'warranty-expiry';
   return {
@@ -251,6 +251,21 @@ export default function ReportView() {
           note: 'Refund Amount / Cash Refund / Credit Adjustment come only from saved refund events. An approved bill reversal is shown separately as Bill Value Reversed; it is not counted as cash refunded. Exchange adjustments are not added to refund totals. Older reversed bills without a saved reversal request have no reliable reversal timestamp and are not included.',
           columns: ['Event Date','Event Type','Bill','Customer','Bill Status','Refund Amount','Bill Value Reversed','Cash Refund','Credit Adjustment','Payment Method','Actor','Requested By','Reviewed By','Reason','Branch Ref'],
           rows: rows.map(row=>({id:row.id,values:[dateText(row.eventDate),row.eventType,row.billNo,row.customerName,row.billStatus.toUpperCase(),money(row.refundAmount),money(row.billValueReversed),money(row.cashAmount),money(row.creditAmount),row.paymentMethod,row.actor||'—',row.requestedBy||'—',row.reviewedBy||'—',row.reason||'—',row.branchId||'—']})),
+        };
+      }
+      case 'audit-history': {
+        const rows = (state.audit || [])
+          .filter(entry => Number.isFinite(new Date(entry.time).getTime()) && inDateRange(entry.time, from, to))
+          .sort((a, b) => b.time.localeCompare(a.time) || b.id.localeCompare(a.id));
+        return {
+          title: 'Audit History',
+          description: 'Recorded POS audit events for the selected date range, newest first.',
+          note: 'This report shows only events written to the POS audit log. It is not a complete reconstruction of every historical action or a substitute for server/security logs. Details are shown as recorded and should be reviewed by an administrator.',
+          columns: ['Date & Time', 'User', 'Action', 'Entity', 'Details'],
+          rows: rows.map(entry => ({
+            id: entry.id,
+            values: [new Date(entry.time).toLocaleString(), entry.user || '—', entry.action || '—', entry.entity || '—', entry.details || '—'],
+          })),
         };
       }
       case 'cashier-wise-sales': {
@@ -515,7 +530,7 @@ export default function ReportView() {
       default:
         return {title:'Report not found',description:'Choose a report from the Report Center.',columns:['Status'],rows:[]};
     }
-  }, [from,to,reportType,state.customers,state.customerCreditPayments,state.exchanges,state.expenses,state.inventoryTransactions,state.products,state.purchaseReturns,state.purchases,state.repairs,state.reverseRequests,state.sales,state.sessions,state.supplierPayments,state.suppliers,state.units,state.warrantyClaims,today]);
+  }, [from,to,reportType,state.customers,state.customerCreditPayments,state.exchanges,state.expenses,state.inventoryTransactions,state.products,state.purchaseReturns,state.purchases,state.repairs,state.reverseRequests,state.audit,state.sales,state.sessions,state.supplierPayments,state.suppliers,state.units,state.warrantyClaims,today]);
 
   const filtered = useMemo(() => {
     const q=search.trim().toLowerCase();
