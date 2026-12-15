@@ -26,7 +26,11 @@ import { buildPurchaseCostHistoryRows, buildSupplierReturnReportRows, getPurchas
 import {
   buildRepairOperationsRows, buildRepairPartsConsumptionRows,
   buildWarrantyClaimRows, buildWarrantyExpiryRows, buildImeiTraceRows,
+  buildDiscountOverrideRows, buildDaySessionRows, buildExpenseRows,
+  buildCustomerCreditCollectionRows, buildCustomerCreditOutstandingRows,
+  buildCustomerSalesReturnRows, buildRefundReversalRows, buildStockAdjustmentRows,
 } from '../lib/operationsReports';
+import { buildSupplierPurchasingSummary } from '../lib/supplierPurchasingReport';
 
 const PRIMARY: { key: PeriodKey; label: string }[] = [
   { key: 'today', label: 'Today' },
@@ -293,6 +297,28 @@ export default function Reports() {
           row.name, row.sku, row.category, row.stock, row.reorderLevel,
           row.minimumReorderGap, row.unitCost ?? null, row.stockCostValue ?? null,
         ]);
+      const reportFrom = dkey(from);
+      const reportTo = dkey(to);
+      const discountRows = buildDiscountOverrideRows(state.sales || [], reportFrom, reportTo);
+      const sessionRows = buildDaySessionRows(state.sessions || [], reportFrom, reportTo);
+      const expenseRows = buildExpenseRows(state.expenses || [], reportFrom, reportTo);
+      const creditCollectionRows = buildCustomerCreditCollectionRows(state.customerCreditPayments || [], state.customers || [], reportFrom, reportTo);
+      const creditOutstandingRows = buildCustomerCreditOutstandingRows(state.sales || [], state.customerCreditPayments || [], reportFrom, reportTo, dkey(new Date()));
+      const customerProfileRows = buildCustomerSalesReturnRows(state.sales || [], state.customerCreditPayments || [], state.customers || [], reportFrom, reportTo);
+      const refundAuditRows = buildRefundReversalRows(state.sales || [], state.reverseRequests || [], reportFrom, reportTo);
+      const stockAdjustmentRows = buildStockAdjustmentRows(state.inventoryTransactions || [], state.products || [], reportFrom, reportTo);
+      const supplierSummaryRows = buildSupplierPurchasingSummary(
+        state.purchases.filter(purchase => inRange(getPurchaseReportDate(purchase), [from, to])),
+        (state.purchaseReturns || []).filter(item => inRange(item.date, [from, to])),
+        (state.supplierPayments || []).filter(payment => inRange(payment.date, [from, to])),
+        state.suppliers || [],
+      );
+      const planningAlertRows = [
+        ...futurePlanning.likelyStockouts30Days.map(row => ({ alert: 'Likely stockout within 30 days', row })),
+        ...futurePlanning.noRecentSales.map(row => ({ alert: 'No recent sales in forecast history', row })),
+        ...futurePlanning.excessStock.map(row => ({ alert: 'More than 90 days of stock cover', row })),
+        ...futurePlanning.uncostedReorderItems.map(row => ({ alert: 'Reorder suggested but unit cost is missing', row })),
+      ];
 
       const sheets = [
         {
@@ -431,8 +457,68 @@ export default function Reports() {
         {
           name: 'IMEI Serial Trace',
           headers: ['Product', 'IMEI', 'Serial', 'Unit Status', 'Purchase Ref', 'Sale Bill', 'Added', 'Sold', 'Warranty Expires', 'Branch Ref'],
-          rows: buildImeiTraceRows(state.units || [], state.products || [], dkey(from), dkey(to)).map(row => [row.productName, row.imei, row.serial, row.status, row.purchaseId, row.saleBillNo, excelDate(row.createdAt), excelDate(row.soldAt), excelDate(row.warrantyExpiresAt), row.branchId]),
+          rows: buildImeiTraceRows(state.units || [], state.products || [], reportFrom, reportTo).map(row => [row.productName, row.imei, row.serial, row.status, row.purchaseId, row.saleBillNo, excelDate(row.createdAt), excelDate(row.soldAt), excelDate(row.warrantyExpiresAt), row.branchId]),
           dateColumns: [6, 7, 8],
+        },
+        {
+          name: 'Discount Override Review',
+          headers: ['Date', 'Bill No', 'Cashier', 'Customer', 'Status', 'Reviewed Items', 'Override Lines', 'Discounted Lines', 'Line Discount (LKR)', 'Bill Discount (LKR)', 'Bill Total (LKR)', 'Recorded Refunds (LKR)'],
+          rows: discountRows.map(row => [excelDate(row.date), row.billNo, row.cashierName, row.customerName, row.status, row.items, row.overrideLines, row.discountedLines, row.lineDiscount, row.billDiscount, row.billTotal, row.recordedRefunds]),
+          dateColumns: [0], numberColumns: [6, 7], moneyColumns: [8, 9, 10, 11],
+        },
+        {
+          name: 'Day Session Reconciliation',
+          headers: ['Date', 'Cashier', 'Opening Float (LKR)', 'Expected Cash (LKR)', 'Counted Closing (LKR)', 'Variance (LKR)', 'Status', 'Closed At', 'Closed By', 'Branch Ref'],
+          rows: sessionRows.map(row => [excelDate(row.date), row.cashierName, row.opening, row.expected, row.closing, row.variance, row.status, excelDate(row.closedAt), row.closedBy, row.branchId]),
+          dateColumns: [0, 7], moneyColumns: [2, 3, 4, 5],
+        },
+        {
+          name: 'Expense Detail',
+          headers: ['Date', 'Category', 'Description', 'Amount (LKR)', 'Payment Method', 'Recorded By', 'Branch Ref'],
+          rows: expenseRows.map(row => [excelDate(row.date), row.category, row.note, row.amount, row.paymentMethod, row.by, row.branchId]),
+          dateColumns: [0], moneyColumns: [3],
+        },
+        {
+          name: 'Customer Credit Collections',
+          headers: ['Collection Date', 'Customer', 'Collected (LKR)', 'Payment Method', 'Invoice References', 'Allocated (LKR)', 'Unallocated (LKR)', 'Collected By', 'Branch Ref', 'Note'],
+          rows: creditCollectionRows.map(row => [excelDate(row.date), row.customerName, row.amount, row.paymentMethod, row.invoiceReferences, row.allocatedAmount, row.unallocatedAmount, row.collectedBy, row.branchId, row.note]),
+          dateColumns: [0], moneyColumns: [2, 5, 6],
+        },
+        {
+          name: 'Credit Outstanding',
+          headers: ['Invoice', 'Invoice Date', 'Customer', 'Invoice Total (LKR)', 'Initially Paid (LKR)', 'Allocated Settlements (LKR)', 'Outstanding (LKR)', 'Last Collection', 'Days Since Invoice'],
+          rows: creditOutstandingRows.map(row => [row.billNo, excelDate(row.invoiceDate), row.customerName, row.invoiceTotal, row.amountPaid, row.settledAmount, row.outstanding, excelDate(row.lastCollectionAt), row.daysSinceInvoice]),
+          dateColumns: [1, 7], numberColumns: [8], moneyColumns: [3, 4, 5, 6],
+        },
+        {
+          name: 'Customer Sales Returns',
+          headers: ['Customer', 'Sales Bills', 'Units Sold', 'Gross Sales (LKR)', 'Refund Events', 'Refund Amount (LKR)', 'Net Sales (LKR)', 'Credit Collections (LKR)', 'Current Outstanding (LKR)', 'Last Purchase', 'Last Collection'],
+          rows: customerProfileRows.map(row => [row.customerName, row.salesBills, row.unitsSold, row.grossSales, row.refundEvents, row.refundAmount, row.netSales, row.creditCollections, row.currentOutstanding, excelDate(row.lastPurchaseAt), excelDate(row.lastCollectionAt)]),
+          dateColumns: [9, 10], numberColumns: [1, 2, 4], moneyColumns: [3, 5, 6, 7, 8],
+        },
+        {
+          name: 'Refund Reversal Audit',
+          headers: ['Event Date', 'Event Type', 'Bill No', 'Customer', 'Bill Status', 'Refund (LKR)', 'Bill Value Reversed (LKR)', 'Cash Refund (LKR)', 'Credit Adjustment (LKR)', 'Payment Method', 'Actor', 'Requested By', 'Reviewed By', 'Reason', 'Branch Ref'],
+          rows: refundAuditRows.map(row => [excelDate(row.eventDate), row.eventType, row.billNo, row.customerName, row.billStatus, row.refundAmount, row.billValueReversed, row.cashAmount, row.creditAmount, row.paymentMethod, row.actor, row.requestedBy, row.reviewedBy, row.reason, row.branchId]),
+          dateColumns: [0], moneyColumns: [5, 6, 7, 8],
+        },
+        {
+          name: 'Stock Adjustment Register',
+          headers: ['Date', 'Product', 'Product ID', 'Event Type', 'Signed Quantity', 'Direction', 'Reference', 'Recorded By', 'Reason', 'Tracked Units'],
+          rows: stockAdjustmentRows.map(row => [excelDate(row.date), row.productName, row.productId, row.eventType, row.quantity, row.direction, row.reference, row.by, row.reason, row.trackedUnitCount]),
+          dateColumns: [0], numberColumns: [4, 9],
+        },
+        {
+          name: 'Supplier Purchasing Summary',
+          headers: ['Supplier', 'Purchases', 'Received GRNs', 'Pending POs', 'Returns', 'Payments', 'Received Value (LKR)', 'Pending Value (LKR)', 'Return Value (LKR)', 'Payments (LKR)', 'Net Payable Movement (LKR)'],
+          rows: supplierSummaryRows.map(row => [row.supplierName, row.purchaseCount, row.receivedCount, row.pendingCount, row.returnCount, row.paymentCount, row.receivedValue, row.pendingValue, row.returnValue, row.paymentValue, row.netPayableMovement]),
+          numberColumns: [1, 2, 3, 4, 5], moneyColumns: [6, 7, 8, 9, 10],
+        },
+        {
+          name: 'Future Planning Alerts',
+          headers: ['Alert', 'Product', 'SKU', 'Category', 'Current Stock', 'Units Sold', 'Stock Cover Days', 'Suggested Reorder Qty', 'Unit Cost (LKR)', 'Estimated Reorder Cash (LKR)', 'Confidence', 'Confidence Reason'],
+          rows: planningAlertRows.map(({ alert, row }) => [alert, row.name, row.sku, row.category, row.currentStock, row.unitsSold, row.daysOfStockCover, row.suggestedReorderQty, row.unitCost, row.estimatedCashToReorder, row.confidence, row.confidenceReason]),
+          numberColumns: [4, 5, 6, 7], moneyColumns: [8, 9],
         },
       ];
 
