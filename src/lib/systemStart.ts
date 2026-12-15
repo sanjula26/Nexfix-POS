@@ -53,3 +53,12 @@ export function deriveSystemStartDate(state: SystemStartState, fallback = new Da
   values.sort();
   return values[0] || dkey(fallback);
 }
+
+/**
+ * Include newly imported historical rows without ever moving an established
+ * reporting start date forward when old rows are later deleted.
+ */
+export function getEffectiveSystemStartDate(state: SystemStartState, persisted: unknown, fallback = new Date()): string {
+  const derived = deriveSystemStartDate(state, fallback);
+  return isValidDateKey(persisted) && persisted < derived ? persisted : derived;
+}
