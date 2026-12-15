@@ -1,0 +1,74 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { ExcelReader } from 'excel-bridge';
+import { createReportWorkbookBlob } from '../src/lib/reportWorkbook.ts';
+
+test('report workbook contains formatted, filterable multi-sheet XLSX data', async () => {
+  const blob = createReportWorkbookBlob([
+    {
+      name: 'Sales',
+      headers: ['Bill No', 'Date', 'Customer', 'Total (LKR)'],
+      rows: [
+        ['NFX-001', new Date('2026-12-01T10:30:00.000Z'), 'Customer One', 1250.5],
+        ['NFX-002', new Date('2026-12-02T11:15:00.000Z'), 'Customer Two', -50],
+      ],
+      dateColumns: [1],
+      moneyColumns: [3],
+    },
+    {
+      name: 'Inventory',
+      headers: ['Product', 'Stock', 'Last Stock Added'],
+      rows: [['Phone X', 4, new Date('2026-12-02T09:00:00.000Z')]],
+      dateColumns: [2],
+      numberColumns: [1],
+    },
+  ]);
+
+  assert.equal(blob.type, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  const workbook = new ExcelReader().parseFromBuffer(new Uint8Array(await blob.arrayBuffer()));
+  assert.deepEqual(workbook.sheets.map(sheet => sheet.name), ['Sales', 'Inventory']);
+
+  const sales = workbook.sheets[0];
+  assert.equal(sales.data[1][0].value, 'NFX-001');
+  assert.equal(sales.data[1][2].value, 'Customer One');
+  assert.equal(sales.data[1][3].value, 1250.5);
+  assert.equal(sales.styles['0-0']?.bold, true);
+  assert.ok(sales.styles['0-0']?.background);
+  assert.equal(sales.freezePane?.row, 1);
+  assert.equal(sales.autoFilter?.range, 'A1:D3');
+  assert.equal(sales.styles['1-1']?.numberFormat, 'yyyy-mm-dd hh:mm');
+  assert.equal(sales.styles['1-3']?.numberFormat, '#,##0.00;[Red](#,##0.00)');
+
+  const inventory = workbook.sheets[1];
+  assert.equal(inventory.data[1][1].value, 4);
+  assert.equal(inventory.autoFilter?.range, 'A1:C2');
+});
+
+test('formula-looking customer text is written as a literal string, not a formula', async () => {
+  const blob = createReportWorkbookBlob([{
+    name: 'Sales',
+    headers: ['Customer'],
+    rows: [['=HYPERLINK("https://example.invalid","open")']],
+  }]);
+  const workbook = new ExcelReader().parseFromBuffer(new Uint8Array(await blob.arrayBuffer()));
+  const cell = workbook.sheets[0].data[1][0];
+
+  assert.equal(cell.type, 'string');
+  assert.equal(cell.value, '=HYPERLINK("https://example.invalid","open")');
+  assert.equal(cell.formula, undefined);
+});
+
+test('invalid workbook dimensions and non-finite numbers fail clearly', () => {
+  assert.throws(() => createReportWorkbookBlob([]), /At least one report sheet/);
+  assert.throws(() => createReportWorkbookBlob([{ name: 'Empty', headers: [], rows: [] }]), /at least one column/);
+  assert.throws(() => createReportWorkbookBlob([{
+    name: 'Too Wide',
+    headers: ['A'],
+    rows: [['A', 'B']],
+  }]), /wider than its header/);
+  assert.throws(() => createReportWorkbookBlob([{
+    name: 'Bad Number',
+    headers: ['Amount'],
+    rows: [[Number.NaN]],
+  }]), /NaN/);
+});
