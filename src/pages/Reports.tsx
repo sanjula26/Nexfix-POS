@@ -29,7 +29,7 @@ import {
   buildWarrantyClaimRows, buildWarrantyExpiryRows, buildImeiTraceRows,
   buildDiscountOverrideRows, buildDaySessionRows, buildExpenseRows,
   buildCustomerCreditCollectionRows, buildCustomerCreditOutstandingRows, buildCustomerStatementRows, buildSupplierPayableAgeingRows, getCustomerCreditAgeingBand,
-  buildCustomerSalesReturnRows, buildRefundReversalRows, buildStockAdjustmentRows, buildSupplierAccountStatementRows,
+  buildCustomerSalesReturnRows, buildRefundReversalRows, buildStockAdjustmentRows, buildSupplierAccountStatementRows, buildSalesPeriodComparison,
 } from '../lib/operationsReports';
 import { buildSupplierPurchasingSummary } from '../lib/supplierPurchasingReport';
 
@@ -76,6 +76,9 @@ export default function Reports() {
   const salesProfitOutlook = useMemo(() => buildSalesProfitForecast(
     state.sales || [], dkey(new Date(reportNow.getTime() - 179 * 86400000)), dkey(reportNow),
   ), [state.sales, reportNow]);
+  const salesPeriodComparison = useMemo(() => buildSalesPeriodComparison(
+    state.sales || [], state.exchanges || [], dkey(from), dkey(to),
+  ), [state.sales, state.exchanges, from, to]);
   const spanMs = to.getTime() - from.getTime();
 
   const shiftRange = (start: Date, end: Date, months = 0, years = 0): [Date, Date] => {
@@ -334,6 +337,9 @@ export default function Reports() {
           rows: [
             ['Reporting period', rangeText, ''],
             ['Comparison period', compareText || 'Not selected', ''],
+            ['Sales period comparison window', salesPeriodComparison ? salesPeriodComparison.periodDays : 'Not available', 'Calendar days'],
+            ['Sales period comparison current', salesPeriodComparison ? salesPeriodComparison.currentFrom + ' to ' + salesPeriodComparison.currentTo : 'Not available', ''],
+            ['Sales period comparison previous', salesPeriodComparison ? salesPeriodComparison.previousFrom + ' to ' + salesPeriodComparison.previousTo : 'Not available', ''],
             ['Sales scope', 'Completed and exchanged bills included; uses the same report filter as Analytics.', ''],
             ['Exchange note', 'Exchange and replacement-sale accounting follows the existing POS report logic; confirm the shop accounting policy before treating this as a statutory total.', ''],
             ['Revenue', safeNumber(A.revenue), 'LKR'],
@@ -458,6 +464,20 @@ export default function Reports() {
             ['Recorded Gross Profit (LKR)', salesProfitOutlook.actualRecordedProfit, salesProfitOutlook.averageDailyRecordedProfit, salesProfitOutlook.forecast30DayRecordedProfit, salesProfitOutlook.forecast60DayRecordedProfit, salesProfitOutlook.forecast90DayRecordedProfit, salesProfitOutlook.confidence],
           ],
           moneyColumns: [1, 2, 3, 4, 5],
+        },
+        {
+          name: 'Sales Period Comparison',
+          headers: ['Metric', 'Selected Period', 'Previous Equal-Length Period', 'Change', 'Change %'],
+          rows: salesPeriodComparison ? [
+            ['Gross bill sales (tax inclusive)', salesPeriodComparison.current.grossBillSales, salesPeriodComparison.previous.grossBillSales, salesPeriodComparison.current.grossBillSales - salesPeriodComparison.previous.grossBillSales, salesPeriodComparison.previous.grossBillSales === 0 ? 'N/A (base is zero)' : ((salesPeriodComparison.current.grossBillSales - salesPeriodComparison.previous.grossBillSales) / Math.abs(salesPeriodComparison.previous.grossBillSales) * 100).toFixed(1) + '%'],
+            ['Recorded refunds / exchange credits', salesPeriodComparison.current.refunds, salesPeriodComparison.previous.refunds, salesPeriodComparison.current.refunds - salesPeriodComparison.previous.refunds, salesPeriodComparison.previous.refunds === 0 ? 'N/A (base is zero)' : ((salesPeriodComparison.current.refunds - salesPeriodComparison.previous.refunds) / Math.abs(salesPeriodComparison.previous.refunds) * 100).toFixed(1) + '%'],
+            ['Net sales after recorded refunds (tax inclusive)', salesPeriodComparison.current.netSales, salesPeriodComparison.previous.netSales, salesPeriodComparison.current.netSales - salesPeriodComparison.previous.netSales, salesPeriodComparison.previous.netSales === 0 ? 'N/A (base is zero)' : ((salesPeriodComparison.current.netSales - salesPeriodComparison.previous.netSales) / Math.abs(salesPeriodComparison.previous.netSales) * 100).toFixed(1) + '%'],
+            ['Completed / exchanged bills', salesPeriodComparison.current.bills, salesPeriodComparison.previous.bills, salesPeriodComparison.current.bills - salesPeriodComparison.previous.bills, salesPeriodComparison.previous.bills === 0 ? 'N/A (base is zero)' : ((salesPeriodComparison.current.bills - salesPeriodComparison.previous.bills) / Math.abs(salesPeriodComparison.previous.bills) * 100).toFixed(1) + '%'],
+            ['Units sold', salesPeriodComparison.current.units, salesPeriodComparison.previous.units, salesPeriodComparison.current.units - salesPeriodComparison.previous.units, salesPeriodComparison.previous.units === 0 ? 'N/A (base is zero)' : ((salesPeriodComparison.current.units - salesPeriodComparison.previous.units) / Math.abs(salesPeriodComparison.previous.units) * 100).toFixed(1) + '%'],
+            ['Average gross bill value', salesPeriodComparison.current.averageGrossBillValue, salesPeriodComparison.previous.averageGrossBillValue, salesPeriodComparison.current.averageGrossBillValue - salesPeriodComparison.previous.averageGrossBillValue, salesPeriodComparison.previous.averageGrossBillValue === 0 ? 'N/A (base is zero)' : ((salesPeriodComparison.current.averageGrossBillValue - salesPeriodComparison.previous.averageGrossBillValue) / Math.abs(salesPeriodComparison.previous.averageGrossBillValue) * 100).toFixed(1) + '%'],
+            ['Recorded gross profit before refund cost adjustments', salesPeriodComparison.current.recordedGrossProfit, salesPeriodComparison.previous.recordedGrossProfit, salesPeriodComparison.current.recordedGrossProfit - salesPeriodComparison.previous.recordedGrossProfit, salesPeriodComparison.previous.recordedGrossProfit === 0 ? 'N/A (base is zero)' : ((salesPeriodComparison.current.recordedGrossProfit - salesPeriodComparison.previous.recordedGrossProfit) / Math.abs(salesPeriodComparison.previous.recordedGrossProfit) * 100).toFixed(1) + '%'],
+          ] : [['No comparable recorded sales history', '', '', '', '']],
+          moneyColumns: [1, 2, 3],
         },
         {
           name: 'Demand Planning',
@@ -592,6 +612,7 @@ export default function Reports() {
   const reportGroups = [
     { title: 'Sales Reports', description: 'Sales by date, product, invoice and customer returns', items: [
       { label: 'Date Wise Sales', detail: 'Daily sales totals for a selected date range', path: '/reports/view/date-wise-sales', permission: 'page:reports', icon: CalendarDays },
+      { label: 'Sales Period Comparison', detail: 'Compare sales, refunds, bills, units and recorded gross profit with the previous equal-length period', path: '/reports/view/sales-period-comparison', permission: 'page:reports', icon: GitCompareArrows },
       { label: 'Item Wise Sales', detail: 'Quantity, sales value and cost by product', path: '/reports/view/item-wise-sales', permission: 'page:reports', icon: PackageCheck },
       { label: 'Cashier Performance', detail: 'Bills, units, sales and recorded profit by cashier', path: '/reports/view/cashier-wise-sales', permission: 'page:reports', icon: Users },
       { label: 'Payment Breakdown', detail: 'Cash, card, bank, mobile and credit payment totals', path: '/reports/view/payment-breakdown', permission: 'page:reports', icon: Wallet },
