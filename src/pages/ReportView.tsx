@@ -1,10 +1,11 @@
-import { useMemo, useState } from 'react';
+import { useDeferredValue, useMemo, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { Download, FileBarChart } from 'lucide-react';
 import { usePOS } from '../lib/store';
 import { EmptyState, PageHeading, SearchInput } from '../components/ui';
 import { dkey, downloadFile, fmtDate, fmtRs } from '../lib/utils';
 import { useReportLanguage, tReport } from '../lib/reportLanguage';
+import { paginateReportRows } from '../lib/reportPagination';
 import ReportPrintButton from '../components/ReportPrintButton';
 import { toCsv } from '../lib/csvExport';
 import { buildDailySalesSummary, isRevenueBearingSale } from '../lib/reporting';
@@ -67,6 +68,8 @@ export default function ReportView() {
   const { state } = usePOS();
   const { language, setLanguage } = useReportLanguage();
   const [reportNow] = useState(() => new Date());
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(50);
   const today = dkey(reportNow);
   const isCurrentSnapshot = ['item-wise-stock', 'expired-items', 'balance-overview'].includes(reportType);
   const [filters, setFilters] = useState(() => ({
@@ -78,15 +81,19 @@ export default function ReportView() {
   // Reset filters only when the route's report type changes. This guarded render-time
   // update avoids a cascading effect render and keeps each report's default window in sync.
   if (filters.reportType !== reportType) {
+    setPage(1);
+    setPageSize(50);
     setFilters({ reportType, ...getReportDateDefaults(reportType, reportNow), search: '' });
   }
 
   const { from, to, search } = filters;
-  const setFrom = (value: string) => setFilters(current => ({ ...current, from: value }));
-  const setTo = (value: string) => setFilters(current => ({ ...current, to: value }));
-  const setSearch = (value: string) => setFilters(current => ({ ...current, search: value }));
+  const deferredSearch = useDeferredValue(search);
+  const setFrom = (value: string) => { setPage(1); setFilters(current => ({ ...current, from: value })); };
+  const setTo = (value: string) => { setPage(1); setFilters(current => ({ ...current, to: value })); };
+  const setSearch = (value: string) => { setPage(1); setFilters(current => ({ ...current, search: value })); };
   const exportPeriod = isCurrentSnapshot ? 'current-snapshot' : (from || 'all') + '-to-' + (to || 'all');
   const applyDatePreset = (preset: '7d' | '30d' | '90d' | 'month' | 'all') => {
+    setPage(1);
     const now = new Date();
     const currentDay = dkey(now);
     const start = preset === 'all'
@@ -608,23 +615,34 @@ export default function ReportView() {
     description: tReport(dataset.description, language),
     columns: dataset.columns.map(column => tReport(column, language)),
     note: dataset.note ? tReport(dataset.note, language) : undefined,
-    rows: dataset.rows.map(row => ({ ...row, values: row.values.map(value => typeof value === 'string' ? tReport(value, language) : value) })),
+    rows: dataset.rows,
   }), [dataset, language]);
   const filtered = useMemo(() => {
-    const q=search.trim().toLowerCase();
-    return displayDataset.rows.filter(row=>!q||row.values.some(value=>String(value).toLowerCase().includes(q)));
-  },[displayDataset.rows,search]);
-  const glossary = buildReportGlossary(displayDataset);
-  const exportCsv=()=>downloadFile('NexFix-'+reportType+'-'+exportPeriod+'.csv',toCsv([displayDataset.columns,...filtered.map(row=>row.values)]),'text/csv;charset=utf-8');
+    const q = deferredSearch.trim().toLocaleLowerCase();
+    if (!q) return dataset.rows;
+    return dataset.rows.filter(row => row.values.some(value => {
+      const raw = String(value).toLocaleLowerCase();
+      const localized = language === 'si' ? tReport(String(value), language).toLocaleLowerCase() : raw;
+      return raw.includes(q) || localized.includes(q);
+    }));
+  }, [dataset.rows, deferredSearch, language]);
+  const pageData = useMemo(() => paginateReportRows(filtered, page, pageSize), [filtered, page, pageSize]);
+  const displayRows = useMemo(() => pageData.rows.map(row => ({
+    ...row,
+    values: row.values.map(value => typeof value === 'string' ? tReport(value, language) : value),
+  })), [pageData.rows, language]);
+  const exportRows = filtered.map(row => row.values.map(value => typeof value === 'string' ? tReport(value, language) : value));
+  const glossary = buildReportGlossary(dataset);
+  const exportCsv=()=>downloadFile('NexFix-'+reportType+'-'+exportPeriod+'.csv',toCsv([displayDataset.columns,...exportRows]),'text/csv;charset=utf-8');
   const exportJson=()=>downloadFile('NexFix-'+reportType+'-'+exportPeriod+'.json',JSON.stringify({
-    metadata:{report:displayDataset.title,description:displayDataset.description,note:displayDataset.note||null,glossary,reportType,dateRange:isCurrentSnapshot?null:{from:from||null,to:to||null},snapshot:isCurrentSnapshot,generatedAt:new Date().toISOString(),search:search.trim()||null,rowCount:filtered.length},
+    metadata:{report:displayDataset.title,description:displayDataset.description,note:displayDataset.note||null,glossary,reportType,dateRange:isCurrentSnapshot?null:{from:from||null,to:to||null},snapshot:isCurrentSnapshot,generatedAt:new Date().toISOString(),search:deferredSearch.trim()||null,rowCount:filtered.length},
     columns:displayDataset.columns,
-    rows:filtered.map(row=>Object.fromEntries(displayDataset.columns.map((column,index)=>[column,row.values[index]??null]))),
+    rows:exportRows.map(values=>Object.fromEntries(displayDataset.columns.map((column,index)=>[column,values[index]??null]))),
   },null,2),'application/json;charset=utf-8');
   const exportHtml=()=>{
     const filename='NexFix-'+reportType+'-'+exportPeriod;
     const header=displayDataset.columns.map(column=>'<th>'+htmlEscape(column)+'</th>').join('');
-    const body=filtered.map(row=>'<tr>'+row.values.map(value=>'<td>'+htmlEscape(value)+'</td>').join('')+'</tr>').join('');
+    const body=exportRows.map(values=>'<tr>'+values.map(value=>'<td>'+htmlEscape(value)+'</td>').join('')+'</tr>').join('');
     const note=displayDataset.note?'<p class="note">'+htmlEscape(displayDataset.note)+'</p>':'';
     const guide=glossary.length?'<section class="guide"><h2>'+htmlEscape(tReport('How to read this report',language))+'</h2><ul>'+glossary.map(item=>'<li><strong>'+htmlEscape(item.term)+':</strong> '+htmlEscape(item.meaning)+'</li>').join('')+'</ul></section>':'';
     const content='<!doctype html><html lang="'+(language==='si'?'si':'en')+'"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+htmlEscape(displayDataset.title)+'</title><style>body{font:14px Arial,sans-serif;margin:24px;color:#20242b}h1{font-size:22px}p{color:#555}.note{padding:12px;background:#fff8e6;border-left:4px solid #d99a22}.meta{margin:16px 0;padding:12px;background:#f4f6f8;border-radius:8px}.guide{margin:16px 0;padding:12px;background:#f4f6f8;border-radius:8px}.guide h2{font-size:16px}.guide li{margin:6px 0}table{border-collapse:collapse;width:100%;font-size:12px}th,td{border:1px solid #d8dde3;padding:8px;text-align:left;vertical-align:top}th{background:#eef1f5}tr:nth-child(even){background:#fafbfc}@media print{body{margin:8mm}table{font-size:10px}}</style></head><body><h1>'+htmlEscape(displayDataset.title)+'</h1><p>'+htmlEscape(displayDataset.description)+'</p>'+note+guide+'<div class="meta">'+(isCurrentSnapshot?'Current snapshot · Date range not applicable':'Date range: '+htmlEscape(from||'All recorded dates')+' to '+htmlEscape(to||'No end date'))+' · Rows: '+filtered.length+' · Generated: '+htmlEscape(new Date().toLocaleString())+'</div><table><thead><tr>'+header+'</tr></thead><tbody>'+body+'</tbody></table></body></html>';
@@ -633,7 +651,7 @@ export default function ReportView() {
 
   return (
     <div className="report-print">
-      <PageHeading chip={tReport("Reports",language)} chipTone="violet" title={displayDataset.title} sub={displayDataset.description} actions={<div className="flex flex-wrap gap-2"><div className="inline-flex rounded-lg border border-line p-1" aria-label="Report language"><button type="button" className={"px-2 py-1 text-xs rounded "+(language==="en"?"bg-violet-600 text-white":"text-sub")} onClick={()=>setLanguage("en")}>English</button><button type="button" className={"px-2 py-1 text-xs rounded "+(language==="si"?"bg-violet-600 text-white":"text-sub")} onClick={()=>setLanguage("si")}>සිංහල</button></div><ReportPrintButton/><button className="btn btn-outline" onClick={exportCsv} disabled={!filtered.length}><Download size={14}/> {tReport("CSV (opens in Excel)",language)}</button><button className="btn btn-outline" onClick={exportJson} disabled={!filtered.length}><Download size={14}/> JSON</button><button className="btn btn-outline" onClick={exportHtml} disabled={!filtered.length}><Download size={14}/> HTML</button></div>}/>
+      <PageHeading chip={tReport("Reports",language)} chipTone="violet" title={displayDataset.title} sub={displayDataset.description} actions={<div className="flex flex-wrap gap-2"><div className="inline-flex rounded-lg border border-line p-1" aria-label="Report language"><button type="button" className={"px-2 py-1 text-xs rounded "+(language==="en"?"bg-violet-600 text-white":"text-sub")} onClick={()=>setLanguage("en")}>English</button><button type="button" className={"px-2 py-1 text-xs rounded "+(language==="si"?"bg-violet-600 text-white":"text-sub")} onClick={()=>setLanguage("si")}>සිංහල</button></div><ReportPrintButton label={tReport("Print current page / Save PDF",language)}/><button className="btn btn-outline" onClick={exportCsv} disabled={!filtered.length}><Download size={14}/> {tReport("CSV (opens in Excel)",language)}</button><button className="btn btn-outline" onClick={exportJson} disabled={!filtered.length}><Download size={14}/> JSON</button><button className="btn btn-outline" onClick={exportHtml} disabled={!filtered.length}><Download size={14}/> HTML</button></div>}/>
       {!isCurrentSnapshot && <div className="card p-4 mb-5 flex flex-wrap items-end gap-3 no-print">
         <label className="text-xs font-semibold text-sub">{tReport("From date",language)}<input type="date" className="input mt-1" value={from} max={to} onChange={event=>setFrom(event.target.value)}/></label>
         <label className="text-xs font-semibold text-sub">{tReport("To date",language)}<input type="date" className="input mt-1" value={to} min={from} onChange={event=>setTo(event.target.value)}/></label>
@@ -655,10 +673,28 @@ export default function ReportView() {
           {glossary.map(item => <div key={item.term}><dt className="text-xs font-bold text-ink">{item.term}</dt><dd className="mt-1 text-xs text-sub">{item.meaning}</dd></div>)}
         </dl>
       </details>}
-      <div className="card overflow-hidden">
-        {filtered.length===0?<div className="p-6"><EmptyState icon={<FileBarChart size={25}/>} title={tReport("No report rows found",language)} sub={tReport("Try another date range or search term.",language)}/></div>:<div className="overflow-x-auto"><table className="w-full min-w-[760px]"><thead><tr>{displayDataset.columns.map(column=><th className="th" key={column}>{column}</th>)}</tr></thead><tbody>{filtered.map(row=><tr key={row.id}>{row.values.map((value,index)=><td className={index===0?'td font-semibold':'td'} key={index}>{value}</td>)}</tr>)}</tbody></table></div>}
+      <div className="card overflow-hidden" aria-busy={search !== deferredSearch}>
+        {filtered.length===0?<div className="p-6"><EmptyState icon={<FileBarChart size={25}/>} title={tReport("No report rows found",language)} sub={tReport("Try another date range or search term.",language)}/></div>:<div className="overflow-x-auto"><table className="w-full min-w-[760px]"><thead><tr>{displayDataset.columns.map(column=><th className="th" key={column}>{column}</th>)}</tr></thead><tbody>{displayRows.map(row=><tr key={row.id}>{row.values.map((value,index)=><td className={index===0?'td font-semibold':'td'} key={index}>{value}</td>)}</tr>)}</tbody></table></div>}
       </div>
-      <p className="mt-3 text-xs text-sub">{tReport('Showing',language)} {filtered.length} {tReport('of',language)} {displayDataset.rows.length} {tReport('rows',language)} · {tReport('Based on the currently stored POS records.',language)}</p>
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-3 no-print">
+        <div className="flex flex-wrap items-center gap-3 text-xs text-sub">
+          <span>{tReport('Showing',language)} {filtered.length ? pageData.startIndex + 1 : 0} {tReport('to',language)} {pageData.endIndex} {tReport('of',language)} {filtered.length} {tReport('rows',language)}</span>
+          <label className="flex items-center gap-2">{tReport('Rows per page',language)}
+            <select className="input py-1 text-xs" value={pageSize} onChange={event=>{setPageSize(Number(event.target.value));setPage(1);}}>
+              {[25,50,100,250].map(size=><option key={size} value={size}>{size}</option>)}
+            </select>
+          </label>
+          {search !== deferredSearch && <span aria-live="polite">{tReport('Updating results...',language)}</span>}
+        </div>
+        <div className="flex items-center gap-2">
+          <button type="button" className="btn btn-outline text-xs" onClick={()=>setPage(1)} disabled={pageData.page<=1}>{tReport('First',language)}</button>
+          <button type="button" className="btn btn-outline text-xs" onClick={()=>setPage(current=>Math.max(1,current-1))} disabled={pageData.page<=1}>{tReport('Previous',language)}</button>
+          <span className="text-xs font-semibold text-sub">{tReport('Page',language)} {pageData.page} {tReport('of',language)} {pageData.pageCount}</span>
+          <button type="button" className="btn btn-outline text-xs" onClick={()=>setPage(current=>Math.min(pageData.pageCount,current+1))} disabled={pageData.page>=pageData.pageCount}>{tReport('Next',language)}</button>
+          <button type="button" className="btn btn-outline text-xs" onClick={()=>setPage(pageData.pageCount)} disabled={pageData.page>=pageData.pageCount}>{tReport('Last',language)}</button>
+        </div>
+      </div>
+      <p className="mt-2 text-xs text-sub">{tReport('Exports include all filtered rows; the table and PDF preview show the current page.',language)} · {tReport('Based on the currently stored POS records.',language)}</p>
     </div>
   );
 }
