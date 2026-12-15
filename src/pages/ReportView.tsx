@@ -355,9 +355,8 @@ export default function ReportView() {
       }
       case 'future-planning': {
         const selectedFrom = from || dkey(new Date(reportNow.getTime() - 89 * 86400000));
-        const selectedTo = to || today;
         const fromMs = new Date(selectedFrom + 'T00:00:00').getTime();
-        const toMs = new Date(selectedTo + 'T23:59:59.999').getTime();
+        const toMs = new Date(today + 'T23:59:59.999').getTime();
         const historyDays = Number.isFinite(fromMs) && Number.isFinite(toMs) && toMs >= fromMs
           ? Math.max(1, Math.min(3650, Math.floor((toMs - fromMs) / 86400000) + 1))
           : 90;
@@ -365,7 +364,7 @@ export default function ReportView() {
         return {
           title: 'Future Stock & Demand Planning',
           description: 'Evidence-aware 30/60/90-day product demand and reorder planning from retained completed sales.',
-          note: 'This is a calendar-day run-rate estimate, not an AI/seasonal forecast. It uses retained completed-sale quantities and recorded exchanges, and does not infer demand while an item was out of stock. Stock cover and reorder quantity are estimates using the current on-hand quantity, a 14-day lead-time assumption and a 30-day target cover. Confidence must be reviewed before buying. Products with no recent sales are shown separately as insufficient history rather than assigned invented demand.',
+          note: 'This is a calendar-day run-rate estimate, not an AI/seasonal forecast. The history window ends today; only the selected History From date changes the lookback length. Stock quantities are the current on-hand snapshot, not historical stock on the selected start date. The report uses retained completed-sale quantities and recorded exchanges, and does not infer demand while an item was out of stock. Stock cover and reorder quantity are estimates using the current on-hand quantity, a 14-day lead-time assumption and a 30-day target cover. Confidence must be reviewed before buying. Products with no recent sales are shown separately as insufficient history rather than assigned invented demand.',
           columns: ['Product','SKU','Category','Current Stock','Units Sold','Selling Days','Average Units / Day','Forecast 30 Days','Forecast 60 Days','Forecast 90 Days','Stock Cover Days','Estimated Stockout Date','Suggested Reorder Qty','Estimated Reorder Cash','Confidence','Confidence Reason'],
           rows: plan.rows.map(row => ({
             id: row.productId,
@@ -728,8 +727,8 @@ export default function ReportView() {
     <div className="report-print">
       <PageHeading chip={tReport("Reports",language)} chipTone="violet" title={headingTitle} sub={headingDescription} actions={<div className="flex flex-wrap gap-2"><div className="inline-flex rounded-lg border border-line p-1" aria-label="Report language"><button type="button" className={"px-2 py-1 text-xs rounded "+(language==="en"?"bg-violet-600 text-white":"text-sub")} onClick={()=>setLanguage("en")}>English</button><button type="button" className={"px-2 py-1 text-xs rounded "+(language==="si"?"bg-violet-600 text-white":"text-sub")} onClick={()=>setLanguage("si")}>සිංහල</button></div><ReportPrintButton label={tReport("Print current page / Save PDF",language)}/><button className="btn btn-outline" onClick={exportCsv} disabled={!filtered.length || isDatasetUpdating}><Download size={14}/> {tReport("CSV (opens in Excel)",language)}</button><button className="btn btn-outline" onClick={exportJson} disabled={!filtered.length || isDatasetUpdating}><Download size={14}/> JSON</button><button className="btn btn-outline" onClick={exportHtml} disabled={!filtered.length || isDatasetUpdating}><Download size={14}/> HTML</button></div>}/>
       {!isCurrentSnapshot && <div className="card p-4 mb-5 flex flex-wrap items-end gap-3 no-print">
-        <label className="text-xs font-semibold text-sub">{tReport("From date",language)}<input type="date" className="input mt-1" value={from} max={to} onChange={event=>setFrom(event.target.value)}/></label>
-        <label className="text-xs font-semibold text-sub">{tReport("To date",language)}<input type="date" className="input mt-1" value={to} min={from} onChange={event=>setTo(event.target.value)}/></label>
+        <label className="text-xs font-semibold text-sub">{tReport(planningHistory ? "History from" : "From date",language)}<input type="date" className="input mt-1" value={from} max={to} onChange={event=>setFrom(event.target.value)}/></label>
+        {!planningHistory && <label className="text-xs font-semibold text-sub">{tReport("To date",language)}<input type="date" className="input mt-1" value={to} min={from} onChange={event=>setTo(event.target.value)}/></label>}
         <div className="flex flex-wrap gap-1.5">
           <button type="button" className="btn btn-outline text-xs" onClick={()=>applyDatePreset('7d')}>{tReport("7 days",language)}</button>
           <button type="button" className="btn btn-outline text-xs" onClick={()=>applyDatePreset('30d')}>{tReport("30 days",language)}</button>
