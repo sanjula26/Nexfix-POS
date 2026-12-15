@@ -13,6 +13,7 @@ Owner-approved scope for PR #320. This work is being added alongside the native 
 
 - A4 credit-payment receipt with shop/customer details, receipt number, date/time, cashier, original bill allocation(s), previous outstanding, tender breakdown, payment total, remaining balance and paid-in-full status. The print dialog can print or save the receipt as PDF.
 - Recent credit collections can be searched by the payment receipt ID as well as customer, address, phone and original bill number; the visible receipt number is shown in the history.
+- The Report Center XLSX now includes the receipt number and tender amounts in Customer Credit Collections, plus a separate customer-safe Customer Price List sheet (selling price only; no cost/margin).
 - A customer-safe full stock catalogue can be printed or saved as an A4 PDF. It uses the currently selected POS branch quantities, includes active physical stock items including zero-stock products, and shows product name, brand, category, SKU, barcode, selling price, quantity and stock status.
 - Stock catalogue export is disabled while selected-branch stock is unverified. Cost and margin are deliberately omitted from this customer-safe price list.
 - Added unit tests for catalogue inclusion/exclusion, stock status, unavailable branch quantities and purchase-cost non-disclosure. The test is added to the domain CI command.
