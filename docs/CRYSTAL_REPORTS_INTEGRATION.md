@@ -4,9 +4,9 @@ Status: **preflight / dependency identification** (2026-12-15). This document do
 
 ## Owner-provided dependency
 
-The owner reports having an installer described as **“SAP Crystal Reports, version for Microsoft Visual Studio”**. The exact Support Pack (SP), build, installer filename, and whether its x64 .NET runtime is included are not yet verified.
+The owner supplied the installer filename **`CRforVS13SP32_0-80007712.exe`**, described as “SAP Crystal Reports, version for Microsoft Visual Studio”. The filename identifies the Crystal Reports for Visual Studio 13 SP32 release. The exact file metadata/build signature, package contents, x64 runtime inclusion and successful installation are not independently verified. The `.exe` extension is consistent with the developer installer, but does not by itself prove which runtime components are included.
 
-Do not assume this is SP40, and do not install or upgrade it on a shop PC until the installer is identified. The developer installer is intended for a development workstation with Visual Studio; a runtime MSI is a separate deployment component.
+SAP's compatibility guidance lists Visual Studio 2022 support from SP32 onward. Do not assume that the supplied SP32 developer installer includes the x64 runtime needed by the NexFix x64 helper. Keep the proposed deployment runtime decision separate: select a supported x64 runtime after checking SP32 compatibility, current SAP support-pack guidance and the test machine. Do not install or upgrade it on a shop PC until the development/test environment and existing Crystal-dependent applications are checked.
 
 ## Supported target
 
