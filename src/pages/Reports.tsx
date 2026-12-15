@@ -124,8 +124,8 @@ export default function Reports() {
     () => (compareRange ? state.sales.filter(s => isRevenueBearingSale(s) && inRange(s.date, compareRange)) : []),
     [state.sales, compareRange],
   );
-  const expensesA = state.expenses.filter(e => inRange(e.date, [from, to]));
-  const expensesB = compareRange ? state.expenses.filter(e => inRange(e.date, compareRange)) : [];
+  const expensesA = useMemo(() => state.expenses.filter(e => inRange(e.date, [from, to])), [state.expenses, from, to]);
+  const expensesB = useMemo(() => compareRange ? state.expenses.filter(e => inRange(e.date, compareRange)) : [], [state.expenses, compareRange]);
 
   const kpi = (rows: typeof salesA) => ({
     revenue: rows.reduce((a, s) => a + s.total, 0),
