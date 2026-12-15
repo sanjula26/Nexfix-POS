@@ -50,7 +50,7 @@ export default function Reports() {
   const [chartMetric, setChartMetric] = useState<'revenue' | 'profit'>('revenue');
 
   const [from, to] = useMemo(() => periodRange(period, custom), [period, custom]);
-  const inventoryInsights = useMemo(() => buildInventoryIntelligence(state.products, state.sales), [state.products, state.sales]);
+  const inventoryInsights = useMemo(() => buildInventoryIntelligence(state.products, state.sales, state.exchanges || []), [state.products, state.sales, state.exchanges]);
   const spanMs = to.getTime() - from.getTime();
 
   const shiftRange = (start: Date, end: Date, months = 0, years = 0): [Date, Date] => {
