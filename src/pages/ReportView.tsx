@@ -10,7 +10,7 @@ import { buildDailySalesSummary, isRevenueBearingSale } from '../lib/reporting';
 import {
   buildRepairOperationsRows, buildWarrantyClaimRows, buildWarrantyExpiryRows,
   buildImeiTraceRows, buildDaySessionRows, buildExpenseRows,
-  buildCustomerCreditOutstandingRows, buildCustomerCreditCollectionRows, buildCustomerSalesReturnRows, buildDiscountOverrideRows,
+  buildCustomerCreditOutstandingRows, buildCustomerCreditCollectionRows, buildCustomerSalesReturnRows, buildCustomerStatementRows, buildDiscountOverrideRows,
   buildRefundReversalRows,
   buildStockAdjustmentRows,
   buildRepairPartsConsumptionRows, getCustomerCreditAgeingBand,
@@ -26,7 +26,7 @@ const money = (value: number) => fmtRs(Number.isFinite(value) ? value : 0);
 const dateText = (value: string) => value ? fmtDate(value) : '—';
 const getReportDateDefaults = (reportType: string, now: Date) => {
   const today = dkey(now);
-  const allHistory = ['warranty-claims', 'warranty-expiry', 'imei-serial-trace', 'customer-credit-outstanding', 'customer-credit-collections', 'customer-credit-ageing'].includes(reportType);
+  const allHistory = ['warranty-claims', 'warranty-expiry', 'imei-serial-trace', 'customer-credit-outstanding', 'customer-credit-collections', 'customer-credit-ageing', 'customer-statement'].includes(reportType);
   const futureWindow = reportType === 'warranty-expiry';
   return {
     from: allHistory ? '' : dkey(new Date(now.getTime() - 29 * 86400000)),
@@ -355,6 +355,16 @@ export default function ReportView() {
           note: 'Rows show saved collection records. Unallocated / legacy entries are kept visible; they are not silently assigned to invoices.',
           columns: ['Collection Date','Customer','Collected Amount','Payment Method','Invoice References','Allocated Amount','Unallocated Amount','Collected By','Branch Ref','Note'],
           rows: rows.map(row=>({id:row.id,values:[dateText(row.date),row.customerName,money(row.amount),row.paymentMethod,row.invoiceReferences,money(row.allocatedAmount),money(row.unallocatedAmount),row.collectedBy,row.branchId||'—',row.note||'—']})),
+        };
+      }
+      case 'customer-statement': {
+        const rows = buildCustomerStatementRows(state.sales || [], state.customerCreditPayments || [], from, to, state.customers || []);
+        return {
+          title: 'Customer Account Activity Statement',
+          description: 'Chronological customer invoice and credit-collection activity for the selected period. Search by customer name or invoice number.',
+          note: 'This is an activity statement, not a reconstructed opening/running balance. It includes completed customer invoices, the initially recorded payment, allocated credit collections and unallocated/legacy collections. Refunds, returns, exchanges and imported opening balances are not included in this activity ledger; verify those separately before using it as a complete customer account balance.',
+          columns: ['Date','Customer','Event','Reference','Debit','Credit','Payment Method','Recorded By','Note'],
+          rows: rows.map(row=>({id:row.id,values:[dateText(row.date),row.customerName,row.eventType,row.reference,money(row.debit),money(row.credit),row.paymentMethod,row.recordedBy,row.note]})),
         };
       }
       case 'customer-credit-outstanding': {
