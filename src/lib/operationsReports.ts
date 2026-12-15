@@ -301,7 +301,10 @@ export function buildCustomerStatementRows(
   const customerNames = new Map<string, string>(customers.map(customer => [customer.id, customer.name]));
   for (const sale of sales) if (sale.customerId && sale.customerName && !customerNames.has(sale.customerId)) customerNames.set(sale.customerId, sale.customerName);
   return rows.map(row => ({ ...row, customerName: customerNames.get(row.customerId) || row.customerName }))
-    .sort((a, b) => a.date.localeCompare(b.date) || a.customerName.localeCompare(b.customerName) || a.reference.localeCompare(b.reference) || a.id.localeCompare(b.id));
+    .sort((a, b) => {
+      const eventPriority = (type: string) => type === 'Invoice' ? 0 : type === 'Initial payment' ? 1 : type === 'Allocated credit collection' ? 2 : 3;
+      return a.date.localeCompare(b.date) || a.customerName.localeCompare(b.customerName) || a.reference.localeCompare(b.reference) || eventPriority(a.eventType) - eventPriority(b.eventType) || a.id.localeCompare(b.id);
+    });
 }
 
 
