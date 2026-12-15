@@ -9,6 +9,7 @@ import ReportPrintButton from '../components/ReportPrintButton';
 import { toCsv } from '../lib/csvExport';
 import { buildDailySalesSummary, isRevenueBearingSale } from '../lib/reporting';
 import { buildSalesProfitForecast } from '../lib/salesProfitForecast';
+import { buildProfitLossReport } from '../lib/profitLossReport';
 import {
   buildRepairOperationsRows, buildWarrantyClaimRows, buildWarrantyExpiryRows,
   buildImeiTraceRows, buildDaySessionRows, buildExpenseRows,
@@ -308,23 +309,16 @@ export default function ReportView() {
         return { title: 'Sales by Hour Report', description: 'Completed and exchanged sales grouped by the local hour recorded on each bill.', columns: ['Hour', 'Bills', 'Units Sold', 'Sales Value'], rows: [...map.entries()].sort((a,b)=>a[0]-b[0]).map(([hour,v])=>({id:String(hour),values:[String(hour).padStart(2,'0')+':00 – '+String((hour+1)%24).padStart(2,'0')+':00',v.bills,v.units,money(v.sales)]})) };
       }
       case 'profit-and-loss': {
-        const periodExpenses = state.expenses.filter(expense => inDateRange(expense.date, from, to));
-        const salesTotal = sales.reduce((sum, sale) => sum + sale.total, 0);
-        const recordedGrossProfit = sales.reduce((sum, sale) => sum + sale.profit, 0);
-        const expenseTotal = periodExpenses.reduce((sum, expense) => sum + expense.amount, 0);
-        const netOperatingResult = recordedGrossProfit - expenseTotal;
-        const byDay = new Map<string, { bills: number; sales: number; grossProfit: number; expenses: number }>();
-        sales.forEach(sale => { const day=dkey(sale.date); const row=byDay.get(day)||{bills:0,sales:0,grossProfit:0,expenses:0}; row.bills+=1; row.sales+=sale.total; row.grossProfit+=sale.profit; byDay.set(day,row); });
-        periodExpenses.forEach(expense => { const day=dkey(expense.date); const row=byDay.get(day)||{bills:0,sales:0,grossProfit:0,expenses:0}; row.expenses+=expense.amount; byDay.set(day,row); });
-        const margin=(value:number,base:number)=>base>0?(value/base*100).toFixed(2)+'%':'—';
+        const report = buildProfitLossReport(state.sales || [], state.expenses || [], from, to);
+        const moneyPct = (value: number | null) => value === null ? '—' : value.toFixed(2) + '%';
         return {
-          title:'Profit & Loss Summary',
-          description:'Period summary of recorded bill sales, POS-recorded gross profit, recorded operating expenses and the resulting operating profit.',
-          note:'Net operating result = saved sale.profit minus saved POS expenses. Sales use the saved bill total (tax-inclusive). This operational report excludes unrecorded costs, payroll not entered as expenses, depreciation, financing, tax adjustments and later refund cost changes. It is not a statutory or audited profit-and-loss statement. Gross profit is the POS-recorded sale profit; it is not recomputed from current product cost.',
-          columns:['Section','Date','Bills','Sales (Bill Total)','Recorded Gross Profit','Operating Expenses','Net Operating Result','Gross Margin %','Net Margin %'],
-          rows:[
-            {id:'total',values:['Total','Selected period',sales.length,money(salesTotal),money(recordedGrossProfit),money(expenseTotal),money(netOperatingResult),margin(recordedGrossProfit,salesTotal),margin(netOperatingResult,salesTotal)]},
-            ...[...byDay.entries()].sort((a,b)=>a[0].localeCompare(b[0])).map(([day,row])=>({id:day,values:['Daily',dateText(day),row.bills,money(row.sales),money(row.grossProfit),money(row.expenses),money(row.grossProfit-row.expenses),margin(row.grossProfit,row.sales),margin(row.grossProfit-row.expenses,row.sales)]})),
+          title: 'Profit & Loss Summary',
+          description: 'Period summary of recorded bill sales, POS-recorded gross profit, recorded operating expenses and the resulting operating profit.',
+          note: 'Net operating result = saved sale.profit minus saved POS expenses. Sales use the saved bill total (tax-inclusive). This operational report excludes unrecorded costs, payroll not entered as expenses, depreciation, financing, tax adjustments and later refund cost changes. It is not a statutory or audited profit-and-loss statement. Gross profit is the POS-recorded sale profit; it is not recomputed from current product cost.',
+          columns: ['Section', 'Date', 'Bills', 'Sales (Bill Total)', 'Recorded Gross Profit', 'Operating Expenses', 'Net Operating Result', 'Gross Margin %', 'Net Margin %'],
+          rows: [
+            { id: 'total', values: ['Total', 'Selected period', report.bills, money(report.sales), money(report.grossProfit), money(report.expenses), money(report.netOperatingResult), moneyPct(report.grossMarginPct), moneyPct(report.netMarginPct)] },
+            ...report.daily.map(row => ({ id: row.day, values: ['Daily', dateText(row.day), row.bills, money(row.sales), money(row.grossProfit), money(row.expenses), money(row.netOperatingResult), moneyPct(row.grossMarginPct), moneyPct(row.netMarginPct)] })),
           ],
         };
       }
