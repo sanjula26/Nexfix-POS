@@ -33,6 +33,7 @@ import {
 } from '../lib/operationsReports';
 import { buildSupplierPurchasingSummary } from '../lib/supplierPurchasingReport';
 import { useReportLanguage, tReport } from '../lib/reportLanguage';
+import { buildProfitLossReport } from '../lib/profitLossReport';
 
 const PRIMARY: { key: PeriodKey; label: string }[] = [
   { key: 'today', label: 'Today' },
@@ -258,11 +259,8 @@ export default function Reports() {
         return Number.isFinite(parsed.getTime()) ? parsed : value;
       };
       const safeNumber = (value: number) => Number.isFinite(value) ? value : 0;
-      const profitLossDaily = new Map<string, { bills:number; sales:number; grossProfit:number; expenses:number }>();
-      salesA.forEach(sale=>{const day=dkey(sale.date);const row=profitLossDaily.get(day)||{bills:0,sales:0,grossProfit:0,expenses:0};row.bills+=1;row.sales+=sale.total;row.grossProfit+=sale.profit;profitLossDaily.set(day,row);});
-      expensesA.forEach(expense=>{const day=dkey(expense.date);const row=profitLossDaily.get(day)||{bills:0,sales:0,grossProfit:0,expenses:0};row.expenses+=expense.amount;profitLossDaily.set(day,row);});
-      const profitLossSales=salesA.reduce((sum,sale)=>sum+sale.total,0), profitLossGross=salesA.reduce((sum,sale)=>sum+sale.profit,0), profitLossExpenses=expensesA.reduce((sum,expense)=>sum+expense.amount,0);
-      const profitLossRows=[['TOTAL','Selected period',salesA.length,profitLossSales,profitLossGross,profitLossExpenses,profitLossGross-profitLossExpenses,profitLossSales>0?profitLossGross/profitLossSales:null,profitLossSales>0?(profitLossGross-profitLossExpenses)/profitLossSales:null],...[...profitLossDaily.entries()].sort((a,b)=>a[0].localeCompare(b[0])).map(([day,row])=>['DAILY',excelDate(day),row.bills,row.sales,row.grossProfit,row.expenses,row.grossProfit-row.expenses,row.sales>0?row.grossProfit/row.sales:null,row.sales>0?(row.grossProfit-row.expenses)/row.sales:null]);
+      const profitLossReport = buildProfitLossReport(state.sales || [], state.expenses || [], dkey(from), dkey(to));
+      const profitLossRows=[['TOTAL','Selected period',profitLossReport.bills,profitLossReport.sales,profitLossReport.grossProfit,profitLossReport.expenses,profitLossReport.netOperatingResult,profitLossReport.grossMarginPct===null?null:profitLossReport.grossMarginPct/100,profitLossReport.netMarginPct===null?null:profitLossReport.netMarginPct/100],...profitLossReport.daily.map(row=>['DAILY',excelDate(row.day),row.bills,row.sales,row.grossProfit,row.expenses,row.netOperatingResult,row.grossMarginPct===null?null:row.grossMarginPct/100,row.netMarginPct===null?null:row.netMarginPct/100])];
       const paymentTotals = new Map<string, number>();
       salesA.forEach(sale => {
         const legs = sale.payments && sale.payments.length > 1
@@ -417,7 +415,7 @@ export default function Reports() {
           name: 'Profit & Loss Summary',
           headers: ['Section','Date','Bills','Sales (Bill Total) (LKR)','Recorded Gross Profit (LKR)','Operating Expenses (LKR)','Net Operating Result (LKR)','Gross Margin %','Net Margin %'],
           rows: profitLossRows,
-          dateColumns: [1], numberColumns: [2], moneyColumns: [3,4,5,6],
+          dateColumns: [1], numberColumns: [2], moneyColumns: [3,4,5,6], percentColumns: [7,8],
         },
         {
           name: 'Expenses',
