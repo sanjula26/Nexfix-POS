@@ -322,6 +322,22 @@ export default function Reports() {
       const auditHistoryRows = (state.audit || [])
         .filter(entry => Number.isFinite(new Date(entry.time).getTime()) && inRange(entry.time, [from, to]))
         .sort((a, b) => b.time.localeCompare(a.time) || b.id.localeCompare(a.id));
+      const supplierDeliveryRows = (state.purchases || [])
+        .filter(purchase => purchase.status === 'received' && purchase.processedAt)
+        .map(purchase => {
+          const orderDate = dkey(purchase.date);
+          const receivedDate = dkey(purchase.processedAt || '');
+          const orderTime = Date.parse(orderDate);
+          const receivedTime = Date.parse(receivedDate);
+          return { purchase, orderDate, receivedDate, leadDays: Number.isFinite(orderTime) && Number.isFinite(receivedTime) ? Math.round((receivedTime - orderTime) / 86400000) : -1 };
+        })
+        .filter(row => row.leadDays >= 0 && inRange(row.receivedDate, [from, to]));
+      const supplierDeliveryStats = new Map<string, { totalDays: number; orders: number }>();
+      supplierDeliveryRows.forEach(row => {
+        const key = row.purchase.supplierId || row.purchase.supplierName || 'unknown';
+        const current = supplierDeliveryStats.get(key) || { totalDays: 0, orders: 0 };
+        current.totalDays += row.leadDays; current.orders += 1; supplierDeliveryStats.set(key, current);
+      });
       const stockAdjustmentRows = buildStockAdjustmentRows(state.inventoryTransactions || [], state.products || [], reportFrom, reportTo);
       const supplierSummaryRows = buildSupplierPurchasingSummary(
         state.purchases.filter(purchase => inRange(getPurchaseReportDate(purchase), [from, to])),
@@ -632,6 +648,16 @@ export default function Reports() {
           dateColumns: [0], numberColumns: [4, 9],
         },
         {
+          name: 'Supplier Delivery Lead Time',
+          headers: ['Supplier', 'PO Number', 'Supplier Invoice', 'PO Date', 'Received Date', 'Lead Days', 'Supplier Average Lead Days', 'Received Items', 'Received Value (LKR)', 'Processed By'],
+          rows: supplierDeliveryRows.map(row => {
+            const key = row.purchase.supplierId || row.purchase.supplierName || 'unknown';
+            const stats = supplierDeliveryStats.get(key) || { totalDays: 0, orders: 0 };
+            return [row.purchase.supplierName, row.purchase.poNo, row.purchase.supplierInvoiceNo || '', excelDate(row.orderDate), excelDate(row.receivedDate), row.leadDays, stats.orders ? Math.round((stats.totalDays / stats.orders) * 10) / 10 : 0, row.purchase.items.reduce((sum, item) => sum + (Number(item.qty) || 0), 0), row.purchase.total, row.purchase.processedBy || ''];
+          }),
+          dateColumns: [3, 4], numberColumns: [5, 6, 7], moneyColumns: [8],
+        },
+        {
           name: 'Supplier Purchasing Summary',
           headers: ['Supplier', 'Purchases', 'Received GRNs', 'Pending POs', 'Returns', 'Payments', 'Received Value (LKR)', 'Pending Value (LKR)', 'Return Value (LKR)', 'Payments (LKR)', 'Net Payable Movement (LKR)'],
           rows: supplierSummaryRows.map(row => [row.supplierName, row.purchaseCount, row.receivedCount, row.pendingCount, row.returnCount, row.paymentCount, row.receivedValue, row.pendingValue, row.returnValue, row.paymentValue, row.netPayableMovement]),
@@ -692,6 +718,7 @@ export default function Reports() {
       { label: 'Item Sales (Date Range)', detail: 'Product sales between selected dates', path: '/reports/view/item-sales-date-range', permission: 'page:reports', icon: CalendarDays },
       { label: 'Supplier Wise Sales', detail: 'Sales and gross profit grouped by product supplier', path: '/reports/view/supplier-wise-sales', permission: 'page:reports', icon: HandCoins },
       { label: 'Supplier Purchase History', detail: 'Received GRNs, purchased quantities and recorded payments', path: '/reports/view/supplier-purchase-history', permission: 'page:purchases', icon: HandCoins },
+      { label: 'Supplier Delivery Lead Time', detail: 'Actual days from purchase order to recorded receipt; no promised-date SLA', path: '/reports/view/supplier-delivery-lead-time', permission: 'page:purchases', icon: CalendarDays },
       { label: 'Supplier Payable Ageing', detail: 'Open received invoices by GRN age using invoice-linked returns and payments', path: '/reports/view/supplier-payable-ageing', permission: 'page:purchases', icon: CalendarX2 },
       { label: 'Supplier Account Statement', detail: 'Opening balance, GRN purchases, returns, payments and running balance', path: '/reports/view/supplier-account-statement', permission: 'page:purchases', icon: FileSpreadsheet },
       { label: 'Supplier Returns', detail: 'Debit notes and goods returned to suppliers', path: '/purchase-return-report', permission: 'page:purchases', icon: RotateCcw },
