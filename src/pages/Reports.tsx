@@ -16,6 +16,7 @@ import { Badge, Avatar, EmptyState } from '../components/ui';
 import DatePicker from '../components/DatePicker';
 import { fmtRs, fmtNum, dkey, downloadFile, periodRange, inRange, PeriodKey } from '../lib/utils';
 import { buildInventoryIntelligence } from '../lib/inventoryIntelligence';
+import { getEffectiveSystemStartDate } from '../lib/systemStart';
 import { buildFuturePlanning } from '../lib/futurePlanning';
 import { isRevenueBearingSale } from '../lib/reporting';
 import { toCsv } from '../lib/csvExport';
@@ -61,7 +62,7 @@ export default function Reports() {
   const [planningLeadDays, setPlanningLeadDays] = useState(14);
   const [planningCoverDays, setPlanningCoverDays] = useState(30);
 
-  const [from, to] = useMemo(() => periodRange(period, custom, state.settings.systemStartDate), [period, custom, state.settings.systemStartDate]);
+  const [from, to] = useMemo(() => periodRange(period, custom, getEffectiveSystemStartDate(state, state.settings.systemStartDate)), [period, custom, state]);
   const inventoryInsights = useMemo(() => buildInventoryIntelligence(state.products, state.sales, state.exchanges || [], new Date(), state.inventoryTransactions || []), [state.products, state.sales, state.exchanges, state.inventoryTransactions]);
   const futurePlanning = useMemo(() => buildFuturePlanning(
     state.products, state.sales, state.exchanges || [], reportNow,
