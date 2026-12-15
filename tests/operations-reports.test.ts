@@ -128,8 +128,10 @@ test('customer credit collection history preserves payment dates, invoice alloca
   const rows = buildCustomerCreditCollectionRows(payments, customers, '2026-12-01', '2026-12-31');
   assert.equal(rows.length, 2);
   assert.equal(rows[0].id, 'payment-2');
+  assert.equal(rows[0].receiptNo, 'PAYMENT-2');
   assert.equal(rows[0].customerName, 'Customer One');
   assert.equal(rows[0].paymentMethod, 'cash + card');
+  assert.equal(rows[0].tenderBreakdown, 'CASH 300.00 + CARD 200.00');
   assert.equal(rows[0].invoiceReferences, 'NFX-001, NFX-002');
   assert.equal(rows[0].allocatedAmount, 450);
   assert.equal(rows[0].unallocatedAmount, 50);
