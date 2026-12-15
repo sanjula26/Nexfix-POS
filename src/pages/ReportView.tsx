@@ -14,7 +14,7 @@ import {
   buildCustomerCreditOutstandingRows, buildCustomerCreditCollectionRows, buildCustomerSalesReturnRows, buildCustomerStatementRows, buildDiscountOverrideRows,
   buildRefundReversalRows,
   buildStockAdjustmentRows,
-  buildRepairPartsConsumptionRows, getCustomerCreditAgeingBand, buildSupplierPayableAgeingRows, buildSupplierAccountStatementRows, buildSalesPeriodComparison,
+  buildRepairPartsConsumptionRows, getCustomerCreditAgeingBand, buildSupplierPayableAgeingRows, buildSupplierAccountStatementRows, buildSalesPeriodComparison, buildCashierPeriodComparison,
 } from '../lib/operationsReports';
 
 type Cell = string | number;
@@ -112,6 +112,49 @@ export default function ReportView() {
     };
 
     switch (reportType) {
+      case 'cashier-period-comparison': {
+        const comparison = buildCashierPeriodComparison(state.sales || [], state.exchanges || [], from, to);
+        if (!comparison) return {
+          title: 'Staff Performance Comparison',
+          description: 'Compare cashier sales and recorded refund activity across equal-length date windows.',
+          note: 'Choose a valid date range with recorded transaction history.',
+          columns: ['Status'],
+          rows: [{ id: 'empty', values: ['No comparable period is available for the selected dates.'] }],
+        };
+        const currentLabel = dateText(comparison.currentFrom) + ' – ' + dateText(comparison.currentTo);
+        const previousLabel = dateText(comparison.previousFrom) + ' – ' + dateText(comparison.previousTo);
+        const previousYearLabel = dateText(comparison.previousYearFrom) + ' – ' + dateText(comparison.previousYearTo);
+        return {
+          title: 'Staff Performance Comparison',
+          description: 'Compare cashier sales for ' + currentLabel + ' with the immediately preceding equal-length period (' + previousLabel + ') and same calendar dates last year (' + previousYearLabel + ').',
+          note: 'Sales are grouped by the cashier ID/name saved on each bill. Refunds are shown against the saved refund cashier/actor and refund event date; they are not reassigned to the original bill cashier. Exchange credits are attributed only when an exchange cashier ID was saved; otherwise they appear separately as unattributed. Legacy refunded bills without refund events are not assigned to staff. Recorded gross profit is the saved bill profit and is not reduced for later refund cost adjustments. Name-only identities are linked to an ID only when that name maps to one unique ID in retained sales.',
+          columns: [
+            'Cashier / Activity',
+            'Selected Sales', 'Selected Bills', 'Selected Units', 'Selected Recorded Gross Profit',
+            'Selected Refunds / Exchange Credits', 'Selected Return Events',
+            'Previous Sales', 'Previous Bills', 'Previous Units', 'Previous Recorded Gross Profit',
+            'Same Period Last Year Sales', 'Last Year Bills', 'Last Year Units', 'Last Year Recorded Gross Profit',
+            'YoY Sales Change', 'YoY Sales Change %',
+          ],
+          rows: comparison.rows.length ? comparison.rows.map(row => {
+            const difference = Math.round((row.current.grossBillSales - row.previousYear.grossBillSales) * 100) / 100;
+            const percent = row.previousYear.grossBillSales === 0
+              ? 'N/A (base is zero)'
+              : (difference / Math.abs(row.previousYear.grossBillSales) * 100).toFixed(1) + '%';
+            return {
+              id: row.id,
+              values: [
+                row.name,
+                money(row.current.grossBillSales), row.current.bills, row.current.units, money(row.current.recordedGrossProfit),
+                money(row.current.refundsRecorded), row.current.refundEvents,
+                money(row.previous.grossBillSales), row.previous.bills, row.previous.units, money(row.previous.recordedGrossProfit),
+                money(row.previousYear.grossBillSales), row.previousYear.bills, row.previousYear.units, money(row.previousYear.recordedGrossProfit),
+                money(difference), percent,
+              ],
+            };
+          }) : [{ id: 'no-activity', values: ['No cashier or refund activity in the selected, previous or prior-year windows.'] }],
+        };
+      }
       case 'sales-period-comparison': {
         const comparison = buildSalesPeriodComparison(state.sales || [], state.exchanges || [], from, to);
         if (!comparison) return {
