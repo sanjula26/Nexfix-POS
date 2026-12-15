@@ -34,6 +34,7 @@ import {
 import { buildSupplierPurchasingSummary } from '../lib/supplierPurchasingReport';
 import { useReportLanguage, tReport } from '../lib/reportLanguage';
 import { buildProfitLossReport } from '../lib/profitLossReport';
+import { buildRecordedTaxSummary } from '../lib/recordedTaxReport';
 
 const PRIMARY: { key: PeriodKey; label: string }[] = [
   { key: 'today', label: 'Today' },
@@ -260,6 +261,7 @@ export default function Reports() {
       };
       const safeNumber = (value: number) => Number.isFinite(value) ? value : 0;
       const profitLossReport = buildProfitLossReport(state.sales || [], state.expenses || [], dkey(from), dkey(to));
+      const recordedTaxReport = buildRecordedTaxSummary(state.sales || [], dkey(from), dkey(to));
       const profitLossRows=[['TOTAL','Selected period',profitLossReport.bills,profitLossReport.sales,profitLossReport.grossProfit,profitLossReport.expenses,profitLossReport.netOperatingResult,profitLossReport.grossMarginPct===null?null:profitLossReport.grossMarginPct/100,profitLossReport.netMarginPct===null?null:profitLossReport.netMarginPct/100],...profitLossReport.daily.map(row=>['DAILY',excelDate(row.day),row.bills,row.sales,row.grossProfit,row.expenses,row.netOperatingResult,row.grossMarginPct===null?null:row.grossMarginPct/100,row.netMarginPct===null?null:row.netMarginPct/100])];
       const paymentTotals = new Map<string, number>();
       salesA.forEach(sale => {
@@ -416,6 +418,16 @@ export default function Reports() {
           headers: ['Section','Date','Bills','Sales (Bill Total) (LKR)','Recorded Gross Profit (LKR)','Operating Expenses (LKR)','Net Operating Result (LKR)','Gross Margin %','Net Margin %'],
           rows: profitLossRows,
           dateColumns: [1], numberColumns: [2], moneyColumns: [3,4,5,6], percentColumns: [7,8],
+        },
+        {
+          name: 'Recorded Tax Summary',
+          headers: ['Section','Date','Bill No','Customer','Cashier','Bills','Bill Total (LKR)','Recorded Tax (LKR)'],
+          rows: [
+            ['TOTAL','Selected period','','','',recordedTaxReport.bills,recordedTaxReport.billTotal,recordedTaxReport.recordedTax],
+            ...recordedTaxReport.daily.map(row=>['DAILY',excelDate(row.date),'','','',row.bills,row.billTotal,row.recordedTax]),
+            ...recordedTaxReport.rows.map(row=>['BILL',excelDate(row.date),row.billNo,row.customerName,row.cashierName,1,row.billTotal,row.recordedTax]),
+          ],
+          dateColumns: [1], numberColumns: [5], moneyColumns: [6,7],
         },
         {
           name: 'Expenses',
@@ -709,6 +721,7 @@ export default function Reports() {
       { label: 'Item Wise Profits', detail: 'Gross profit grouped by product', path: '/reports/view/item-wise-profits', permission: 'page:reports', icon: TrendingUp },
       { label: 'Date Wise Profits', detail: 'Recorded profit grouped by sale date', path: '/reports/view/date-wise-profits', permission: 'page:reports', icon: CalendarDays },
       { label: 'Profit & Loss Summary', detail: 'Recorded gross profit less recorded shop expenses, with daily breakdown', path: '/reports/view/profit-and-loss', permission: 'page:reports', icon: Wallet },
+      { label: 'Recorded Tax Summary', detail: 'Saved tax amounts by bill and date; operational summary, not a VAT return', path: '/reports/view/recorded-tax-summary', permission: 'page:reports', icon: ReceiptText },
       { label: 'Sales & Profit Analytics', detail: 'Charts and trends for the selected reporting period', path: '#analytics', permission: 'page:reports', icon: TrendingUp, current: true },
       { label: 'Sales & Profit Outlook', detail: '30/60/90-day baseline bill-total (ex tax) and recorded gross-profit outlook from 180 days of sales history', path: '/reports/view/sales-profit-forecast', permission: 'page:reports', icon: TrendingUp },
       { label: 'Balance Sheet Overview', detail: 'Limited POS balance snapshot — not a full accounting statement', path: '/reports/view/balance-overview', permission: 'page:reports', icon: Landmark },
