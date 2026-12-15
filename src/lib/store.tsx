@@ -236,7 +236,10 @@ function migrate(s: POSState): POSState {
         address: 'General purchases',
         createdAt: new Date().toISOString(),
       }];
-  const systemStartDate = isValidDateKey(s.settings?.systemStartDate) ? s.settings.systemStartDate : deriveSystemStartDate(s);
+  const derivedSystemStartDate = deriveSystemStartDate(s);
+  const systemStartDate = isValidDateKey(s.settings?.systemStartDate) && s.settings.systemStartDate < derivedSystemStartDate
+    ? s.settings.systemStartDate
+    : derivedSystemStartDate;
   const defaultAdminPermissions: Record<string, boolean> = Object.fromEntries(PERMISSION_KEYS.map(k => [k.key, true]));
   const permissions: Permissions = {
     admin: { ...defaultAdminPermissions, ...(s.permissions?.admin || {}) },
