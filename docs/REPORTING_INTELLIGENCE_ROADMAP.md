@@ -157,7 +157,7 @@ Crystal Reports remains a separate Windows x64/.NET Framework helper integration
 
 ### Easier report discovery
 
-- Reorganized the 51 Report Center shortcuts into seven practical categories: Sales & Billing; Profit & Finance; Inventory & Stock; Purchases & Suppliers; Customers & Credit; Repairs & Warranty; Cash, Security & Audit.
+- Reorganized the Report Center shortcuts into seven practical categories: Sales & Billing; Profit & Finance; Inventory & Stock; Purchases & Suppliers; Customers & Credit; Repairs & Warranty; Cash, Security & Audit.
 - Added bilingual search by report name, description and category; matches English and the available Sinhala translations. Category chips narrow the list. Collapsible category sections reduce visual clutter.
 - Added locally saved star/favourite shortcuts for frequently opened reports. Favourites are stored on the current Windows/POS installation and are not synced between shop PCs.
 - Preserved existing route targets and role gates. The 40 detailed `/reports/view/*` routes remain Admin-only while server-enforced branch isolation Issue #259 is unresolved; navigation changes do not widen permissions.
@@ -169,7 +169,7 @@ Crystal Reports remains a separate Windows x64/.NET Framework helper integration
 - CSV, JSON and HTML exports include all currently filtered rows. The built-in Print / Save PDF preview explicitly prints the current page only, so operators are not misled about omitted pages.
 - ReportView now skips building the date-filtered sales/purchase arrays for report types that do not use those arrays; this avoids scanning all bills and received purchase orders for unrelated reports such as Audit History, repairs, warranty, credit and stock snapshots.
 - The Reports overview reuses memoized expense date-range arrays instead of rebuilding them on every state change.
-- Added regression tests for pagination bounds/empty results, seven category integrity, unique shortcut targets and exact one-to-one mapping of the 40 detailed Report Center links to the 40 ReportView cases.
+- Added regression tests for pagination bounds/empty results, seven category integrity, unique shortcut targets and exact one-to-one mapping of the detailed Report Center links to the ReportView cases.
 
 ### Performance rationale and acceptance boundaries
 
@@ -186,3 +186,12 @@ Crystal Reports remains a separate Windows x64/.NET Framework helper integration
 - Uses only the saved `Sale.tax` amount on completed/exchanged bills within the selected date range. Shows total, daily totals and per-bill recorded tax values.
 - Refund/reversed bills are excluded; later refund events do not reduce the original recorded tax value in this view. Because line-level VAT rates/categories, taxable base, TIN-compliance metadata and tax adjustments for credit notes/refunds are not reliably stored, this is explicitly an operational POS snapshot and **not** a VAT return, legal tax invoice compliance report or filing calculation.
 - Added regression tests for date-range filtering, completed/exchanged vs refunded/reversed statuses and non-finite tax values.
+
+
+### Catalogue completion follow-up — Salesman Commission and Future Planning — 2026-12-15
+
+- Added the existing **Salesman Performance & Commission** screen to the Sales & Billing category. This was a discoverability gap, not a new commission calculation; it uses the existing `commissionPct` settings and labels commission as an estimate, not payroll.
+- Added an Admin-only **Future Stock & Demand Planning** detail report under Inventory & Stock. It uses the existing evidence-aware `buildFuturePlanning` helper to show current on-hand units, retained completed-sale demand, exchange adjustments, 30/60/90-day run-rate, stock-cover estimate, stockout date, suggested reorder quantity, estimated reorder cash and confidence reason.
+- The default history window is 90 calendar days. The report uses a 14-day assumed supplier lead time and a 30-day target cover. These are visible assumptions, not stored supplier promises. It does not infer demand when an item was out of stock; products with no retained sales show insufficient history. Treat the result as a buying aid, not an automated purchase order.
+- Latest source-level catalogue verification after these additions: 7 categories, 54 unique shortcut targets, 42 detail routes and 42 detail cases; no missing or orphan detail routes. Existing Salesman Commission route was verified in `App.tsx` and retains its existing Reports permission.
+- The detailed-view navigation retains the Admin-only branch-safety boundary. Shortcut additions do not change role permissions or branch data isolation.
