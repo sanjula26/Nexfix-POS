@@ -281,7 +281,17 @@ const translations: Record<string, string> = Object.fromEntries([
   ["Cashier sign-offs and tender breakdown", "කැෂියර් දින අවසාන තහවුරු කිරීම සහ ගෙවීම් වර්ග එකතුව"],
   ["Opening float, expected cash, closing cash and variance", "ආරම්භක මුදල, අපේක්ෂිත මුදල, අවසාන මුදල සහ වෙනස"],
   ["Review bill discounts, line discounts and recorded price overrides by cashier", "කැෂියර් අනුව බිල් වට්ටම්, භාණ්ඩ වට්ටම් සහ මිල වෙනස්කම් පරීක්ෂා කරන්න"],
-  ["Refund events, reversal requests, bill value, cash/credit split and reviewer trail", "ආපසු ගෙවීම්, අවලංගු ඉල්ලීම්, බිල් වටිනාකම, මුදල්/ණය වෙන්කිරීම සහ පරීක්ෂක තොරතුරු"]
+  ["Refund events, reversal requests, bill value, cash/credit split and reviewer trail", "ආපසු ගෙවීම්, අවලංගු ඉල්ලීම්, බිල් වටිනාකම, මුදල්/ණය වෙන්කිරීම සහ පරීක්ෂක තොරතුරු"],
+  ["First", "මුලට"],
+  ["Previous", "පෙර"],
+  ["Next", "ඊළඟ"],
+  ["Last", "අවසානය"],
+  ["Page", "පිටුව"],
+  ["to", "සිට"],
+  ["Rows per page", "පිටුවකට පේළි"],
+  ["Updating results...", "ප්‍රතිඵල යාවත්කාලීන වෙමින්..."],
+  ["Print current page / Save PDF", "වත්මන් පිටුව මුද්‍රණය / PDF සුරකින්න"],
+  ["Exports include all filtered rows; the table and PDF preview show the current page.", "CSV, JSON සහ HTML export වල පෙරූ සියලු පේළි ඇතුළත් වේ; table සහ PDF preview පෙන්වන්නේ වත්මන් පිටුව පමණි."]
 ]) as Record<string, string>;
 
 export const tReport = (value: string, language: ReportLanguage): string =>
