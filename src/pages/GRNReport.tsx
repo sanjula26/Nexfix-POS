@@ -5,6 +5,7 @@ import { usePOS } from '../lib/store';
 import { Badge, EmptyState, PageHeading, SearchInput } from '../components/ui';
 import { dkey, downloadFile, fmtDate, fmtRs, inRange, periodRange, type PeriodKey } from '../lib/utils';
 import { buildSupplierPurchasingSummary } from '../lib/supplierPurchasingReport';
+import { getEffectiveSystemStartDate } from '../lib/systemStart';
 import { buildPurchaseCostHistoryRows, buildSupplierReturnReportRows, getPurchaseReportDate } from '../lib/grnReports';
 import { toCsv } from '../lib/csvExport';
 
@@ -25,7 +26,7 @@ export default function GRNReport() {
     const today = new Date();
     return { from: dkey(new Date(today.getTime() - 29 * 86400000)), to: dkey(today) };
   });
-  const [from, to] = useMemo(() => period === 'custom' ? [new Date(custom.from + 'T00:00:00'), new Date(custom.to + 'T23:59:59.999')] : periodRange(period, custom, state.settings.systemStartDate), [period, custom, state.settings.systemStartDate]);
+  const [from, to] = useMemo(() => period === 'custom' ? [new Date(custom.from + 'T00:00:00'), new Date(custom.to + 'T23:59:59.999')] : periodRange(period, custom, getEffectiveSystemStartDate(state, state.settings.systemStartDate)), [period, custom, state]);
 
   const rows = useMemo(() => {
     const q = search.trim().toLowerCase();
