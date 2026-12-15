@@ -178,3 +178,11 @@ Crystal Reports remains a separate Windows x64/.NET Framework helper integration
 - React's performance guidance recommends windowing for very long lists. This first pass uses 50-row pagination instead of adding a new virtualized-table dependency; if real shop data still produces slow first-page preparation, profile and add row virtualization in a separate tested change: https://legacy.reactjs.org/docs/optimizing-performance.html.
 - No numeric load-time improvement is claimed yet: CI checks correctness and Windows packaging, not real operator-perceived load speed. Physical Windows shop-PC profiling is still required.
 - English remains the default language. Sinhala translations cover the Report Center, common report labels, navigation, pagination and many workbook headings; long narrative notes and uncommon field values may remain in English where no safe translation has been verified.
+
+
+### Additional data-supported report — Recorded Tax Summary — 2026-12-15
+
+- Added Admin-only **Recorded Tax Summary** at `/reports/view/recorded-tax-summary` and the matching multi-sheet XLSX workbook tab.
+- Uses only the saved `Sale.tax` amount on completed/exchanged bills within the selected date range. Shows total, daily totals and per-bill recorded tax values.
+- Refund/reversed bills are excluded; later refund events do not reduce the original recorded tax value in this view. Because line-level VAT rates/categories, taxable base, TIN-compliance metadata and tax adjustments for credit notes/refunds are not reliably stored, this is explicitly an operational POS snapshot and **not** a VAT return, legal tax invoice compliance report or filing calculation.
+- Added regression tests for date-range filtering, completed/exchanged vs refunded/reversed statuses and non-finite tax values.
