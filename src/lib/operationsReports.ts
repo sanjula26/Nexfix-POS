@@ -257,6 +257,7 @@ export function buildCustomerStatementRows(
   payments: readonly CustomerCreditPayment[],
   from: string,
   to: string,
+  customers: readonly Pick<Customer, 'id' | 'name'>[] = [],
 ): CustomerStatementActivityRow[] {
   const rows: CustomerStatementActivityRow[] = [];
   for (const sale of sales) {
@@ -296,8 +297,8 @@ export function buildCustomerStatementRows(
       recordedBy: payment.by || 'Unassigned', note: payment.note || 'Legacy / unallocated settlement; not assigned to an invoice',
     });
   }
-  const customerNames = new Map<string, string>();
-  for (const sale of sales) if (sale.customerId && sale.customerName) customerNames.set(sale.customerId, sale.customerName);
+  const customerNames = new Map<string, string>(customers.map(customer => [customer.id, customer.name]));
+  for (const sale of sales) if (sale.customerId && sale.customerName && !customerNames.has(sale.customerId)) customerNames.set(sale.customerId, sale.customerName);
   return rows.map(row => ({ ...row, customerName: customerNames.get(row.customerId) || row.customerName }))
     .sort((a, b) => a.date.localeCompare(b.date) || a.customerName.localeCompare(b.customerName) || a.reference.localeCompare(b.reference) || a.id.localeCompare(b.id));
 }
