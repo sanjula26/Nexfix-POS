@@ -70,6 +70,35 @@ Status: research-backed implementation plan, reviewed 2026-12-15. This document 
 - Sales use the cashier ID/name saved on each bill. Refunds use the saved refund actor and event date; they are not silently assigned to the cashier who created the original bill. Name-only actors map to an ID only when the retained history has exactly one matching ID.
 - Exchange credits are attributed only when an exchange cashier ID exists. Credits without that ID and refunds without actor information appear as separate unattributed activity rows. Legacy refunded bills without refund events are not allocated to a staff member.
 - Recorded gross profit remains the saved bill profit before subsequent refund cost adjustments. This is an operational comparison, not a wage, commission, fraud or staff-quality judgement; review source bills and refund records before acting on it.
+### Audit History
+
+- Added Admin-only detail report `/reports/view/audit-history` to the Report Center.
+- Uses the existing `POSState.audit` records and selected date range; displays event date/time, user, action, entity and recorded details, newest first.
+- Included in the multi-sheet XLSX workbook as `Audit History`; the detail view supports CSV, JSON, HTML and Print / Save PDF.
+- Scope is deliberately limited to events actually retained in the POS audit array. It is not a complete reconstruction of every historical action and is not a replacement for server, operating-system or security logs.
+
+## Original owner-requested report catalogue — coverage check
+
+| Originally discussed report | Current implementation / status |
+| --- | --- |
+| Daily and monthly sales | Date Wise Sales, Sales Period Comparison, daily summaries and date filters. |
+| Cashier performance | Cashier Performance and Staff Performance Comparison, including prior-period and prior-year comparisons. |
+| Payment breakdown | Payment Breakdown with recorded tender legs. |
+| Item-wise profit | Item Wise Profits, Date Wise Profits and sales/profit analytics. |
+| Customer outstanding | Customer Credit Outstanding, Credit Ageing, Customer Statement and Credit Collections. |
+| Expenses and profit | Expense Detail, Date Wise Profits and sales/profit analytics; net profit is not represented as a complete statutory P&L. |
+| Stock valuation | Current Inventory / Item Wise Stock snapshot and stock-cost value. Historical valuation remains blocked by missing complete dated cost/opening-stock history. |
+| Stock movement | Inventory Movements and Stock Adjustment Register. |
+| GRN history | GRN Reports, GRN And Selling, Purchases GRN and purchase-cost history. |
+| Supplier purchases and returns | Supplier Purchase History, Supplier Returns, Supplier Account Statement, Supplier Payable Ageing and purchasing summary. |
+| IMEI / serial tracking | IMEI / Serial Trace and tracked-unit history. |
+| Day-end reporting | Day End Reports and Cash Session Reconciliation. |
+| Branch / cashier comparison | Cashier comparison is implemented. Branch-level comparison remains blocked by server-enforced branch isolation Issue #259; UI-only filtering is not authorization. |
+| Monthly performance | Sales Period Comparison, including same-calendar-period-last-year context. |
+| Audit history | Added in this update as an Admin-only report and XLSX sheet; limited to retained POS audit entries. |
+
+The original catalogue is represented in the current Report Center, with the explicit limitations above. It does **not** mean every advanced candidate below is already implemented or that Crystal Reports itself is integrated.
+
 ## Next candidates — only after data readiness checks
 
 | Priority | Candidate | Why useful | Data gate before implementation |
