@@ -13,7 +13,7 @@ import {
   buildCustomerCreditOutstandingRows, buildCustomerCreditCollectionRows, buildCustomerSalesReturnRows, buildCustomerStatementRows, buildDiscountOverrideRows,
   buildRefundReversalRows,
   buildStockAdjustmentRows,
-  buildRepairPartsConsumptionRows, getCustomerCreditAgeingBand,
+  buildRepairPartsConsumptionRows, getCustomerCreditAgeingBand, buildSupplierPayableAgeingRows,
 } from '../lib/operationsReports';
 
 type Cell = string | number;
@@ -26,7 +26,7 @@ const money = (value: number) => fmtRs(Number.isFinite(value) ? value : 0);
 const dateText = (value: string) => value ? fmtDate(value) : '—';
 const getReportDateDefaults = (reportType: string, now: Date) => {
   const today = dkey(now);
-  const allHistory = ['warranty-claims', 'warranty-expiry', 'imei-serial-trace', 'customer-credit-outstanding', 'customer-credit-collections', 'customer-credit-ageing', 'customer-statement'].includes(reportType);
+  const allHistory = ['warranty-claims', 'warranty-expiry', 'imei-serial-trace', 'customer-credit-outstanding', 'customer-credit-collections', 'customer-credit-ageing', 'customer-statement', 'supplier-payable-ageing'].includes(reportType);
   const futureWindow = reportType === 'warranty-expiry';
   return {
     from: allHistory ? '' : dkey(new Date(now.getTime() - 29 * 86400000)),
@@ -355,6 +355,16 @@ export default function ReportView() {
           note: 'Rows show saved collection records. Unallocated / legacy entries are kept visible; they are not silently assigned to invoices.',
           columns: ['Collection Date','Customer','Collected Amount','Payment Method','Invoice References','Allocated Amount','Unallocated Amount','Collected By','Branch Ref','Note'],
           rows: rows.map(row=>({id:row.id,values:[dateText(row.date),row.customerName,money(row.amount),row.paymentMethod,row.invoiceReferences,money(row.allocatedAmount),money(row.unallocatedAmount),row.collectedBy,row.branchId||'—',row.note||'—']})),
+        };
+      }
+      case 'supplier-payable-ageing': {
+        const rows = buildSupplierPayableAgeingRows(state.purchases || [], state.supplierPayments || [], state.purchaseReturns || [], from, to, today);
+        return {
+          title: 'Supplier Payable Ageing by GRN Receipt Date',
+          description: 'Open received supplier invoices grouped by age since GRN receipt, using only returns and payments linked to each purchase.',
+          note: 'Age bands measure days since the recorded GRN receipt date, not days overdue. Contractual supplier due dates are not stored. Payments without a purchase/invoice link are not allocated to individual invoices and are excluded from this invoice-level ageing; reconcile them in the supplier account ledger. Pending purchase orders are excluded.',
+          columns: ['Age Band','Days Since Receipt','Supplier','PO / GRN Reference','Supplier Invoice','Received Date','Invoice Total','Linked Returns','Linked Payments','Outstanding'],
+          rows: rows.map(row=>({id:row.id,values:[row.ageBand,row.daysSinceReceived,row.supplierName,row.purchaseOrder,row.supplierInvoiceNo||'—',dateText(row.receivedAt),money(row.invoiceTotal),money(row.returnValue),money(row.linkedPayments),money(row.outstanding)]})),
         };
       }
       case 'customer-statement': {
