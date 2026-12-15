@@ -11,6 +11,7 @@ import { toCsv } from '../lib/csvExport';
 import { buildDailySalesSummary, isRevenueBearingSale } from '../lib/reporting';
 import { buildSalesProfitForecast } from '../lib/salesProfitForecast';
 import { buildProfitLossReport } from '../lib/profitLossReport';
+import { buildRecordedTaxSummary } from '../lib/recordedTaxReport';
 import {
   buildRepairOperationsRows, buildWarrantyClaimRows, buildWarrantyExpiryRows,
   buildImeiTraceRows, buildDaySessionRows, buildExpenseRows,
@@ -347,6 +348,20 @@ export default function ReportView() {
           rows: [
             { id: 'total', values: ['Total', 'Selected period', report.bills, money(report.sales), money(report.grossProfit), money(report.expenses), money(report.netOperatingResult), moneyPct(report.grossMarginPct), moneyPct(report.netMarginPct)] },
             ...report.daily.map(row => ({ id: row.day, values: ['Daily', dateText(row.day), row.bills, money(row.sales), money(row.grossProfit), money(row.expenses), money(row.netOperatingResult), moneyPct(row.grossMarginPct), moneyPct(row.netMarginPct)] })),
+          ],
+        };
+      }
+      case 'recorded-tax-summary': {
+        const report = buildRecordedTaxSummary(state.sales || [], from, to);
+        return {
+          title: 'Recorded Tax Summary',
+          description: 'A date-range summary of the tax amounts saved on completed and exchanged POS bills.',
+          note: 'This report totals only the Sale.tax values stored on recognized sales. It does not calculate line-level taxable supplies, tax rates, TIN compliance, credit-note/refund tax adjustments or a VAT return. Refunded and reversed bills are excluded; later refunds against older bills do not reduce the originally recorded tax value here. Use this as an operational POS summary only, not for statutory filing.',
+          columns: ['Section', 'Date', 'Bill No', 'Customer', 'Cashier', 'Bills', 'Bill Total', 'Recorded Tax'],
+          rows: [
+            { id: 'total', values: ['Total', 'Selected period', '—', '—', '—', report.bills, money(report.billTotal), money(report.recordedTax)] },
+            ...report.daily.map(row => ({ id: 'day-' + row.date, values: ['Daily', dateText(row.date), '—', '—', '—', row.bills, money(row.billTotal), money(row.recordedTax)] })),
+            ...report.rows.map(row => ({ id: row.id, values: ['Bill', dateText(row.date), row.billNo, row.customerName, row.cashierName, 1, money(row.billTotal), money(row.recordedTax)] })),
           ],
         };
       }
