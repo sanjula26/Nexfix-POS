@@ -1,0 +1,82 @@
+# NexFix POS — Reporting Intelligence Roadmap
+
+Status: research-backed implementation plan, reviewed 2026-12-15. This document separates implemented features from candidates that still require source data or acceptance tests. It is not an accounting or tax-compliance certification.
+
+## Reporting principles
+
+1. Prefer posted/recorded transactions and traceable source references over totals reconstructed from current product settings.
+2. Every report must state its date basis, included/excluded statuses, and whether values are actual, snapshots, or estimates.
+3. Show actuals separately from projections. Forecasts must expose the history window, method, confidence/data sufficiency, and known omissions.
+4. Never estimate historical stock, COGS, due dates, tax adjustments, branch ownership, or missing approvals from today's values.
+5. Keep detailed reports and exports Admin-only until server-enforced branch isolation is verified (see GitHub Issue #259).
+6. Keep native Report Center, XLSX, CSV, JSON, HTML and Print/Save PDF paths working as fallbacks. Crystal Reports must not be a single point of failure for daily POS operations.
+
+## Research reviewed
+
+- Lightspeed Retail X-Series reporting catalogue: sales history/summary, revenue, gross profit, margin, discounts, tax, returns, average sale value, product/customer/brand/supplier/category/staff/outlet dimensions; inventory summary, replenishment, performance, dusty inventory, sell-through and recently-out-of-stock reports.  
+  https://x-series-support.lightspeedhq.com/hc/en-us/articles/25534093525915-Basic-and-advanced-reporting-in-Retail-POS-X-Series
+- Lightspeed sell-through definitions include closing inventory, units sold per day, sell-through rate and days cover.  
+  https://x-series-support.lightspeedhq.com/hc/en-us/articles/25534083755675-Using-the-sell-through-inventory-report
+- Lightspeed advanced inventory measure definitions include missed sales only when sufficient in-stock history exists, COGS based on cost at sale time, margin, GMROI, inventory turns and historical start/closing inventory.  
+  https://x-series-support.lightspeedhq.com/hc/en-us/articles/36918636674459-Understanding-Insights-and-advanced-reporting
+- Microsoft Dynamics 365 Business Central lists inventory transaction detail, inventory availability, inventory valuation and item-age composition reports.  
+  https://learn.microsoft.com/en-us/dynamics365/business-central/reports-available-reports
+- Business Central analysis reports compare turnover, gross profit, quantities, periods and deviations using posted transactions/value entries, with drill-down to source transactions.  
+  https://learn.microsoft.com/en-us/dynamics365/business-central/bi-how-create-analysis-views-reports
+- Business Central cash-flow reporting distinguishes cash movement, income/expense, cash cycle and forecasts; forecasts use confirmed sales/purchases, payables and receivables and avoid duplicate orders.  
+  https://learn.microsoft.com/en-us/dynamics365/business-central/finance-analyze-cash-flow
+- Sri Lanka IRD VAT consolidated Act (up to 2025) describes record-keeping obligations; registered persons must maintain books, vouchers, bank statements, invoices/credit/debit notes and stock records needed to verify tax liability.  
+  https://www.ird.gov.lk/en/publications/Value%20Added%20Tax_Acts/VAT_Act_No_14%5BE%5D_2002_%28Consolidation_2025%29.pdf
+- Sri Lanka IRD Gazette No. 2500/106 (06 Aug 2026) amends Gazette No. 2481/22 and moves the revised VAT tax-invoice format effective date from 01 Jul 2026 to **01 Oct 2026**; all other matters remain unchanged. The earlier May 2026 circular still mentions July and must be read with the later Gazette.  
+  https://www.ird.gov.lk/en/publications/Gazette_Documents/2026_2500_106_E.pdf  
+  https://www.ird.gov.lk/en/publications/Gazette_Documents/2026_2481-22_E.pdf
+
+## Implemented on PR #320
+
+### Sales & Profit Outlook
+
+- New helper: `src/lib/salesProfitForecast.ts`.
+- New Admin-protected detail report: `/reports/view/sales-profit-forecast`.
+- Report Center shortcut and `Sales Profit Outlook` workbook sheet.
+- Uses a rolling 180-calendar-day baseline in the Report Center workbook; the detail view supports a user-selected history range and defaults to 180 days.
+- Uses completed and exchanged sale records only. Sales value is the saved bill total less saved sale tax (shipping remains included); recorded gross profit uses the saved sale-level profit.
+- Projects 30/60/90 days using calendar-day averages. Confidence is High only with at least 180 days and 30 selling days; Medium with 90 days and 12 selling days; Low with 30 days and 6 selling days; otherwise Insufficient History.
+- Explicitly excludes refunded/reversed bills and does not subtract later refund/exchange events from projected profit because returned-item cost/profit adjustments are not reliably stored. It does not forecast operating expenses, tax, future purchases, stockout effects, promotions or seasonality.
+- This is a transparent baseline run-rate estimate, not an AI/seasonal model, net-profit forecast or statutory financial statement.
+
+## Next candidates — only after data readiness checks
+
+| Priority | Candidate | Why useful | Data gate before implementation |
+| --- | --- | --- | --- |
+| High | Period comparison: same month/year, previous period, category/brand/supplier/staff | Retail benchmark reports compare periods and dimensions to reveal trends and performance changes. | Verify retained sales dates, stable identifiers, exchange/refund treatment and local-time boundaries. |
+| High | Tax invoice compliance review / recorded tax summary | Sri Lanka VAT record keeping and the revised invoice format make accurate invoice metadata and audit trail important. | Current Sale has a sale-level tax amount; refunds do not contain a tax component. Verify line-level tax basis, tax-inclusive/exclusive settings, tax registration state, customer registration details, invoice number/date/supply date, credit/debit notes and tax treatment before calculating a tax report. Do not label it a VAT return or legal compliance report without tax review. |
+| High | Inventory sell-through | Shows the proportion of available stock sold during a selected period and helps prioritize replenishment. | Need reliable opening stock at period start, dated receipts, sales, returns and adjustments per branch. Do not substitute today's stock for historical closing stock. |
+| High | Historical inventory valuation / COGS reconciliation | Supports stock valuation and accounting reconciliation. | Need a complete dated inventory/value ledger, cost-at-receipt or weighted-average cost history, returns and adjustments. Current product cost × current stock is only a snapshot. |
+| Medium | Inventory turns and GMROI | Helps compare stock investment efficiency across products/categories. | Requires COGS and average inventory value for the same period, including opening and closing valuations. Current on-hand values are insufficient. |
+| Medium | Missed-sales / stockout opportunity | Estimates sales potentially lost while products were unavailable. | Need reliable stock availability intervals and enough in-stock days for a baseline; mark estimates separately and suppress low-data rows. |
+| Medium | Supplier delivery performance | Helps evaluate supplier lead time and reliability. | Need ordered date, promised/expected receipt date, actual GRN processed date, partial deliveries and cancellations. |
+| Medium | Cash-flow outlook | Helps identify future cash shortfalls/surpluses. | Need due dates/payment terms for receivables/payables, recurring expenses, confirmed orders and a cash/bank opening balance. Current invoice-age reports are not due-date ageing. |
+| Medium | Branch-level report views | Useful for multi-branch managers. | Blocked until Issue #259 server-enforced branch isolation and negative cross-branch tests are completed. UI-only filtering is not authorization. |
+
+## Sri Lankan tax data guardrails
+
+- Do not assume every NexFix shop is VAT registered. Tax registration and tax-invoice mode must be explicit shop settings.
+- Preserve the original sale/invoice values and issue correction documents as linked credit/debit notes rather than silently rewriting historical invoices.
+- A recorded `Sale.tax` total alone is not enough to produce a reliable VAT return: the model must preserve applicable tax rate/category and taxable base at the line/document level, customer/supplier registration details where required, tax point/supply date, invoice identity and tax effects of returns/refunds.
+- The revised invoice format's effective date is 01 Oct 2026 per Gazette 2500/106. Confirm the full Gazette specification and any applicable exceptions with a qualified Sri Lankan tax professional before claiming compliance.
+
+## Crystal Reports boundary
+
+Crystal Reports remains a separate Windows x64/.NET Framework helper integration, not a browser-side React feature. The native Report Center remains the fallback. Keep runtime/developer installer separate, use allowlisted report IDs and local snapshot data, and verify SAP licensing before distributing templates or viewer functionality. See [CRYSTAL_REPORTS_INTEGRATION.md](./CRYSTAL_REPORTS_INTEGRATION.md).
+
+## Acceptance checklist for each new report
+
+- [ ] Exact source fields and event dates documented.
+- [ ] Actual vs snapshot vs estimate clearly labeled.
+- [ ] Refunds, exchanges, reversals, returns and opening balances handled or explicitly excluded.
+- [ ] Custom date range, All Time, system-start-date and timezone boundaries tested.
+- [ ] Branch isolation enforced server-side where applicable.
+- [ ] Domain tests cover normal, boundary, missing-data and invalid-data cases.
+- [ ] CSV/JSON/HTML/Print and XLSX workbook outputs agree with the same source rows.
+- [ ] Windows print and Save-as-PDF layout checked on a shop PC before release.
+- [ ] No report introduces a cloud dependency for offline use.
