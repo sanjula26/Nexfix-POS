@@ -682,7 +682,8 @@ export default function Reports() {
         },
       ];
 
-      const blob = createReportWorkbookBlob(sheets);
+      const outputSheets = language === 'si' ? sheets.map(sheet => ({ ...sheet, name: tReport(sheet.name, language), headers: sheet.headers.map(header => tReport(header, language)) })) : sheets;
+      const blob = createReportWorkbookBlob(outputSheets);
       downloadXlsx(blob, `nexfix-report-${dkey(from)}_to_${dkey(to)}.xlsx`);
     } catch (error) {
       console.error('[Nexfix Reports] Excel export failed:', error);
@@ -795,7 +796,7 @@ export default function Reports() {
               return (
                 <section key={group.title}>
                   <div className="flex items-center gap-3 mb-3"><div className="h-px flex-1 bg-line" /><div className="text-xs font-extrabold uppercase tracking-wider text-sub">{tReport(group.title, language)}</div><div className="h-px flex-1 bg-line" /></div>
-                  <p className="text-xs text-faint mb-3 text-center">{group.description}</p>
+                  <p className="text-xs text-faint mb-3 text-center">{tReport(group.description, language)}</p>
                   <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
                     {available.map(item => {
                       const Icon = item.icon;
