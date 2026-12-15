@@ -123,29 +123,31 @@ export default function ReportView() {
         };
         const currentLabel = dateText(comparison.currentFrom) + ' – ' + dateText(comparison.currentTo);
         const previousLabel = dateText(comparison.previousFrom) + ' – ' + dateText(comparison.previousTo);
-        const metrics: { id: string; label: string; current: number; previous: number; unit: 'money' | 'count' }[] = [
-          { id: 'gross-sales', label: 'Gross bill sales (tax inclusive)', current: comparison.current.grossBillSales, previous: comparison.previous.grossBillSales, unit: 'money' },
-          { id: 'refunds', label: 'Recorded refunds / exchange credits', current: comparison.current.refunds, previous: comparison.previous.refunds, unit: 'money' },
-          { id: 'net-sales', label: 'Net sales after recorded refunds (tax inclusive)', current: comparison.current.netSales, previous: comparison.previous.netSales, unit: 'money' },
-          { id: 'bills', label: 'Completed / exchanged bills', current: comparison.current.bills, previous: comparison.previous.bills, unit: 'count' },
-          { id: 'units', label: 'Units sold', current: comparison.current.units, previous: comparison.previous.units, unit: 'count' },
-          { id: 'average-bill', label: 'Average gross bill value', current: comparison.current.averageGrossBillValue, previous: comparison.previous.averageGrossBillValue, unit: 'money' },
-          { id: 'profit', label: 'Recorded gross profit before refund cost adjustments', current: comparison.current.recordedGrossProfit, previous: comparison.previous.recordedGrossProfit, unit: 'money' },
+        const previousYearLabel = dateText(comparison.previousYearFrom) + ' – ' + dateText(comparison.previousYearTo);
+        const metrics: { id: string; label: string; current: number; previous: number; previousYear: number; unit: 'money' | 'count' }[] = [
+          { id: 'gross-sales', label: 'Gross bill sales (tax inclusive)', current: comparison.current.grossBillSales, previous: comparison.previous.grossBillSales, previousYear: comparison.previousYear.grossBillSales, unit: 'money' },
+          { id: 'refunds', label: 'Recorded refunds / exchange credits', current: comparison.current.refunds, previous: comparison.previous.refunds, previousYear: comparison.previousYear.refunds, unit: 'money' },
+          { id: 'net-sales', label: 'Net sales after recorded refunds (tax inclusive)', current: comparison.current.netSales, previous: comparison.previous.netSales, previousYear: comparison.previousYear.netSales, unit: 'money' },
+          { id: 'bills', label: 'Completed / exchanged bills', current: comparison.current.bills, previous: comparison.previous.bills, previousYear: comparison.previousYear.bills, unit: 'count' },
+          { id: 'units', label: 'Units sold', current: comparison.current.units, previous: comparison.previous.units, previousYear: comparison.previousYear.units, unit: 'count' },
+          { id: 'average-bill', label: 'Average gross bill value', current: comparison.current.averageGrossBillValue, previous: comparison.previous.averageGrossBillValue, previousYear: comparison.previousYear.averageGrossBillValue, unit: 'money' },
+          { id: 'profit', label: 'Recorded gross profit before refund cost adjustments', current: comparison.current.recordedGrossProfit, previous: comparison.previous.recordedGrossProfit, previousYear: comparison.previousYear.recordedGrossProfit, unit: 'money' },
         ];
         return {
           title: 'Sales Period Comparison',
-          description: 'Compare ' + currentLabel + ' with the immediately preceding ' + comparison.periodDays + '-day period (' + previousLabel + ').',
-          note: 'Gross bill sales include completed and exchanged bills and are tax inclusive. Refunds are grouped by the refund event date; recorded exchange credits are included, and legacy fully-refunded bills without refund events are reconciled on the original bill date. Net sales can be negative when refunds in this period relate to earlier sales. Recorded gross profit is the saved bill profit and is not reduced by later refund/exchange cost adjustments. The comparison uses equal-length consecutive calendar periods, not the same dates last year.',
-          columns: ['Metric', 'Selected Period (' + currentLabel + ')', 'Previous Period (' + previousLabel + ')', 'Change', 'Change %'],
+          description: 'Compare ' + currentLabel + ' with the immediately preceding period (' + previousLabel + ') and same calendar dates last year (' + previousYearLabel + ').',
+          note: 'Gross bill sales include completed and exchanged bills and are tax inclusive. Refunds are grouped by refund event date; recorded exchange credits are included, and legacy fully-refunded bills without refund events are reconciled on the original bill date. Net sales can be negative when refunds in this period relate to earlier sales. Recorded gross profit is saved bill profit and is not reduced by later refund/exchange cost adjustments. The same-period-last-year comparison uses matching calendar dates; 29 February is clamped to 28 February in a non-leap year.',
+          columns: ['Metric', 'Selected Period (' + currentLabel + ')', 'Previous Period (' + previousLabel + ')', 'Same Period Last Year (' + previousYearLabel + ')', 'YoY Change', 'YoY Change %'],
           rows: metrics.map(metric => {
-            const difference = Math.round((metric.current - metric.previous) * 100) / 100;
-            const percent = metric.previous === 0 ? 'N/A (base is zero)' : (difference / Math.abs(metric.previous) * 100).toFixed(1) + '%';
+            const difference = Math.round((metric.current - metric.previousYear) * 100) / 100;
+            const percent = metric.previousYear === 0 ? 'N/A (base is zero)' : (difference / Math.abs(metric.previousYear) * 100).toFixed(1) + '%';
             return {
               id: metric.id,
               values: [
                 metric.label,
                 metric.unit === 'money' ? money(metric.current) : metric.current,
                 metric.unit === 'money' ? money(metric.previous) : metric.previous,
+                metric.unit === 'money' ? money(metric.previousYear) : metric.previousYear,
                 metric.unit === 'money' ? money(difference) : difference,
                 percent,
               ],
