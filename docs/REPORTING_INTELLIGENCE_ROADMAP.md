@@ -195,3 +195,11 @@ Crystal Reports remains a separate Windows x64/.NET Framework helper integration
 - The default history window is 90 calendar days. The report uses a 14-day assumed supplier lead time and a 30-day target cover. These are visible assumptions, not stored supplier promises. It does not infer demand when an item was out of stock; products with no retained sales show insufficient history. Treat the result as a buying aid, not an automated purchase order.
 - Latest source-level catalogue verification after these additions: 7 categories, 54 unique shortcut targets, 42 detail routes and 42 detail cases; no missing or orphan detail routes. Existing Salesman Commission route was verified in `App.tsx` and retains its existing Reports permission.
 - The detailed-view navigation retains the Admin-only branch-safety boundary. Shortcut additions do not change role permissions or branch data isolation.
+
+
+### Final catalogue and commission-table follow-up — 2026-12-15
+
+- The Report Center now has **54 unique shortcut targets** across the seven categories. Of these, **42** are detailed `/reports/view/*` routes, with **42** matching `ReportView` cases and no missing/orphan route mappings. The existing `/salesman-commission` page is an additional non-detail shortcut, not counted as one of the 42 detail routes.
+- The Salesman Performance & Commission page now uses the shared report language preference and 25/50/100/250-row pagination. Its summary KPI totals and CSV export still cover all filtered sales bills; only the visible table page is paginated. Salesman lookups use a memoized ID map rather than repeated linear user searches per bill.
+- The future-planning detail excludes inactive products and non-stock services. It defaults to a 90-calendar-day history; the run-rate uses a 14-day lead-time assumption and 30-day target cover. It exposes low/insufficient-history confidence and does not invent demand during stockout periods.
+- New catalogue regression coverage asserts the salesman commission shortcut is connected to its existing App route, that its table uses pagination, and that the future-planning shortcut is present.
