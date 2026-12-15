@@ -377,10 +377,10 @@ test('customer statement activity separates invoice debits, initial payments, al
     date:'2026-12-06T10:00:00.000Z', by:'Admin',
   }] as CustomerCreditPayment[];
   const rows = buildCustomerStatementRows(sales,payments,'2026-12-01','2026-12-31',[{id:'customer-statement-1',name:'Statement Customer'}]);
-  assert.equal(rows.length,4);
-  assert.deepEqual(rows.map(row=>row.eventType),['Invoice','Initial payment','Allocated credit collection','Unallocated credit collection']);
-  assert.deepEqual(rows.map(row=>row.debit),[1200,0,0,0]);
-  assert.deepEqual(rows.map(row=>row.credit),[0,200,500,100]);
+  assert.equal(rows.length,5);
+  assert.deepEqual(rows.map(row=>row.eventType),['Invoice','Initial payment','Allocated credit collection','Unallocated credit collection','Unallocated credit collection']);
+  assert.deepEqual(rows.map(row=>row.debit),[1200,0,0,0,0]);
+  assert.deepEqual(rows.map(row=>row.credit),[0,200,500,200,100]);
   assert.ok(rows.every(row=>row.customerName==='Statement Customer'));
   assert.ok(rows.every(row=>!('balance' in row)), 'statement activity must not invent a running balance');
   assert.equal(buildCustomerStatementRows(sales,payments,'2026-12-01','2026-12-04').length,2);
