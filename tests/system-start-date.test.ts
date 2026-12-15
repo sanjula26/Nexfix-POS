@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { deriveSystemStartDate, isValidDateKey } from '../src/lib/systemStart.ts';
+import { deriveSystemStartDate, getEffectiveSystemStartDate, isValidDateKey } from '../src/lib/systemStart.ts';
 import { dkey, periodRange } from '../src/lib/utils.ts';
 
 test('system start date uses the earliest valid business record across report domains', () => {
@@ -17,6 +17,13 @@ test('system start date uses the earliest valid business record across report do
 test('system start date ignores invalid values and uses a deterministic fallback', () => {
   const fallback = new Date(2026, 11, 15, 12, 0, 0);
   assert.equal(deriveSystemStartDate({ sales: [{ date: 'not-a-date' }], products: [{ createdAt: '2026-02-30' }] }, fallback), '2026-12-15');
+});
+
+test('effective reporting start includes newly imported history but does not move forward after deletion', () => {
+  const persisted = '2026-01-01';
+  assert.equal(getEffectiveSystemStartDate({ sales: [{ date: '2025-06-10T09:00:00.000Z' }] }, persisted), '2025-06-10');
+  assert.equal(getEffectiveSystemStartDate({ sales: [{ date: '2026-05-10T09:00:00.000Z' }] }, persisted), persisted);
+  assert.equal(getEffectiveSystemStartDate({}, persisted), persisted);
 });
 
 test('date-key validation rejects malformed and impossible dates', () => {
