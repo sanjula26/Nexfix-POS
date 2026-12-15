@@ -673,8 +673,8 @@ export default function Reports() {
           </div>
           <button className="btn btn-outline-emerald bg-surface" onClick={() => {
             const rows = [
-              ['Product', 'SKU', 'Category', 'Brand', 'Current Stock', 'Unit Cost', 'Stock Cost Value', 'Last Sold At', 'Days Since Last Sale', 'Age Basis'],
-              ...inventoryInsights.rows.map(row => [row.name, row.sku, row.category, row.brand, row.stock, row.unitCost ?? '', row.stockCostValue ?? '', row.lastSoldAt ?? '', row.daysSinceLastSale ?? '', row.ageSource]),
+              ['Product', 'SKU', 'Category', 'Brand', 'Current Stock', 'Unit Cost', 'Stock Cost Value', 'Last Sold At', 'Last Returned At', 'Days Since Stock Activity', 'Age Basis'],
+              ...inventoryInsights.rows.map(row => [row.name, row.sku, row.category, row.brand, row.stock, row.unitCost ?? '', row.stockCostValue ?? '', row.lastSoldAt ?? '', row.lastReturnedAt ?? '', row.daysSinceLastStockActivity ?? '', row.ageSource]),
             ];
             downloadFile('nexfix-inventory-intelligence.csv', toCsv(rows), 'text/csv;charset=utf-8');
           }}>
@@ -684,7 +684,7 @@ export default function Reports() {
         <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3 mb-4">
           <div className="rounded-xl bg-raised p-3"><div className="text-xs text-faint">Stock Units</div><div className="num text-lg font-extrabold text-ink">{fmtNum(inventoryInsights.stockUnits)}</div></div>
           <div className="rounded-xl bg-raised p-3"><div className="text-xs text-faint">Stock Cost Value*</div><div className="num text-lg font-extrabold text-ink">{fmtRs(inventoryInsights.valuedStockCost, false)}</div></div>
-          <div className="rounded-xl bg-raised p-3"><div className="text-xs text-faint">No sale ≥ 90 days</div><div className="num text-lg font-extrabold text-ink">{fmtNum(inventoryInsights.deadStock90.length)}</div></div>
+          <div className="rounded-xl bg-raised p-3"><div className="text-xs text-faint">No sale/return activity ≥ 90 days</div><div className="num text-lg font-extrabold text-ink">{fmtNum(inventoryInsights.deadStock90.length)}</div></div>
           <div className="rounded-xl bg-raised p-3"><div className="text-xs text-faint">Never sold (known age)</div><div className="num text-lg font-extrabold text-ink">{fmtNum(inventoryInsights.neverSold.length)}</div></div>
           <div className="rounded-xl bg-raised p-3"><div className="text-xs text-faint">Out of stock</div><div className="num text-lg font-extrabold text-ink">{fmtNum(inventoryInsights.outOfStock.length)}</div></div>
           <div className="rounded-xl bg-raised p-3"><div className="text-xs text-faint">Below reorder level</div><div className="num text-lg font-extrabold text-ink">{fmtNum(inventoryInsights.lowStock.length)}</div></div>
@@ -715,12 +715,12 @@ export default function Reports() {
           </div>
         )}
         {inventoryInsights.unvaluedStockItems > 0 && <p className="text-xs text-amber-700 mb-3">{inventoryInsights.unvaluedStockItems} stocked item(s) have missing/invalid cost and are excluded from the stock cost total.</p>}
-        <p className="text-[11px] text-faint mb-3">*Current product quantity × current product cost; not a historical valuation. Ageing uses retained completed-sale records and product creation date for never-sold items. Missing older sales can make an item appear older than it is. Branch-level stock is intentionally not inferred from this shop-wide field while Issue #259 remains open.</p>
+        <p className="text-[11px] text-faint mb-3">*Current product quantity × current product cost; not a historical valuation. Ageing uses the latest retained completed sale or customer-return date. Products with no recorded sale/return use creation date as a proxy; missing older history can make an item appear older than it is. Branch-level stock is intentionally not inferred from this shop-wide field while Issue #259 remains open.</p>
         <div className="overflow-x-auto">
           <table className="w-full min-w-[620px] text-sm">
-            <thead><tr className="text-left text-[10px] uppercase tracking-wider text-faint border-b border-line"><th className="py-2">Product</th><th className="py-2">SKU</th><th className="py-2 text-right">Stock</th><th className="py-2 text-right">Cost Value</th><th className="py-2 text-right">Days Since Sale / Created</th></tr></thead>
+            <thead><tr className="text-left text-[10px] uppercase tracking-wider text-faint border-b border-line"><th className="py-2">Product</th><th className="py-2">SKU</th><th className="py-2 text-right">Stock</th><th className="py-2 text-right">Cost Value</th><th className="py-2 text-right">Days Since Stock Activity</th></tr></thead>
             <tbody>
-              {inventoryInsights.rows.filter(row => row.daysSinceLastSale !== null && row.daysSinceLastSale >= 30).slice(0, 20).map(row => <tr key={row.productId} className="border-b border-line last:border-0"><td className="py-2 font-semibold">{row.name}</td><td className="py-2 text-sub">{row.sku || '—'}</td><td className="py-2 text-right num">{fmtNum(row.stock)}</td><td className="py-2 text-right num">{row.stockCostValue === null ? 'Unvalued' : fmtRs(row.stockCostValue, false)}</td><td className="py-2 text-right num">{row.daysSinceLastSale}d</td></tr>)}
+              {inventoryInsights.rows.filter(row => row.daysSinceLastStockActivity !== null && row.daysSinceLastStockActivity >= 30).slice(0, 20).map(row => <tr key={row.productId} className="border-b border-line last:border-0"><td className="py-2 font-semibold">{row.name}</td><td className="py-2 text-sub">{row.sku || '—'}</td><td className="py-2 text-right num">{fmtNum(row.stock)}</td><td className="py-2 text-right num">{row.stockCostValue === null ? 'Unvalued' : fmtRs(row.stockCostValue, false)}</td><td className="py-2 text-right num">{row.daysSinceLastStockActivity}d</td></tr>)}
               {inventoryInsights.rows.filter(row => row.daysSinceLastSale !== null && row.daysSinceLastSale >= 30).length === 0 && <tr><td className="py-5 text-center text-faint" colSpan={5}>No stock ageing beyond 30 days in retained records</td></tr>}
             </tbody>
           </table>
