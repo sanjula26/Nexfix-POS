@@ -631,15 +631,22 @@ export default function ReportView() {
     ...row,
     values: row.values.map(value => typeof value === 'string' ? tReport(value, language) : value),
   })), [pageData.rows, language]);
-  const exportRows = filtered.map(row => row.values.map(value => typeof value === 'string' ? tReport(value, language) : value));
+  const translateRowsForExport = () => filtered.map(row => row.values.map(value => typeof value === 'string' ? tReport(value, language) : value));
   const glossary = buildReportGlossary(dataset);
-  const exportCsv=()=>downloadFile('NexFix-'+reportType+'-'+exportPeriod+'.csv',toCsv([displayDataset.columns,...exportRows]),'text/csv;charset=utf-8');
-  const exportJson=()=>downloadFile('NexFix-'+reportType+'-'+exportPeriod+'.json',JSON.stringify({
-    metadata:{report:displayDataset.title,description:displayDataset.description,note:displayDataset.note||null,glossary,reportType,dateRange:isCurrentSnapshot?null:{from:from||null,to:to||null},snapshot:isCurrentSnapshot,generatedAt:new Date().toISOString(),search:deferredSearch.trim()||null,rowCount:filtered.length},
-    columns:displayDataset.columns,
-    rows:exportRows.map(values=>Object.fromEntries(displayDataset.columns.map((column,index)=>[column,values[index]??null]))),
-  },null,2),'application/json;charset=utf-8');
+  const exportCsv=()=>{
+    const exportRows = translateRowsForExport();
+    downloadFile('NexFix-'+reportType+'-'+exportPeriod+'.csv',toCsv([displayDataset.columns,...exportRows]),'text/csv;charset=utf-8');
+  };
+  const exportJson=()=>{
+    const exportRows = translateRowsForExport();
+    downloadFile('NexFix-'+reportType+'-'+exportPeriod+'.json',JSON.stringify({
+      metadata:{report:displayDataset.title,description:displayDataset.description,note:displayDataset.note||null,glossary,reportType,dateRange:isCurrentSnapshot?null:{from:from||null,to:to||null},snapshot:isCurrentSnapshot,generatedAt:new Date().toISOString(),search:deferredSearch.trim()||null,rowCount:filtered.length},
+      columns:displayDataset.columns,
+      rows:exportRows.map(values=>Object.fromEntries(displayDataset.columns.map((column,index)=>[column,values[index]??null]))),
+    },null,2),'application/json;charset=utf-8');
+  };
   const exportHtml=()=>{
+    const exportRows = translateRowsForExport();
     const filename='NexFix-'+reportType+'-'+exportPeriod;
     const header=displayDataset.columns.map(column=>'<th>'+htmlEscape(column)+'</th>').join('');
     const body=exportRows.map(values=>'<tr>'+values.map(value=>'<td>'+htmlEscape(value)+'</td>').join('')+'</tr>').join('');
