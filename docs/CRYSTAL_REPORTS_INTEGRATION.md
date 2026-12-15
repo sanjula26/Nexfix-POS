@@ -8,6 +8,14 @@ The owner supplied the installer filename **`CRforVS13SP32_0-80007712.exe`**, de
 
 SAP's compatibility guidance lists Visual Studio 2022 support from SP32 onward. Do not assume that the supplied SP32 developer installer includes the x64 runtime needed by the NexFix x64 helper. Keep the proposed deployment runtime decision separate: select a supported x64 runtime after checking SP32 compatibility, current SAP support-pack guidance and the test machine. Do not install or upgrade it on a shop PC until the development/test environment and existing Crystal-dependent applications are checked.
 
+## Owner-approved toolchain direction — 2026-12-15
+
+The owner agreed to follow the project-fit recommendation. The selected development baseline is **Visual Studio Community 2022 (full Community edition, not Express) + SAP Crystal Reports for Visual Studio SP40, 64-bit-only**, subject to the normal machine preflight below. SAP's current downloads page lists SP40 as the 64-bit-only developer SDK; its SP40 notes add Visual Studio 2026 integration support, while SAP's compatibility table lists Visual Studio 2022 support from SP32 onward. Visual Studio 2022 is retained as the conservative, already-documented baseline rather than introducing a newer IDE before the helper proof of concept is stable.
+
+The existing `CRforVS13SP32_0-80007712.exe` is retained as a known SP32 installer candidate, not the preferred final SDK if SP40 is obtainable. Do not install SP32 and SP40 side-by-side or perform an exploratory upgrade. First inspect the development PC for existing Crystal products and confirm the installer source/signature. Obtain the SP40 developer installer and its matching x64 runtime from SAP's official download portal. The developer installer integrates the SDK into Visual Studio; the runtime MSI/package is a separate deployment component and must not be mistaken for the IDE installer.
+
+This is an approved toolchain direction, **not confirmation that anything has been downloaded or installed**. Do not install Crystal on a production/shop PC. Start with the dedicated development/test PC, verify .NET Framework 4.8 targeting support and runtime version, then build the synthetic-data helper PoC. Check SAP licensing for the intended end-user workflow before shipping or enabling direct `.rpt` viewing/editing.
+
 ## Supported target
 
 - Windows x64 only. NexFix POS's Electron Windows targets are x64; do not introduce x86 or AnyCPU Crystal components.
