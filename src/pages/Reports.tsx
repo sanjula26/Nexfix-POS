@@ -319,6 +319,9 @@ export default function Reports() {
       const supplierAccountStatementRows = buildSupplierAccountStatementRows(state.suppliers || [], state.purchases || [], state.supplierPayments || [], state.purchaseReturns || [], reportFrom, reportTo);
       const customerProfileRows = buildCustomerSalesReturnRows(state.sales || [], state.customerCreditPayments || [], state.customers || [], reportFrom, reportTo);
       const refundAuditRows = buildRefundReversalRows(state.sales || [], state.reverseRequests || [], reportFrom, reportTo);
+      const auditHistoryRows = (state.audit || [])
+        .filter(entry => Number.isFinite(new Date(entry.time).getTime()) && inRange(entry.time, [from, to]))
+        .sort((a, b) => b.time.localeCompare(a.time) || b.id.localeCompare(a.id));
       const stockAdjustmentRows = buildStockAdjustmentRows(state.inventoryTransactions || [], state.products || [], reportFrom, reportTo);
       const supplierSummaryRows = buildSupplierPurchasingSummary(
         state.purchases.filter(purchase => inRange(getPurchaseReportDate(purchase), [from, to])),
@@ -617,6 +620,12 @@ export default function Reports() {
           dateColumns: [0], moneyColumns: [5, 6, 7, 8],
         },
         {
+          name: 'Audit History',
+          headers: ['Date & Time', 'User', 'Action', 'Entity', 'Details'],
+          rows: auditHistoryRows.map(entry => [excelDate(entry.time), entry.user || '', entry.action || '', entry.entity || '', entry.details || '']),
+          dateColumns: [0],
+        },
+        {
           name: 'Stock Adjustment Register',
           headers: ['Date', 'Product', 'Product ID', 'Event Type', 'Signed Quantity', 'Direction', 'Reference', 'Recorded By', 'Reason', 'Tracked Units'],
           rows: stockAdjustmentRows.map(row => [excelDate(row.date), row.productName, row.productId, row.eventType, row.quantity, row.direction, row.reference, row.by, row.reason, row.trackedUnitCount]),
@@ -702,6 +711,7 @@ export default function Reports() {
       { label: 'Customer Credit Collections', detail: 'Collection history, payment methods, linked invoices and collectors', path: '/reports/view/customer-credit-collections', permission: 'page:reports', icon: HandCoins },
       { label: 'Customer Sales & Returns Profile', detail: 'Customer sales, refunds, credit collections and current outstanding', path: '/reports/view/customer-sales-returns', permission: 'page:reports', icon: Users },
       { label: 'Refund & Reversal Audit', detail: 'Refund events, reversal requests, bill value, cash/credit split and reviewer trail', path: '/reports/view/refund-reversal-audit', permission: 'page:reports', icon: ShieldCheck },
+      { label: 'Audit History', detail: 'Recorded POS actions by date, user, action and entity', path: '/reports/view/audit-history', permission: 'page:reports', icon: ShieldCheck },
     ]},
   ];
 
