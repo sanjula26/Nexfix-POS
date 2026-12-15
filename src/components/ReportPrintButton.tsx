@@ -6,7 +6,7 @@ import { usePOS } from '../lib/store';
  * In the browser choose "Save as PDF"; in Windows desktop choose
  * "Microsoft Print to PDF" (or another installed PDF printer).
  */
-export default function ReportPrintButton() {
+export default function ReportPrintButton({ label = 'Print / Save PDF' }: { label?: string } = {}) {
   const { state } = usePOS();
   const printedAt = new Date().toLocaleString();
 
@@ -16,9 +16,9 @@ export default function ReportPrintButton() {
         type="button"
         className="btn btn-outline no-print"
         onClick={() => window.print()}
-        title="Print this report or save it as a PDF"
+        title={label}
       >
-        <FileDown size={14} /> Print / Save PDF
+        <FileDown size={14} /> {label}
       </button>
       <span className="hidden print:block text-xs text-slate-700">
         {state.settings.shopName || 'NexFix POS'} · Generated {printedAt}
