@@ -570,6 +570,11 @@ test('sales period comparison uses equal calendar windows and records refunds on
       ...base, id: 'legacy-refunded', billNo: 'REF-001', date: '2026-01-05T10:00:00.000Z',
       total: 500, status: 'refunded', refunds: [],
     },
+    {
+      ...base, id: 'same-period-last-year', billNo: 'LY-001', date: '2025-01-15T10:00:00.000Z',
+      subtotal: 700, tax: 0, total: 700, profit: 140, status: 'completed',
+      items: [{ productId: 'p1', name: 'Phone', qty: 3, price: 700, cost: 560 }],
+    },
   ] as Sale[];
   const exchanges = [{
     id: 'exchange-1', exNo: 'EX-001', date: '2026-01-22T10:00:00.000Z',
@@ -582,6 +587,8 @@ test('sales period comparison uses equal calendar windows and records refunds on
   assert.equal(result.periodDays, 31);
   assert.equal(result.previousFrom, '2025-12-01');
   assert.equal(result.previousTo, '2025-12-31');
+  assert.equal(result.previousYearFrom, '2025-01-01');
+  assert.equal(result.previousYearTo, '2025-01-31');
   assert.deepEqual(result.current, {
     grossBillSales: 1100, refunds: 650, netSales: 450,
     bills: 1, units: 2, averageGrossBillValue: 1100, recordedGrossProfit: 300,
@@ -589,6 +596,10 @@ test('sales period comparison uses equal calendar windows and records refunds on
   assert.deepEqual(result.previous, {
     grossBillSales: 550, refunds: 50, netSales: 500,
     bills: 1, units: 1, averageGrossBillValue: 550, recordedGrossProfit: 100,
+  });
+  assert.deepEqual(result.previousYear, {
+    grossBillSales: 700, refunds: 0, netSales: 700,
+    bills: 1, units: 3, averageGrossBillValue: 700, recordedGrossProfit: 140,
   });
 });
 
@@ -607,4 +618,20 @@ test('sales period comparison rejects invalid ranges and derives the all-history
   assert.equal(allHistory.periodDays, 11);
   assert.equal(allHistory.previousFrom, '2025-12-30');
   assert.equal(allHistory.previousTo, '2026-01-09');
+  assert.equal(allHistory.previousYearFrom, '2025-01-10');
+  assert.equal(allHistory.previousYearTo, '2025-01-20');
+});
+
+test('sales period comparison clamps leap day when mapping the same calendar dates to a non-leap year', () => {
+  const sale = {
+    id: 'leap-day', billNo: 'LEAP-001', date: '2024-02-29T10:00:00.000Z',
+    cashierId: 'cashier', cashierName: 'Cashier', customerName: 'Customer',
+    items: [], subtotal: 100, discount: 0, tax: 0, total: 100,
+    payment: 'cash', amountPaid: 100, change: 0, profit: 20, status: 'completed',
+  } as Sale;
+  const result = buildSalesPeriodComparison([sale], [], '2024-02-28', '2024-02-29');
+  assert.ok(result);
+  assert.equal(result.previousYearFrom, '2023-02-28');
+  assert.equal(result.previousYearTo, '2023-02-28');
+  assert.equal(result.previousYear.bills, 0);
 });
