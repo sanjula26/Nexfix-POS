@@ -4,6 +4,7 @@ import { Download, FileBarChart } from 'lucide-react';
 import { usePOS } from '../lib/store';
 import { EmptyState, PageHeading, SearchInput } from '../components/ui';
 import { dkey, downloadFile, fmtDate, fmtRs } from '../lib/utils';
+import { useReportLanguage, tReport } from '../lib/reportLanguage';
 import ReportPrintButton from '../components/ReportPrintButton';
 import { toCsv } from '../lib/csvExport';
 import { buildDailySalesSummary, isRevenueBearingSale } from '../lib/reporting';
@@ -42,7 +43,7 @@ const inDateRange = (value: string, from: string, to: string) => {
 
 /** Plain-language definitions are shown only when a report contains the related metric. */
 const buildReportGlossary = (dataset: Dataset): { term: string; meaning: string }[] => {
-  const context = [dataset.title, dataset.description, ...dataset.columns, dataset.note || ''].join(' ').toLowerCase();
+  const context = [displayDataset.title, displayDataset.description, ...displayDataset.columns, displayDataset.note || ''].join(' ').toLowerCase();
   const definitions: { matches: RegExp; term: string; meaning: string }[] = [
     { matches: /sales value|gross sales|net sales|revenue/, term: 'Sales value', meaning: 'The sales amount included by this report. Check the report description and note for which bill statuses and dates are counted.' },
     { matches: /gross profit|recorded profit|profit/, term: 'Profit', meaning: 'POS-recorded gross profit before shop operating expenses and tax. It is not the same as net profit.' },
@@ -63,6 +64,7 @@ const buildReportGlossary = (dataset: Dataset): { term: string; meaning: string 
 export default function ReportView() {
   const { reportType = '' } = useParams();
   const { state } = usePOS();
+  const { language, setLanguage } = useReportLanguage();
   const [reportNow] = useState(() => new Date());
   const today = dkey(reportNow);
   const isCurrentSnapshot = ['item-wise-stock', 'expired-items', 'balance-overview'].includes(reportType);
@@ -304,6 +306,27 @@ export default function ReportView() {
           map.set(hour,row);
         });
         return { title: 'Sales by Hour Report', description: 'Completed and exchanged sales grouped by the local hour recorded on each bill.', columns: ['Hour', 'Bills', 'Units Sold', 'Sales Value'], rows: [...map.entries()].sort((a,b)=>a[0]-b[0]).map(([hour,v])=>({id:String(hour),values:[String(hour).padStart(2,'0')+':00 – '+String((hour+1)%24).padStart(2,'0')+':00',v.bills,v.units,money(v.sales)]})) };
+      }
+      case 'profit-and-loss': {
+        const periodExpenses = state.expenses.filter(expense => inDateRange(expense.date, from, to));
+        const salesTotal = sales.reduce((sum, sale) => sum + sale.total, 0);
+        const recordedGrossProfit = sales.reduce((sum, sale) => sum + sale.profit, 0);
+        const expenseTotal = periodExpenses.reduce((sum, expense) => sum + expense.amount, 0);
+        const netOperatingResult = recordedGrossProfit - expenseTotal;
+        const byDay = new Map<string, { bills: number; sales: number; grossProfit: number; expenses: number }>();
+        sales.forEach(sale => { const day=dkey(sale.date); const row=byDay.get(day)||{bills:0,sales:0,grossProfit:0,expenses:0}; row.bills+=1; row.sales+=sale.total; row.grossProfit+=sale.profit; byDay.set(day,row); });
+        periodExpenses.forEach(expense => { const day=dkey(expense.date); const row=byDay.get(day)||{bills:0,sales:0,grossProfit:0,expenses:0}; row.expenses+=expense.amount; byDay.set(day,row); });
+        const margin=(value:number,base:number)=>base>0?(value/base*100).toFixed(2)+'%':'—';
+        return {
+          title:'Profit & Loss Summary',
+          description:'Period summary of recorded bill sales, POS-recorded gross profit, recorded operating expenses and the resulting operating profit.',
+          note:'Net operating result = saved sale.profit minus saved POS expenses. Sales use the saved bill total (tax-inclusive). This operational report excludes unrecorded costs, payroll not entered as expenses, depreciation, financing, tax adjustments and later refund cost changes. It is not a statutory or audited profit-and-loss statement. Gross profit is the POS-recorded sale profit; it is not recomputed from current product cost.',
+          columns:['Section','Date','Bills','Sales (Bill Total)','Recorded Gross Profit','Operating Expenses','Net Operating Result','Gross Margin %','Net Margin %'],
+          rows:[
+            {id:'total',values:['Total','Selected period',sales.length,money(salesTotal),money(recordedGrossProfit),money(expenseTotal),money(netOperatingResult),margin(recordedGrossProfit,salesTotal),margin(netOperatingResult,salesTotal)]},
+            ...[...byDay.entries()].sort((a,b)=>a[0].localeCompare(b[0])).map(([day,row])=>({id:day,values:['Daily',dateText(day),row.bills,money(row.sales),money(row.grossProfit),money(row.expenses),money(row.grossProfit-row.expenses),margin(row.grossProfit,row.sales),margin(row.grossProfit-row.expenses,row.sales)]})),
+          ],
+        };
       }
       case 'date-wise-profits': {
         const map = new Map<string,{sales:number;profit:number;bills:number}>();
@@ -585,55 +608,63 @@ export default function ReportView() {
     }
   }, [from,to,reportType,state.customers,state.customerCreditPayments,state.exchanges,state.expenses,state.inventoryTransactions,state.products,state.purchaseReturns,state.purchases,state.repairs,state.reverseRequests,state.audit,state.sales,state.sessions,state.supplierPayments,state.suppliers,state.units,state.warrantyClaims,today]);
 
+  const displayDataset = useMemo<Dataset>(() => ({
+    ...dataset,
+    title: tReport(dataset.title, language),
+    description: tReport(dataset.description, language),
+    columns: dataset.columns.map(column => tReport(column, language)),
+    note: dataset.note ? tReport(dataset.note, language) : undefined,
+    rows: dataset.rows.map(row => ({ ...row, values: row.values.map(value => typeof value === 'string' ? tReport(value, language) : value) })),
+  }), [dataset, language]);
   const filtered = useMemo(() => {
     const q=search.trim().toLowerCase();
-    return dataset.rows.filter(row=>!q||row.values.some(value=>String(value).toLowerCase().includes(q)));
-  },[dataset.rows,search]);
-  const glossary = buildReportGlossary(dataset);
-  const exportCsv=()=>downloadFile('NexFix-'+reportType+'-'+exportPeriod+'.csv',toCsv([dataset.columns,...filtered.map(row=>row.values)]),'text/csv;charset=utf-8');
+    return displayDataset.rows.filter(row=>!q||row.values.some(value=>String(value).toLowerCase().includes(q)));
+  },[displayDataset.rows,search]);
+  const glossary = buildReportGlossary(displayDataset);
+  const exportCsv=()=>downloadFile('NexFix-'+reportType+'-'+exportPeriod+'.csv',toCsv([displayDataset.columns,...filtered.map(row=>row.values)]),'text/csv;charset=utf-8');
   const exportJson=()=>downloadFile('NexFix-'+reportType+'-'+exportPeriod+'.json',JSON.stringify({
-    metadata:{report:dataset.title,description:dataset.description,note:dataset.note||null,glossary,reportType,dateRange:isCurrentSnapshot?null:{from:from||null,to:to||null},snapshot:isCurrentSnapshot,generatedAt:new Date().toISOString(),search:search.trim()||null,rowCount:filtered.length},
-    columns:dataset.columns,
-    rows:filtered.map(row=>Object.fromEntries(dataset.columns.map((column,index)=>[column,row.values[index]??null]))),
+    metadata:{report:displayDataset.title,description:displayDataset.description,note:displayDataset.note||null,glossary,reportType,dateRange:isCurrentSnapshot?null:{from:from||null,to:to||null},snapshot:isCurrentSnapshot,generatedAt:new Date().toISOString(),search:search.trim()||null,rowCount:filtered.length},
+    columns:displayDataset.columns,
+    rows:filtered.map(row=>Object.fromEntries(displayDataset.columns.map((column,index)=>[column,row.values[index]??null]))),
   },null,2),'application/json;charset=utf-8');
   const exportHtml=()=>{
     const filename='NexFix-'+reportType+'-'+exportPeriod;
-    const header=dataset.columns.map(column=>'<th>'+htmlEscape(column)+'</th>').join('');
+    const header=displayDataset.columns.map(column=>'<th>'+htmlEscape(column)+'</th>').join('');
     const body=filtered.map(row=>'<tr>'+row.values.map(value=>'<td>'+htmlEscape(value)+'</td>').join('')+'</tr>').join('');
-    const note=dataset.note?'<p class="note">'+htmlEscape(dataset.note)+'</p>':'';
-    const guide=glossary.length?'<section class="guide"><h2>How to read this report</h2><ul>'+glossary.map(item=>'<li><strong>'+htmlEscape(item.term)+':</strong> '+htmlEscape(item.meaning)+'</li>').join('')+'</ul></section>':'';
-    const content='<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+htmlEscape(dataset.title)+'</title><style>body{font:14px Arial,sans-serif;margin:24px;color:#20242b}h1{font-size:22px}p{color:#555}.note{padding:12px;background:#fff8e6;border-left:4px solid #d99a22}.meta{margin:16px 0;padding:12px;background:#f4f6f8;border-radius:8px}.guide{margin:16px 0;padding:12px;background:#f4f6f8;border-radius:8px}.guide h2{font-size:16px}.guide li{margin:6px 0}table{border-collapse:collapse;width:100%;font-size:12px}th,td{border:1px solid #d8dde3;padding:8px;text-align:left;vertical-align:top}th{background:#eef1f5}tr:nth-child(even){background:#fafbfc}@media print{body{margin:8mm}table{font-size:10px}}</style></head><body><h1>'+htmlEscape(dataset.title)+'</h1><p>'+htmlEscape(dataset.description)+'</p>'+note+guide+'<div class="meta">'+(isCurrentSnapshot?'Current snapshot · Date range not applicable':'Date range: '+htmlEscape(from||'All recorded dates')+' to '+htmlEscape(to||'No end date'))+' · Rows: '+filtered.length+' · Generated: '+htmlEscape(new Date().toLocaleString())+'</div><table><thead><tr>'+header+'</tr></thead><tbody>'+body+'</tbody></table></body></html>';
+    const note=displayDataset.note?'<p class="note">'+htmlEscape(displayDataset.note)+'</p>':'';
+    const guide=glossary.length?'<section class="guide"><h2>'+htmlEscape(tReport('How to read this report',language))+'</h2><ul>'+glossary.map(item=>'<li><strong>'+htmlEscape(item.term)+':</strong> '+htmlEscape(item.meaning)+'</li>').join('')+'</ul></section>':'';
+    const content='<!doctype html><html lang="'+(language==='si'?'si':'en')+'"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+htmlEscape(displayDataset.title)+'</title><style>body{font:14px Arial,sans-serif;margin:24px;color:#20242b}h1{font-size:22px}p{color:#555}.note{padding:12px;background:#fff8e6;border-left:4px solid #d99a22}.meta{margin:16px 0;padding:12px;background:#f4f6f8;border-radius:8px}.guide{margin:16px 0;padding:12px;background:#f4f6f8;border-radius:8px}.guide h2{font-size:16px}.guide li{margin:6px 0}table{border-collapse:collapse;width:100%;font-size:12px}th,td{border:1px solid #d8dde3;padding:8px;text-align:left;vertical-align:top}th{background:#eef1f5}tr:nth-child(even){background:#fafbfc}@media print{body{margin:8mm}table{font-size:10px}}</style></head><body><h1>'+htmlEscape(displayDataset.title)+'</h1><p>'+htmlEscape(displayDataset.description)+'</p>'+note+guide+'<div class="meta">'+(isCurrentSnapshot?'Current snapshot · Date range not applicable':'Date range: '+htmlEscape(from||'All recorded dates')+' to '+htmlEscape(to||'No end date'))+' · Rows: '+filtered.length+' · Generated: '+htmlEscape(new Date().toLocaleString())+'</div><table><thead><tr>'+header+'</tr></thead><tbody>'+body+'</tbody></table></body></html>';
     downloadFile(filename+'.html',content,'text/html;charset=utf-8');
   };
 
   return (
     <div className="report-print">
-      <PageHeading chip="Reports" chipTone="violet" title={dataset.title} sub={dataset.description} actions={<div className="flex flex-wrap gap-2"><ReportPrintButton/><button className="btn btn-outline" onClick={exportCsv} disabled={!filtered.length}><Download size={14}/> CSV (opens in Excel)</button><button className="btn btn-outline" onClick={exportJson} disabled={!filtered.length}><Download size={14}/> JSON</button><button className="btn btn-outline" onClick={exportHtml} disabled={!filtered.length}><Download size={14}/> HTML</button></div>}/>
+      <PageHeading chip={tReport("Reports",language)} chipTone="violet" title={displayDataset.title} sub={displayDataset.description} actions={<div className="flex flex-wrap gap-2"><div className="inline-flex rounded-lg border border-line p-1" aria-label="Report language"><button type="button" className={"px-2 py-1 text-xs rounded "+(language==="en"?"bg-violet-600 text-white":"text-sub")} onClick={()=>setLanguage("en")}>English</button><button type="button" className={"px-2 py-1 text-xs rounded "+(language==="si"?"bg-violet-600 text-white":"text-sub")} onClick={()=>setLanguage("si")}>සිංහල</button></div><ReportPrintButton/><button className="btn btn-outline" onClick={exportCsv} disabled={!filtered.length}><Download size={14}/> {tReport("CSV (opens in Excel)",language)}</button><button className="btn btn-outline" onClick={exportJson} disabled={!filtered.length}><Download size={14}/> JSON</button><button className="btn btn-outline" onClick={exportHtml} disabled={!filtered.length}><Download size={14}/> HTML</button></div>}/>
       {!isCurrentSnapshot && <div className="card p-4 mb-5 flex flex-wrap items-end gap-3 no-print">
-        <label className="text-xs font-semibold text-sub">From date<input type="date" className="input mt-1" value={from} max={to} onChange={event=>setFrom(event.target.value)}/></label>
-        <label className="text-xs font-semibold text-sub">To date<input type="date" className="input mt-1" value={to} min={from} onChange={event=>setTo(event.target.value)}/></label>
+        <label className="text-xs font-semibold text-sub">{tReport("From date",language)}<input type="date" className="input mt-1" value={from} max={to} onChange={event=>setFrom(event.target.value)}/></label>
+        <label className="text-xs font-semibold text-sub">{tReport("To date",language)}<input type="date" className="input mt-1" value={to} min={from} onChange={event=>setTo(event.target.value)}/></label>
         <div className="flex flex-wrap gap-1.5">
-          <button type="button" className="btn btn-outline text-xs" onClick={()=>applyDatePreset('7d')}>7 days</button>
-          <button type="button" className="btn btn-outline text-xs" onClick={()=>applyDatePreset('30d')}>30 days</button>
-          <button type="button" className="btn btn-outline text-xs" onClick={()=>applyDatePreset('90d')}>90 days</button>
-          <button type="button" className="btn btn-outline text-xs" onClick={()=>applyDatePreset('month')}>This month</button>
-          <button type="button" className="btn btn-outline text-xs" onClick={()=>applyDatePreset('all')}>All time</button>
+          <button type="button" className="btn btn-outline text-xs" onClick={()=>applyDatePreset('7d')}>{tReport("7 days",language)}</button>
+          <button type="button" className="btn btn-outline text-xs" onClick={()=>applyDatePreset('30d')}>{tReport("30 days",language)}</button>
+          <button type="button" className="btn btn-outline text-xs" onClick={()=>applyDatePreset('90d')}>{tReport("90 days",language)}</button>
+          <button type="button" className="btn btn-outline text-xs" onClick={()=>applyDatePreset('month')}>{tReport("This month",language)}</button>
+          <button type="button" className="btn btn-outline text-xs" onClick={()=>applyDatePreset('all')}>{tReport("All time",language)}</button>
         </div>
 
       </div>}
       <div className="card p-3 mb-5 text-sm text-sub">{isCurrentSnapshot ? 'Current snapshot — date range filtering is not available for this report.' : 'Search the currently filtered report rows.'}</div>
-      <div className="mb-5 no-print"><SearchInput value={search} onChange={setSearch} placeholder="Search this report..."/></div>
-      {dataset.note && <div className="card p-4 mb-5 border-amber-400/40 text-sm text-amber-800">{dataset.note}</div>}
+      <div className="mb-5 no-print"><SearchInput value={search} onChange={setSearch} placeholder={tReport("Search this report...",language)}/></div>
+      {displayDataset.note && <div className="card p-4 mb-5 border-amber-400/40 text-sm text-amber-800">{displayDataset.note}</div>}
       {glossary.length > 0 && <details className="card p-4 mb-5 no-print">
-        <summary className="cursor-pointer text-sm font-bold text-ink">How to read this report</summary>
+        <summary className="cursor-pointer text-sm font-bold text-ink">{tReport("How to read this report",language)}</summary>
         <dl className="mt-3 grid gap-3 sm:grid-cols-2">
           {glossary.map(item => <div key={item.term}><dt className="text-xs font-bold text-ink">{item.term}</dt><dd className="mt-1 text-xs text-sub">{item.meaning}</dd></div>)}
         </dl>
       </details>}
       <div className="card overflow-hidden">
-        {filtered.length===0?<div className="p-6"><EmptyState icon={<FileBarChart size={25}/>} title="No report rows found" sub="Try another date range or search term."/></div>:<div className="overflow-x-auto"><table className="w-full min-w-[760px]"><thead><tr>{dataset.columns.map(column=><th className="th" key={column}>{column}</th>)}</tr></thead><tbody>{filtered.map(row=><tr key={row.id}>{row.values.map((value,index)=><td className={index===0?'td font-semibold':'td'} key={index}>{value}</td>)}</tr>)}</tbody></table></div>}
+        {filtered.length===0?<div className="p-6"><EmptyState icon={<FileBarChart size={25}/>} title={tReport("No report rows found",language)} sub={tReport("Try another date range or search term.",language)}/></div>:<div className="overflow-x-auto"><table className="w-full min-w-[760px]"><thead><tr>{displayDataset.columns.map(column=><th className="th" key={column}>{column}</th>)}</tr></thead><tbody>{filtered.map(row=><tr key={row.id}>{row.values.map((value,index)=><td className={index===0?'td font-semibold':'td'} key={index}>{value}</td>)}</tr>)}</tbody></table></div>}
       </div>
-      <p className="mt-3 text-xs text-sub">Showing {filtered.length} of {dataset.rows.length} rows · Based on the currently stored POS records.</p>
+      <p className="mt-3 text-xs text-sub">{tReport('Showing',language)} {filtered.length} {tReport('of',language)} {displayDataset.rows.length} {tReport('rows',language)} · {tReport('Based on the currently stored POS records.',language)}</p>
     </div>
   );
 }
