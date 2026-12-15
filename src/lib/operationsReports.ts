@@ -219,6 +219,20 @@ export function buildCustomerCreditOutstandingRows(sales: readonly Sale[], payme
 }
 
 
+/**
+ * Groups open credit invoices by age from invoice date.
+ * This is an invoice-age band, not an overdue band: the data model has no due date.
+ */
+export function getCustomerCreditAgeingBand(daysSinceInvoice: number): string {
+  if (!Number.isFinite(daysSinceInvoice) || daysSinceInvoice < 0) return 'Unknown';
+  if (daysSinceInvoice <= 30) return '0–30 days';
+  if (daysSinceInvoice <= 60) return '31–60 days';
+  if (daysSinceInvoice <= 90) return '61–90 days';
+  if (daysSinceInvoice <= 120) return '91–120 days';
+  return '121+ days';
+}
+
+
 export interface CustomerSalesReturnRow {
   id: string;
   customerName: string;
