@@ -395,6 +395,14 @@ export default function Reports() {
           moneyColumns: [1],
         },
         {
+          name: 'Customer Price List',
+          headers: ['Product', 'SKU / Code', 'Barcode', 'Category', 'Brand', 'Selling Price (LKR)'],
+          rows: state.products.filter(product => product.active !== false && !product.isService)
+            .sort((a, b) => (a.category || '').localeCompare(b.category || '') || a.name.localeCompare(b.name))
+            .map(product => [product.name, product.sku || '', product.barcode || '', product.category || '', product.brand || '', safeNumber(product.price)]),
+          moneyColumns: [5],
+        },
+        {
           name: 'Current Inventory',
           headers: ['Product', 'SKU', 'Category', 'Brand', 'Stock', 'Reorder Level', 'Unit Cost (LKR)', 'Stock Cost Value (LKR)', 'Last Sold', 'Last Returned', 'Last Stock Added', 'Stock Addition Type', 'Days Since Activity', 'Age Basis'],
           rows: stockRows,
@@ -480,9 +488,9 @@ export default function Reports() {
         },
         {
           name: 'Customer Credit Collections',
-          headers: ['Collection Date', 'Customer', 'Collected (LKR)', 'Payment Method', 'Invoice References', 'Allocated (LKR)', 'Unallocated (LKR)', 'Collected By', 'Branch Ref', 'Note'],
-          rows: creditCollectionRows.map(row => [excelDate(row.date), row.customerName, row.amount, row.paymentMethod, row.invoiceReferences, row.allocatedAmount, row.unallocatedAmount, row.collectedBy, row.branchId, row.note]),
-          dateColumns: [0], moneyColumns: [2, 5, 6],
+          headers: ['Receipt No', 'Collection Date', 'Customer', 'Collected (LKR)', 'Tender Breakdown', 'Invoice References', 'Allocated (LKR)', 'Unallocated (LKR)', 'Collected By', 'Branch Ref', 'Note'],
+          rows: creditCollectionRows.map(row => [row.receiptNo, excelDate(row.date), row.customerName, row.amount, row.tenderBreakdown, row.invoiceReferences, row.allocatedAmount, row.unallocatedAmount, row.collectedBy, row.branchId, row.note]),
+          dateColumns: [1], moneyColumns: [3, 6, 7],
         },
         {
           name: 'Credit Outstanding',
