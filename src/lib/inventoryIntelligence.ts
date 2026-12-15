@@ -1,4 +1,5 @@
 import type { Exchange, Product, Sale } from './types';
+import type { InventoryTransaction } from './inventoryLedger';
 
 export interface InventoryIntelligenceRow {
   productId: string;
@@ -13,8 +14,10 @@ export interface InventoryIntelligenceRow {
   stockCostValue: number | null;
   lastSoldAt: string | null;
   lastReturnedAt: string | null;
+  lastStockAddedAt: string | null;
+  lastStockAddedType: InventoryTransaction['type'] | null;
   daysSinceLastStockActivity: number | null;
-  ageSource: 'last-sale' | 'last-return' | 'product-created' | 'unknown';
+  ageSource: 'last-sale' | 'last-return' | 'last-stock-added' | 'product-created' | 'unknown';
 }
 
 export interface InventoryIntelligenceSummary {
@@ -32,15 +35,17 @@ export interface InventoryIntelligenceSummary {
 }
 
 /**
- * Read-only stock ageing based on current on-hand quantities and retained sales.
- * It deliberately does not estimate average inventory, turnover or GMROI:
- * those require a complete historical stock valuation ledger/snapshots.
+ * Read-only stock ageing based on current on-hand quantities, retained sales,
+ * customer returns and positive inventory-ledger movements. It deliberately
+ * does not estimate average inventory, turnover or GMROI: those require a
+ * complete historical stock valuation ledger/snapshots.
  */
 export function buildInventoryIntelligence(
   products: readonly Product[],
   sales: readonly Sale[],
   exchanges: readonly Exchange[] = [],
   asOf: Date = new Date(),
+  inventoryTransactions: readonly InventoryTransaction[] = [],
 ): InventoryIntelligenceSummary {
   // Exchange records retain the original bill number and item index. A partial
   // return leaves the original bill completed, so subtract returned quantities
@@ -69,6 +74,20 @@ export function buildInventoryIntelligence(
     }
   }
 
+  // Positive signed quantities represent stock entering inventory (GRN receipts,
+  // customer returns, sale reversals, trade-ins and positive stock adjustments).
+  // Negative movements must not make unsold stock look newly replenished.
+  const lastStockAddedByProduct = new Map<string, { at: number; type: InventoryTransaction['type'] }>();
+  for (const transaction of inventoryTransactions) {
+    if (!transaction.productId || !Number.isFinite(transaction.quantity) || transaction.quantity <= 0) continue;
+    const addedAt = Date.parse(transaction.occurredAt);
+    if (!Number.isFinite(addedAt)) continue;
+    const previous = lastStockAddedByProduct.get(transaction.productId);
+    if (previous === undefined || addedAt > previous.at) {
+      lastStockAddedByProduct.set(transaction.productId, { at: addedAt, type: transaction.type });
+    }
+  }
+
   const lastSoldByProduct = new Map<string, number>();
   for (const sale of sales) {
     if (sale.status !== 'completed' || !Number.isFinite(Date.parse(sale.date))) continue;
@@ -92,14 +111,23 @@ export function buildInventoryIntelligence(
     .map(product => {
       const lastSold = lastSoldByProduct.get(product.id);
       const lastReturned = lastReturnedByProduct.get(product.id);
+      const lastStockAdded = lastStockAddedByProduct.get(product.id);
       const created = Date.parse(product.createdAt);
       const hasCreated = Number.isFinite(created);
-      const latestStockActivity = Math.max(lastSold ?? Number.NEGATIVE_INFINITY, lastReturned ?? Number.NEGATIVE_INFINITY);
+      const latestStockActivity = Math.max(
+        lastSold ?? Number.NEGATIVE_INFINITY,
+        lastReturned ?? Number.NEGATIVE_INFINITY,
+        lastStockAdded?.at ?? Number.NEGATIVE_INFINITY,
+      );
       const hasStockActivity = Number.isFinite(latestStockActivity);
       const ageBase = hasStockActivity ? latestStockActivity : hasCreated ? created : null;
       const daysSinceStockActivity = ageBase === null ? null : Math.max(0, Math.floor((asOf.getTime() - ageBase) / 86400000));
+      // On equal timestamps prefer the explicit customer-return reason over the
+      // generic positive-ledger label; otherwise show the latest source.
       const ageSource = hasStockActivity
-        ? lastSold !== undefined && lastSold >= (lastReturned ?? Number.NEGATIVE_INFINITY) ? 'last-sale' as const : 'last-return' as const
+        ? lastReturned !== undefined && lastReturned === latestStockActivity ? 'last-return' as const
+          : lastStockAdded?.at === latestStockActivity ? 'last-stock-added' as const
+          : 'last-sale' as const
         : hasCreated ? 'product-created' as const : 'unknown' as const;
       const validCost = Number.isFinite(product.cost) && product.cost >= 0;
       const reorderLevel = Number.isFinite(product.reorderLevel) && product.reorderLevel > 0 ? product.reorderLevel : 0;
@@ -117,6 +145,8 @@ export function buildInventoryIntelligence(
         stockCostValue: Number.isFinite(stockCostValue) ? stockCostValue : null,
         lastSoldAt: lastSold === undefined ? null : new Date(lastSold).toISOString(),
         lastReturnedAt: lastReturned === undefined ? null : new Date(lastReturned).toISOString(),
+        lastStockAddedAt: lastStockAdded === undefined ? null : new Date(lastStockAdded.at).toISOString(),
+        lastStockAddedType: lastStockAdded?.type ?? null,
         daysSinceLastStockActivity: daysSinceStockActivity,
         ageSource,
       };
@@ -134,7 +164,7 @@ export function buildInventoryIntelligence(
     .sort((a, b) => a.stock - b.stock);
 
   const aged = (days: number) => rows.filter(row => row.daysSinceLastStockActivity !== null && row.daysSinceLastStockActivity >= days);
-  const neverSold = rows.filter(row => row.lastSoldAt === null && row.lastReturnedAt === null && row.ageSource === 'product-created');
+  const neverSold = rows.filter(row => row.lastSoldAt === null && row.lastReturnedAt === null && row.ageSource !== 'unknown');
   return {
     stockUnits: rows.reduce((sum, row) => sum + row.stock, 0),
     valuedStockCost: rows.reduce((sum, row) => sum + (row.stockCostValue ?? 0), 0),

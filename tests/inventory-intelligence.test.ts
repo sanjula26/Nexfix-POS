@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { buildInventoryIntelligence } from '../src/lib/inventoryIntelligence.ts';
 import type { Exchange, Product, Sale } from '../src/lib/types.ts';
+import type { InventoryTransaction } from '../src/lib/inventoryLedger.ts';
 
 const product = (overrides: Partial<Product> = {}): Product => ({
   id: 'p1', name: 'Phone', sku: 'P1', barcode: '', category: 'Phones', brand: 'Brand',
@@ -16,6 +17,11 @@ const sale = (overrides: Partial<Sale> = {}): Sale => ({
   change: 0, profit: 50, status: 'completed', ...overrides,
 });
 
+const inventoryTransaction = (overrides: Partial<InventoryTransaction> = {}): InventoryTransaction => ({
+  id: 'tx-1', type: 'PURCHASE_RECEIVE', productId: 'p1', quantity: 5,
+  occurredAt: '2026-02-19T10:00:00.000Z', ...overrides,
+});
+
 test('inventory intelligence values positive stock and finds retained last sale date', () => {
   const result = buildInventoryIntelligence(
     [product()],
@@ -28,6 +34,39 @@ test('inventory intelligence values positive stock and finds retained last sale 
   assert.equal(result.rows[0].daysSinceLastStockActivity, 41);
   assert.equal(result.deadStock30.length, 1);
   assert.equal(result.deadStock60.length, 0);
+});
+
+test('recent GRN receipt resets stock ageing even when the previous sale is older', () => {
+  const result = buildInventoryIntelligence(
+    [product()],
+    [sale()],
+    [],
+    new Date('2026-02-20T12:00:00.000Z'),
+    [inventoryTransaction()],
+  );
+
+  assert.equal(result.rows[0].lastStockAddedAt, '2026-02-19T10:00:00.000Z');
+  assert.equal(result.rows[0].lastStockAddedType, 'PURCHASE_RECEIVE');
+  assert.equal(result.rows[0].daysSinceLastStockActivity, 1);
+  assert.equal(result.rows[0].ageSource, 'last-stock-added');
+  assert.equal(result.deadStock30.length, 0);
+});
+
+test('negative stock adjustments do not make old stock look newly received', () => {
+  const result = buildInventoryIntelligence(
+    [product()],
+    [sale()],
+    [],
+    new Date('2026-02-20T12:00:00.000Z'),
+    [
+      inventoryTransaction({ occurredAt: '2026-01-05T10:00:00.000Z' }),
+      inventoryTransaction({ id: 'tx-negative', type: 'STOCK_ADJUSTMENT', quantity: -4, occurredAt: '2026-02-19T10:00:00.000Z' }),
+    ],
+  );
+
+  assert.equal(result.rows[0].lastStockAddedAt, '2026-01-05T10:00:00.000Z');
+  assert.equal(result.rows[0].daysSinceLastStockActivity, 41);
+  assert.equal(result.rows[0].ageSource, 'last-sale');
 });
 
 test('refunded and reversed sales do not reset stock ageing', () => {
