@@ -81,6 +81,7 @@ export default function ReportView() {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(50);
   const today = dkey(reportNow);
+  const isPlanningHistory = reportType === 'future-planning';
   const isCurrentSnapshot = ['item-wise-stock', 'expired-items', 'balance-overview'].includes(reportType);
   const [filters, setFilters] = useState(() => ({
     reportType,
@@ -727,8 +728,8 @@ export default function ReportView() {
     <div className="report-print">
       <PageHeading chip={tReport("Reports",language)} chipTone="violet" title={headingTitle} sub={headingDescription} actions={<div className="flex flex-wrap gap-2"><div className="inline-flex rounded-lg border border-line p-1" aria-label="Report language"><button type="button" className={"px-2 py-1 text-xs rounded "+(language==="en"?"bg-violet-600 text-white":"text-sub")} onClick={()=>setLanguage("en")}>English</button><button type="button" className={"px-2 py-1 text-xs rounded "+(language==="si"?"bg-violet-600 text-white":"text-sub")} onClick={()=>setLanguage("si")}>සිංහල</button></div><ReportPrintButton label={tReport("Print current page / Save PDF",language)}/><button className="btn btn-outline" onClick={exportCsv} disabled={!filtered.length || isDatasetUpdating}><Download size={14}/> {tReport("CSV (opens in Excel)",language)}</button><button className="btn btn-outline" onClick={exportJson} disabled={!filtered.length || isDatasetUpdating}><Download size={14}/> JSON</button><button className="btn btn-outline" onClick={exportHtml} disabled={!filtered.length || isDatasetUpdating}><Download size={14}/> HTML</button></div>}/>
       {!isCurrentSnapshot && <div className="card p-4 mb-5 flex flex-wrap items-end gap-3 no-print">
-        <label className="text-xs font-semibold text-sub">{tReport(planningHistory ? "History from" : "From date",language)}<input type="date" className="input mt-1" value={from} max={to} onChange={event=>setFrom(event.target.value)}/></label>
-        {!planningHistory && <label className="text-xs font-semibold text-sub">{tReport("To date",language)}<input type="date" className="input mt-1" value={to} min={from} onChange={event=>setTo(event.target.value)}/></label>}
+        <label className="text-xs font-semibold text-sub">{tReport(isPlanningHistory ? "History from" : "From date",language)}<input type="date" className="input mt-1" value={from} max={to} onChange={event=>setFrom(event.target.value)}/></label>
+        {!isPlanningHistory && <label className="text-xs font-semibold text-sub">{tReport("To date",language)}<input type="date" className="input mt-1" value={to} min={from} onChange={event=>setTo(event.target.value)}/></label>}
         <div className="flex flex-wrap gap-1.5">
           <button type="button" className="btn btn-outline text-xs" onClick={()=>applyDatePreset('7d')}>{tReport("7 days",language)}</button>
           <button type="button" className="btn btn-outline text-xs" onClick={()=>applyDatePreset('30d')}>{tReport("30 days",language)}</button>
