@@ -216,8 +216,10 @@ Crystal Reports remains a separate Windows x64/.NET Framework helper integration
 
 ### Report discovery and loading
 
-- The Report Center contains seven practical groups and 54 unique shortcuts. There are 42 detail routes, each with one matching ReportView case. Salesman Performance & Commission is an additional shortcut to its existing permission-protected page.
-- Detail views use 25/50/100/250-row pagination and deferred search. The initial detail route defers its heavy dataset preparation and announces a loading state; stale search/date results disable CSV/JSON/HTML export and hide Print/PDF until the displayed results match the current filters.
+- The current Report Center catalogue contains seven practical groups and 57 unique shortcuts. There are 45 detailed routes, each with one matching ReportView case and no missing/orphan mapping. Salesman Performance & Commission remains an additional shortcut to its existing permission-protected page.
+- Detail views use 25/50/100/250-row pagination and deferred search. The initial detail route defers its heavy dataset preparation and announces a loading state; stale search/date results disable exports and hide Print/PDF until the displayed results match the current filters.
+- Added Quotation Conversion & Status (quote creation date with saved sale-note conversion references), Exchange & Return Register (exchange event date), and Held Sales Register (active parked carts; explicitly not abandoned-sale revenue).
+- Every detailed report now offers an XLSX workbook containing all filtered rows plus an About sheet with date/search/export metadata. CSV, JSON and HTML also include all filtered rows; Print/Save PDF intentionally previews the current page only.
 - The Salesman Commission page is also paginated. Staff lookup is indexed by ID and its estimated commission total is memoized so changing pages does not recalculate every bill.
 - The favourite/pinned-report list is local to the current POS installation; it is not synced across devices.
 
@@ -227,6 +229,8 @@ Crystal Reports remains a separate Windows x64/.NET Framework helper integration
 - The daily chart displays the most recent 62 days for readability and render efficiency; the XLSX Daily Summary retains every day in the selected date range, including All Time history.
 - Calendar-day counts and generated dates use local calendar-date arithmetic, avoiding daylight-saving shifts from fixed 86,400,000 ms date increments.
 - Future demand planning indexes legacy returns by bill and product once instead of scanning every legacy return for every sale. A regression test ensures a legacy return on one bill cannot reduce quantities sold on another bill.
+- Report detail joins now build product/supplier indexes once, and unit/warranty, credit collection and repair-parts reports use ID maps instead of repeated per-row array scans.
+- Stock XLSX export no longer uses quadratic duplicate scans: positive-stock and zero/negative-stock groups are disjoint by definition. The Report Center date-range memo is keyed to date-bearing data/settings rather than the entire POS state object.
 - Report pagination and catalogue integrity tests remain part of test:domain.
 
 ### Performance evidence and remaining acceptance
