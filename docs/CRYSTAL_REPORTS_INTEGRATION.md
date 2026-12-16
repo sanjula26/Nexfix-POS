@@ -8,6 +8,17 @@ The owner supplied the installer filename **`CRforVS13SP32_0-80007712.exe`**, de
 
 SAP's compatibility guidance lists Visual Studio 2022 support from SP32 onward. Do not assume that the supplied SP32 developer installer includes the x64 runtime needed by the NexFix x64 helper. Keep the proposed deployment runtime decision separate: select a supported x64 runtime after checking SP32 compatibility, current SAP support-pack guidance and the test machine. Do not install or upgrade it on a shop PC until the development/test environment and existing Crystal-dependent applications are checked.
 
+## Owner-confirmed installed components — 2026-12-15
+
+The owner checked Windows installed-app entries and reported these exact products and versions:
+
+- **SAP Crystal Reports runtime engine for .NET Framework (64-bit) 13.0.32.4286**
+- **SAP Crystal Reports, version for Microsoft Visual Studio 13.0.32.4286**
+
+These entries are consistent with the SP32 generation and confirm that an x64 runtime entry is present in Windows installed-apps. They do not yet prove that the runtime can load from the proposed helper, that the SDK assemblies are available to a build, or that a sample report can render successfully. No helper has been built or run.
+
+The owner also confirmed that Visual Studio Community or Professional is **not currently installed**. The owner chose to keep the existing SP32 components in place and not install Visual Studio or upgrade to SP40 yet. Preserve that decision: do not uninstall SP32, install SP40, install Visual Studio, or make changes on the shop PC as part of this work without a new explicit approval. The SP40/VS2026 direction below remains a future toolchain recommendation, not an immediate setup instruction.
+
 ## Owner-approved toolchain direction — 2026-12-15
 
 The owner agreed to follow the project-fit recommendation. After checking the latest SAP and Microsoft compatibility information, the preferred current toolchain is **Visual Studio Community 2026 + SAP Crystal Reports for Visual Studio SP40 (64-bit-only)**, provided the Community edition's licence terms fit the developer's/organization's use. If those terms do not fit (for example, an enterprise organization or more than five users in a non-enterprise organization), use Visual Studio Professional 2026 instead. Do not use Express editions.
