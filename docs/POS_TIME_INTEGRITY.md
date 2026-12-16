@@ -7,7 +7,7 @@ Status: design and source-audit findings only. No Windows settings, production d
 - Online sale completion maps the saved sale date from the cloud row's `created_at` when returned by the cloud transaction. This is the strongest existing timestamp path.
 - Offline sale completion falls back to the local `completeSale` path, which creates `Sale.date` with `new Date().toISOString()`. The Windows PC clock therefore influences the timestamp assigned to a new offline bill.
 - Credit settlements, supplier payments, audit events, GRN/PO activity, returns, sessions and other operational events also use local `new Date().toISOString()` in the local store.
-- Bill numbers include a local date prefix (`NFX-YYYYMMDD-####`) generated from the device clock.
+- Offline/local fallback bill numbers include a date prefix (`NFX-YYYYMMDD-####`) generated from the device clock; the cloud atomic sale path generates its bill number using the server transaction timestamp in UTC.
 - Existing sale timestamps are stored as ISO instants and are not rewritten merely because the Windows clock's date/time is changed. However, display and reporting use the PC's current timezone in `toLocaleDateString`, `toLocaleTimeString`, local date getters and `dkey`. Changing the PC timezone can therefore move an existing timestamp to a different displayed calendar date and can change date-filter/report grouping.
 - Changing only the PC clock date/time does not normally rewrite existing stored ISO strings. It can affect new offline records, bill-number date prefixes, report presets such as Today, and any logic that asks for the current date. A timezone change is a separate issue and can change how old timestamps are grouped.
 
