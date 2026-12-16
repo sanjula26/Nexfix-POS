@@ -722,7 +722,7 @@ export default function Reports() {
             row.itemCount, row.unitsHeld, row.linesDescription || '',
             row.lineValueBeforeCartAdjustments === null ? null : safeNumber(row.lineValueBeforeCartAdjustments),
             row.cartDiscountMode === 'pct' ? row.cartDiscount + '%' : safeNumber(row.cartDiscount),
-            row.cartDiscountMode === 'pct' ? 'Percent' : 'LKR',
+            row.cartDiscountMode === 'pct' ? tReport('Percent', language) : tReport('LKR', language),
             safeNumber(row.taxPct), safeNumber(row.shipping), row.ageHours,
           ]),
           dateColumns: [0], numberColumns: [4, 5, 10, 12], moneyColumns: [7, 8, 11],
