@@ -26,6 +26,13 @@ test('Report Center keeps all seven categories and every shortcut path is unique
   assert.ok(catalog.includes("path: '/reports/view/held-sales-register'"));
   assert.ok(read('../src/pages/ReportView.tsx').includes("case 'held-sales-register':"));
   assert.ok(read('../src/pages/ReportView.tsx').includes("'audit-history', 'held-sales-register'"), 'held carts should default to all recorded dates so older active holds are not hidden');
+  const mainWorkbook = read('../src/pages/Reports.tsx');
+  for (const sheet of ['Quotation Conversion & Status', 'Exchange & Return Register', 'Held Sales Register']) {
+    assert.ok(mainWorkbook.includes("name: '" + sheet + "'"), 'main multi-sheet XLSX must include ' + sheet);
+  }
+  assert.ok(mainWorkbook.includes('buildQuotationConversionRows('));
+  assert.ok(mainWorkbook.includes('buildExchangeRegisterRows('));
+  assert.ok(mainWorkbook.includes('buildHeldSalesRows('));
 });
 
 test('every detailed Report Center route maps to a ReportView case, with no orphan detail cases', () => {
