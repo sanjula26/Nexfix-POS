@@ -1,3 +1,4 @@
+import { completeStaffSignIn, getStaffSession, requestStaffSignInLink, signOutStaffSession } from '../lib/staffCloudAuth';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -389,7 +390,20 @@ export default function Settings() {
   const [cloudSessionStatus, setCloudSessionStatus] = useState<{ loading: boolean; email?: string; error?: string; shopName?: string }>({ loading: true });
   const [legacyOtpBusy, setLegacyOtpBusy] = useState(false);
   const [legacyOtpMsg, setLegacyOtpMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  const desktopApi=(window as Window & {nexfixDesktop?:{isPackaged?:boolean;isPortable?:boolean;getUpdateStatus?:()=>Promise<{supported?:boolean;authorized?:boolean;available?:boolean;version?:string|null;downloading?:boolean}>;getVersion?:()=>Promise<string>;copyText?:(text:string)=>Promise<boolean>;openExternal?:(url:string)=>Promise<boolean>;checkForUpdates?:()=>Promise<{supported?:boolean;available?:boolean;version?:string|null;error?:string}>;downloadAndInstallUpdate?:()=>Promise<{supported?:boolean;started?:boolean;error?:string}>;clearUpdateCredentials?:()=>Promise<unknown>;clearCloudUpdaterDeviceToken?:()=>Promise<{ok?:boolean;error?:string}>;onUpdateEvent?:(listener:(event:{type:string;version?:string;percent?:number;message?:string})=>void)=>(()=>void);onAuthCallback?:(listener:(event:{code:string;flowId?:string})=>void)=>(()=>void)}}).nexfixDesktop;
+  const [staffSignInEmail, setStaffSignInEmail] = useState('');
+  const [staffAuthBusy, setStaffAuthBusy] = useState(false);
+  const [staffAuthMsg, setStaffAuthMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [staffSessionStatus, setStaffSessionStatus] = useState<{ loading: boolean; email?: string; error?: string }>({ loading: true });
+  const desktopApi=(window as Window & {nexfixDesktop?:{isPackaged?:boolean;isPortable?:boolean;getUpdateStatus?:()=>Promise<{supported?:boolean;authorized?:boolean;available?:boolean;version?:string|null;downloading?:boolean}>;getVersion?:()=>Promise<string>;copyText?:(text:string)=>Promise<boolean>;openExternal?:(url:string)=>Promise<boolean>;checkForUpdates?:()=>Promise<{supported?:boolean;available?:boolean;version?:string|null;error?:string}>;downloadAndInstallUpdate?:()=>Promise<{supported?:boolean;started?:boolean;error?:string}>;clearUpdateCredentials?:()=>Promise<unknown>;clearCloudUpdaterDeviceToken?:()=>Promise<{ok?:boolean;error?:string}>;onUpdateEvent?:(listener:(event:{type:string;version?:string;percent?:number;message?:string})=>void)=>(()=>void);takePendingAuthCallback?:()=>Promise<{code:string;flowId?:string;audience?:'admin'|'staff'}|null>;onAuthCallback?:(listener:(event:{code:string;flowId?:string;audience?:'admin'|'staff'})=>void)=>(()=>void)}}).nexfixDesktop;
+
+  const refreshStaffSessionStatus = useCallback(async () => {
+    const result = await getStaffSession();
+    if (!result.ok) {
+      setStaffSessionStatus({ loading: false, error: result.error });
+      return;
+    }
+    setStaffSessionStatus({ loading: false, email: result.session?.user.email || undefined });
+  }, []);
 
   const refreshCloudSessionStatus = useCallback(async () => {
     if (!supabaseConfigured || !supabase) {
@@ -447,13 +461,42 @@ export default function Settings() {
     });
     return unsubscribe;
   }, []);
+  useEffect(() => { void refreshStaffSessionStatus(); }, [refreshStaffSessionStatus]);
+
   useEffect(() => {
     if (!desktopApi?.onAuthCallback) return;
-    const unsubscribe = desktopApi.onAuthCallback(async ({ code, flowId }) => {
+    // Subscribe first, then retrieve a callback that may have arrived before React mounted.
+    const handledCallbacks = new Set<string>();
+    const completeCallback = async (callback: { code: string; flowId?: string; audience?: 'admin' | 'staff' }) => {
+      if (callback.audience !== 'admin' && callback.audience !== 'staff') return;
+      const code = callback.code?.trim() || '';
+      if (!code) return;
+      const audience = callback.audience;
+      const key = `${audience}:${code}`;
+      if (handledCallbacks.has(key)) return;
+      handledCallbacks.add(key);
+      if (audience === 'staff') {
+        setLegacyOtpBusy(true);
+        setLegacyOtpMsg(null);
+        try {
+          const result = await completeStaffSignIn(code);
+          if (!result.ok) {
+            setLegacyOtpMsg({ ok: false, text: result.error || 'Staff Cloud sign-in could not be completed.' });
+            return;
+          }
+          setLegacyOtpMsg({ ok: true, text: 'Staff Cloud sign-in confirmed. Shop data access still requires explicit Owner/Admin permissions.' });
+          await refreshStaffSessionStatus();
+        } catch (error) {
+          setLegacyOtpMsg({ ok: false, text: error instanceof Error ? error.message : 'Staff Cloud sign-in could not be completed.' });
+        } finally {
+          setLegacyOtpBusy(false);
+        }
+        return;
+      }
       setLegacyOtpBusy(true);
       setLegacyOtpMsg(null);
       try {
-        const result = await completeLegacyCloudEmailMagicLink(code, flowId);
+        const result = await completeLegacyCloudEmailMagicLink(code, callback.flowId);
         if (!result.ok) {
           setLegacyOtpMsg({ ok: false, text: result.error || 'Cloud Admin sign-in link could not be completed.' });
           return;
@@ -466,9 +509,15 @@ export default function Settings() {
       } finally {
         setLegacyOtpBusy(false);
       }
-    });
+    };
+    const unsubscribe = desktopApi.onAuthCallback(callback => { void completeCallback(callback); });
+    void desktopApi.takePendingAuthCallback?.()
+      .then(callback => { if (callback) void completeCallback(callback); })
+      .catch(() => {
+        setLegacyOtpMsg({ ok: false, text: 'Could not recover the pending Cloud sign-in callback. Please open the sign-in link again.' });
+      });
     return unsubscribe;
-  }, [cloudSetupEmail, desktopApi]);
+  }, [cloudSetupEmail, desktopApi, refreshStaffSessionStatus]);
   const reauthorizeUpdater=async()=>{
     // A stale device token can happen after an older/duplicate installation
     // re-authorizes the same terminal. Drop only the updater token, not the
@@ -515,6 +564,47 @@ export default function Settings() {
       setCloudSetupBusy(false);
     }
   };
+  const sendStaffSignInLink = async () => {
+    if (staffAuthBusy) return;
+    if (!desktopApi?.isPackaged) {
+      setStaffAuthMsg({ ok: false, text: 'Staff sign-in links can be opened from the installed Windows POS only.' });
+      return;
+    }
+    setStaffAuthBusy(true);
+    setStaffAuthMsg(null);
+    try {
+      const result = await requestStaffSignInLink(staffSignInEmail);
+      if (!result.ok) {
+        setStaffAuthMsg({ ok: false, text: result.error });
+        return;
+      }
+      setStaffAuthMsg({ ok: true, text: 'If this email belongs to a provisioned Staff account, a sign-in link has been sent. Opening it signs in only to the isolated Staff session; it does not grant shop or branch data access.' });
+    } catch (error) {
+      setStaffAuthMsg({ ok: false, text: error instanceof Error ? error.message : 'Staff sign-in link could not be requested.' });
+    } finally {
+      setStaffAuthBusy(false);
+    }
+  };
+
+  const signOutStaff = async () => {
+    if (staffAuthBusy) return;
+    setStaffAuthBusy(true);
+    setStaffAuthMsg(null);
+    try {
+      const result = await signOutStaffSession();
+      if (!result.ok) {
+        setStaffAuthMsg({ ok: false, text: result.error });
+        return;
+      }
+      await refreshStaffSessionStatus();
+      setStaffAuthMsg({ ok: true, text: 'Staff session signed out on this PC. Admin Cloud sync and Windows updater authorization are unchanged.' });
+    } catch (error) {
+      setStaffAuthMsg({ ok: false, text: error instanceof Error ? error.message : 'Staff sign-out failed.' });
+    } finally {
+      setStaffAuthBusy(false);
+    }
+  };
+
   const migrateLegacyUpdater = async () => {
     if (legacyOtpBusy) return;
     if (!desktopApi?.isPackaged) {
@@ -1049,6 +1139,27 @@ export default function Settings() {
                 } finally { setCloudSetupBusy(false); }
               })()} disabled={cloudSetupBusy}>Sign out of Cloud</button>}
             </div>
+          </div>
+          <div className="mt-4 rounded-xl border border-sky-500/20 bg-sky-500/[0.04] p-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <p className="text-sm font-semibold text-ink">Staff sign-in link (provisioned accounts only)</p>
+                <p className="mt-1 text-[11px] text-faint">Send a one-time link to an existing Staff identity. Self-service account creation is disabled. This separate Staff session does not grant shop, branch, inventory, sales or updater access.</p>
+              </div>
+              <span className={`text-[11px] font-semibold ${staffSessionStatus.email ? 'text-emerald-600 dark:text-emerald-400' : 'text-faint'}`}>
+                {staffSessionStatus.loading ? 'Checking Staff session…' : staffSessionStatus.email ? `Staff session: ${staffSessionStatus.email}` : staffSessionStatus.error || 'No Staff session'}
+              </span>
+            </div>
+            <div className="mt-3 flex flex-wrap items-end gap-2">
+              <Field label="Provisioned Staff email">
+                <input type="email" className="input min-w-[220px]" value={staffSignInEmail} onChange={e => { setStaffSignInEmail(e.target.value); setStaffAuthMsg(null); }} placeholder="staff@example.com" autoComplete="email" />
+              </Field>
+              <button type="button" className="btn btn-secondary" onClick={() => void sendStaffSignInLink()} disabled={staffAuthBusy || !staffSignInEmail.trim() || !desktopApi?.isPackaged}>
+                {staffAuthBusy ? 'Please wait…' : 'Send Staff sign-in link'}
+              </button>
+              {staffSessionStatus.email && <button type="button" className="btn btn-soft" onClick={() => void signOutStaff()} disabled={staffAuthBusy}>Sign out Staff session</button>}
+            </div>
+            {staffAuthMsg && <p className={`mt-2 text-[11px] font-semibold ${staffAuthMsg.ok ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-500'}`}>{staffAuthMsg.text}</p>}
           </div>
           {cloudSetupMsg && <p className={`mt-3 text-[12px] font-semibold ${cloudSetupMsg.ok ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-500'}`}>{cloudSetupMsg.text}</p>}
           <p className="text-[11px] text-faint mt-3">If Supabase requires email confirmation, confirm the message sent to the cloud account and then sign in again before retrying this setup.</p>
