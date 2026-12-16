@@ -58,7 +58,9 @@ export function buildFuturePlanning(
   const safeLead = Number.isFinite(leadTimeDays) ? Math.max(0, Math.floor(leadTimeDays)) : 14;
   const safeCover = Number.isFinite(targetCoverDays) ? Math.max(1, Math.floor(targetCoverDays)) : 30;
   const end = new Date(asOf.getFullYear(), asOf.getMonth(), asOf.getDate(), 23, 59, 59, 999);
-  const start = new Date(end.getTime() - (safeDays - 1) * 86400000);
+  // Use local calendar arithmetic so DST changes do not shift the lookback
+  // boundary into an adjacent day or truncate its first day.
+  const start = new Date(asOf.getFullYear(), asOf.getMonth(), asOf.getDate() - (safeDays - 1), 0, 0, 0, 0);
   const startMs = start.getTime();
   const endMs = end.getTime();
 
