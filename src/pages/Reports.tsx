@@ -279,8 +279,8 @@ export default function Reports() {
           row.qty, row.unitCost, row.total, row.reason, row.by,
         ]);
 
+      // These stock groups are disjoint by quantity sign; avoid an O(products²) duplicate scan during XLSX export.
       const stockRows = [...inventoryInsights.rows, ...inventoryInsights.outOfStock]
-        .filter((row, index, all) => all.findIndex(candidate => candidate.productId === row.productId) === index)
         .map(row => [
           row.name, row.sku, row.category, row.brand, row.stock, row.reorderLevel,
           row.unitCost ?? null, row.stockCostValue ?? null, excelDate(row.lastSoldAt),
@@ -288,7 +288,6 @@ export default function Reports() {
           row.lastStockAddedType || '', row.daysSinceLastStockActivity ?? null, row.ageSource,
         ]);
       const reorderRows = [...inventoryInsights.outOfStock, ...inventoryInsights.lowStock]
-        .filter((row, index, all) => all.findIndex(candidate => candidate.productId === row.productId) === index)
         .map(row => [
           row.name, row.sku, row.category, row.stock, row.reorderLevel,
           row.minimumReorderGap, row.unitCost ?? null, row.stockCostValue ?? null,
