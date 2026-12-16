@@ -819,7 +819,7 @@ export default function ReportView() {
       const dateColumns = formatHeaders
         .map((header, index) => ({ header: header.toLowerCase().trim(), index }))
         .filter(({ header }) =>
-          /^(date(?: & time)?|event date|deduction date|collection date|invoice date|po date|received(?: at| date)?|created(?: at)?|valid until|converted sale date|added|sold|promised|completed|delivered|closed(?: at)?|warranty expires|expiry date|last purchase \\(range\\)|last collection \\(range\\))$/.test(header),
+          /^(date(?: & time)?|event date|deduction date|collection date|invoice date|sale date|po date|received(?: at| date)?|created(?: at)?|held at|valid until|converted sale date|estimated stockout date|added|sold|promised|completed|delivered|closed(?: at)?|warranty expires|expiry date|last purchase(?: \\(range\\))?|last collection(?: \\(range\\))?)$/.test(header),
         )
         .map(({ index }) => index);
       const rows = normalizeReportRowsForExcel(translateRowsForExport(), moneyColumns, numberColumns, percentColumns, dateColumns);
