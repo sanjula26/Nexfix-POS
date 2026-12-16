@@ -18,6 +18,7 @@ import { fmtRs, fmtNum, dkey, downloadFile, periodRange, inRange, PeriodKey } fr
 import { buildInventoryIntelligence } from '../lib/inventoryIntelligence';
 import { getEffectiveSystemStartDate } from '../lib/systemStart';
 import { buildFuturePlanning } from '../lib/futurePlanning';
+import { buildDailyReportSeries } from '../lib/dailyReportSeries';
 import { buildSalesProfitForecast } from '../lib/salesProfitForecast';
 import { isRevenueBearingSale } from '../lib/reporting';
 import { toCsv } from '../lib/csvExport';
@@ -146,36 +147,14 @@ export default function Reports() {
   const durationA = durationDays([from, to]);
   const durationB = compareRange ? durationDays(compareRange) : 0;
 
-  /* daily series — compare column aligned by day offset */
-  const daily = useMemo(() => {
-    const days = Math.max(1, Math.min(62, Math.ceil(spanMs / 86400000)));
-    const out: { d: string; revenue: number; profit: number; compareRevenue: number | null; compareProfit: number | null }[] = [];
-    for (let i = 0; i < days; i++) {
-      const day = new Date(from.getTime() + i * 86400000);
-      if (day.getTime() > reportNow.getTime() + 43200000) break;
-      const key = dkey(day);
-      const rows = salesA.filter(s => dkey(s.date) === key);
-      let cmpRevenue: number | null = null;
-      let cmpProfit: number | null = null;
-      if (compareRange) {
-        const cday = new Date(compareRange[0].getTime() + i * 86400000);
-        if (cday <= compareRange[1]) {
-          const ckey = dkey(cday);
-          const compareRows = salesB.filter(s => dkey(s.date) === ckey);
-          cmpRevenue = compareRows.reduce((a, s) => a + s.total, 0);
-          cmpProfit = compareRows.reduce((a, s) => a + s.profit, 0);
-        }
-      }
-      out.push({
-        d: day.toLocaleDateString('en-GB', { day: '2-digit', month: 'short' }),
-        revenue: rows.reduce((a, s) => a + s.total, 0),
-        profit: rows.reduce((a, s) => a + s.profit, 0),
-        compareRevenue: cmpRevenue,
-        compareProfit: cmpProfit,
-      });
-    }
-    return out;
-  }, [salesA, salesB, from, spanMs, compareRange, reportNow]);
+  /* One-pass daily aggregation; workbook keeps the full period while the chart windows its latest 62 days. */
+  const daily = useMemo(
+    () => buildDailyReportSeries(
+      salesA, salesB, from, Math.max(1, Math.ceil(spanMs / 86400000)), compareRange, reportNow,
+    ),
+    [salesA, salesB, from, spanMs, compareRange, reportNow],
+  );
+  const dailyChart = useMemo(() => daily.slice(-62), [daily]);
 
   const topProducts = useMemo(() => {
     const m = new Map<string, { name: string; qty: number; revenue: number }>();
@@ -1115,7 +1094,7 @@ export default function Reports() {
           ) : (
             <div className="h-[260px]">
               <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={daily} margin={{ left: 4, right: 8, top: 4 }}>
+                <AreaChart data={dailyChart} margin={{ left: 4, right: 8, top: 4 }}>
                   <defs>
                     <linearGradient id="rev" x1="0" y1="0" x2="0" y2="1">
                       <stop offset="0%" stopColor="#8b5cf6" stopOpacity={0.35} />
