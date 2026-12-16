@@ -112,6 +112,7 @@ test('detail report percentage strings become numeric Excel percentages', async 
     [0, 1],
   );
   assert.deepEqual(rows, [[0.125, -0.05, 'N/A (base is zero)']]);
+  assert.deepEqual(normalizeReportRowsForExcel([[18]], [], [], [0]), [[18]], 'numeric tax percentages are stored as percentage points and must not be divided twice');
 
   const blob = createReportWorkbookBlob([{
     name: 'Margins',
