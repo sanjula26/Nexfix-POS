@@ -128,3 +128,40 @@ test('detail report percentage strings become numeric Excel percentages', async 
   assert.equal(sheet.styles['1-0']?.numberFormat, '0.00%');
   assert.equal(sheet.styles['1-1']?.numberFormat, '0.00%');
 });
+
+
+test('detail report date strings become real Excel dates while labels remain text', async () => {
+  const rows = normalizeReportRowsForExcel(
+    [['01 Dec 2026', '16/12/2026, 14:30:00', 'Selected period', '—', '31 Feb 2026']],
+    [],
+    [],
+    [],
+    [0, 1, 2, 3, 4],
+  );
+  assert.ok(rows[0][0] instanceof Date);
+  assert.equal((rows[0][0] as Date).getFullYear(), 2026);
+  assert.equal((rows[0][0] as Date).getMonth(), 11);
+  assert.equal((rows[0][0] as Date).getDate(), 1);
+  assert.ok(rows[0][1] instanceof Date);
+  assert.equal((rows[0][1] as Date).getHours(), 14);
+  assert.equal((rows[0][1] as Date).getMinutes(), 30);
+  assert.equal(rows[0][2], 'Selected period');
+  assert.equal(rows[0][3], '—');
+  assert.equal(rows[0][4], '31 Feb 2026');
+
+  const blob = createReportWorkbookBlob([{
+    name: 'Dates',
+    headers: ['Date', 'Date & Time', 'Period', 'Empty', 'Invalid Date'],
+    rows,
+    dateColumns: [0, 1, 2, 3, 4],
+  }]);
+  const workbook = new ExcelReader().parseFromBuffer(new Uint8Array(await blob.arrayBuffer()));
+  const sheet = workbook.sheets[0];
+  assert.equal(sheet.data[1][0].type, 'date');
+  assert.equal(sheet.data[1][1].type, 'date');
+  assert.equal(sheet.data[1][2].value, 'Selected period');
+  assert.equal(sheet.data[1][3].value, '—');
+  assert.equal(sheet.data[1][4].value, '31 Feb 2026');
+  assert.equal(sheet.styles['1-0']?.numberFormat, 'yyyy-mm-dd hh:mm');
+  assert.equal(sheet.styles['1-1']?.numberFormat, 'yyyy-mm-dd hh:mm');
+});
