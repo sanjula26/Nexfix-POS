@@ -169,8 +169,8 @@ test('payment method summary uses actual single and split tender legs, with lega
   ]);
 
   assert.deepEqual(rows, [
-    { method: 'online_transfer', transactions: 1, amount: 750 },
     { method: 'cash', transactions: 3, amount: 1250 },
+    { method: 'online_transfer', transactions: 1, amount: 750 },
     { method: 'card', transactions: 1, amount: 400 },
   ]);
   assert.equal(PAYMENT_LABEL.online_transfer, 'ONLINE TRANSFER');
