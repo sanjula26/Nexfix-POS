@@ -67,7 +67,7 @@ test('quotation and exchange reports keep Sinhala translations for titles and su
     'Quote No',
     'Exchange & Return Register',
     'Returned Items',
-    'Additional Collected',
+    'Additional Amount',
     'Created',
     'Tax',
     'DRAFT',
