@@ -3,7 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { Banknote, CreditCard, Landmark, Smartphone, UserRound, ReceiptText, CheckCircle2, AlertTriangle, Printer, MessageCircle } from 'lucide-react';
 import { usePOS } from '../lib/store';
 import { EmptyState, Field, PageHeading, SearchInput } from '../components/ui';
-import { dkey, fmtDate, fmtDateTime, fmtRs, normalizeWhatsAppPhone, openWhatsAppLink } from '../lib/utils';
+import { dkey, fmtDate, fmtDateTime, fmtRs, PAYMENT_LABEL, normalizeWhatsAppPhone, openWhatsAppLink } from '../lib/utils';
 import { getDefaultBranchId, getPOSBranchId, hasMultipleCachedBranches } from '../lib/branchStock';
 import { getCloudShopId } from '../lib/cloudSync';
 import { getOpenCreditInvoiceBalance } from '../lib/customerCredit';
@@ -14,7 +14,8 @@ import type { PaymentMethod, PaymentLeg } from '../lib/types';
 const METHODS: Array<{ value: Exclude<PaymentMethod, 'credit'>; label: string; icon: typeof Banknote }> = [
   { value: 'cash', label: 'Cash', icon: Banknote },
   { value: 'card', label: 'Card', icon: CreditCard },
-  { value: 'bank', label: 'Bank / Online', icon: Landmark },
+  { value: 'bank', label: 'Bank', icon: Landmark },
+  { value: 'online_transfer', label: 'Online Transfer', icon: Landmark },
   { value: 'mobile', label: 'Mobile', icon: Smartphone },
 ];
 
@@ -27,7 +28,7 @@ function buildSettlementWhatsAppText(saved: { payment: import('../lib/customerCr
   if (settings.address) lines.push(settings.address);
   lines.push('', '*CREDIT PAYMENT RECEIPT / ණය ගෙවීම*', `Receipt: ${payment.id.slice(0, 12)}`, `Date: ${fmtDateTime(payment.date)}`, `Customer: ${saved.customerName}`, `Mobile: ${saved.customerPhone || '—'}`, `Cashier: ${saved.cashierName}`, '--------------------------------');
   if (saved.previousOutstanding !== undefined) lines.push(`Previous outstanding: ${money(saved.previousOutstanding)}`);
-  for (const leg of payment.methods || [{ method: payment.method, amount: payment.amount }]) lines.push(`Paid now (${leg.method.toUpperCase()}): ${money(leg.amount)}`);
+  for (const leg of payment.methods || [{ method: payment.method, amount: payment.amount }]) lines.push(`Paid now (${PAYMENT_LABEL[leg.method]}): ${money(leg.amount)}`);
   for (const allocation of payment.allocations || []) lines.push(`Bill ${allocation.billNo}: ${money(allocation.amount)} allocated`);
   if (saved.remainingBalance !== undefined) {
     lines.push('--------------------------------', `*REMAINING BALANCE: ${money(saved.remainingBalance)}*`);
@@ -239,7 +240,7 @@ export default function CreditSettle() {
           <div style={{borderTop:'1px dashed #000',margin:'10px 0'}}/><div style={{textAlign:'center',fontWeight:800}}>CREDIT PAYMENT RECEIPT</div><div style={{textAlign:'center',fontWeight:700}}>ණය ගෙවීම</div>
           <div style={{marginTop:'8px'}}>Receipt: {lastSaved.payment.id.slice(0,12)}</div><div>Date: {fmtDateTime(lastSaved.payment.date)}</div><div>Customer: {lastSaved.customerName}</div><div>Mobile: {lastSaved.customerPhone || whatsappPhone || '—'}</div><div>Cashier: {lastSaved.cashierName}</div>
           <div style={{borderTop:'1px dashed #000',margin:'8px 0'}}/>{lastSaved.previousOutstanding !== undefined && <div>Previous outstanding: {fmtRs(lastSaved.previousOutstanding)}</div>}
-          {(lastSaved.payment.methods || [{method:lastSaved.payment.method,amount:lastSaved.payment.amount}]).map((leg,i)=><div key={i}>Paid ({leg.method.toUpperCase()}): {fmtRs(leg.amount)}</div>)}
+          {(lastSaved.payment.methods || [{method:lastSaved.payment.method,amount:lastSaved.payment.amount}]).map((leg,i)=><div key={i}>Paid ({PAYMENT_LABEL[leg.method]}): {fmtRs(leg.amount)}</div>)}
           {lastSaved.payment.allocations?.map((allocation,i)=><div key={i}>Bill {allocation.billNo}: {fmtRs(allocation.amount)} allocated</div>)}
           {lastSaved.remainingBalance !== undefined ? <><div style={{borderTop:'1px dashed #000',margin:'8px 0'}}/><div style={{fontWeight:900,fontSize:'13px'}}>REMAINING BALANCE</div><div style={{fontWeight:900,fontSize:'16px'}}>{fmtRs(lastSaved.remainingBalance)}</div>{lastSaved.remainingBalance <= 0.009 && <div style={{fontWeight:900,textAlign:'center',marginTop:'5px'}}>PAID IN FULL · BALANCE CLEARED</div>}</> : <div style={{marginTop:'8px',fontSize:'10px'}}>Remaining balance unavailable for this older settlement record.</div>}
           <div style={{borderTop:'1px dashed #000',margin:'8px 0'}}/><div style={{textAlign:'center'}}>Thank you! Please contact us if you need assistance.</div>{state.settings.phone && <div style={{textAlign:'center'}}>Contact: {state.settings.phone}</div>}
@@ -249,7 +250,7 @@ export default function CreditSettle() {
           <div className="credit-payment-print-meta"><div><span>Receipt No.</span><strong>{lastSaved.payment.id.slice(0,12).toUpperCase()}</strong></div><div><span>Date & Time</span><strong>{fmtDateTime(lastSaved.payment.date)}</strong></div><div><span>Customer</span><strong>{lastSaved.customerName}</strong></div><div><span>Mobile</span><strong>{lastSaved.customerPhone || whatsappPhone || '—'}</strong></div><div><span>Received by</span><strong>{lastSaved.cashierName}</strong></div></div>
           <h2>Payment allocation</h2>
           <table><thead><tr><th>Original bill no.</th><th>Amount applied (Rs.)</th></tr></thead><tbody>{lastSaved.payment.allocations?.length ? lastSaved.payment.allocations.map((allocation,i)=><tr key={i}><td>{allocation.billNo}</td><td className="credit-payment-print-money">{fmtRs(allocation.amount)}</td></tr>) : <tr><td>Customer account / legacy balance</td><td className="credit-payment-print-money">{fmtRs(lastSaved.payment.amount)}</td></tr>}</tbody></table>
-          <div className="credit-payment-print-totals">{lastSaved.previousOutstanding !== undefined && <div><span>Previous outstanding</span><strong>{fmtRs(lastSaved.previousOutstanding)}</strong></div>}{(lastSaved.payment.methods || [{method:lastSaved.payment.method,amount:lastSaved.payment.amount}]).map((leg,i)=><div key={i}><span>Paid now — {leg.method.toUpperCase()}</span><strong>{fmtRs(leg.amount)}</strong></div>)}<div className="credit-payment-print-grand"><span>Payment received</span><strong>{fmtRs(lastSaved.payment.amount)}</strong></div>{lastSaved.remainingBalance !== undefined && <div className="credit-payment-print-balance"><span>Remaining balance</span><strong>{fmtRs(lastSaved.remainingBalance)}</strong></div>}</div>
+          <div className="credit-payment-print-totals">{lastSaved.previousOutstanding !== undefined && <div><span>Previous outstanding</span><strong>{fmtRs(lastSaved.previousOutstanding)}</strong></div>}{(lastSaved.payment.methods || [{method:lastSaved.payment.method,amount:lastSaved.payment.amount}]).map((leg,i)=><div key={i}><span>Paid now — {PAYMENT_LABEL[leg.method]}</span><strong>{fmtRs(leg.amount)}</strong></div>)}<div className="credit-payment-print-grand"><span>Payment received</span><strong>{fmtRs(lastSaved.payment.amount)}</strong></div>{lastSaved.remainingBalance !== undefined && <div className="credit-payment-print-balance"><span>Remaining balance</span><strong>{fmtRs(lastSaved.remainingBalance)}</strong></div>}</div>
           {lastSaved.payment.note && <p className="credit-payment-print-note">Note: {lastSaved.payment.note}</p>}
           {lastSaved.remainingBalance !== undefined && lastSaved.remainingBalance <= 0.009 && <div className="credit-payment-print-paid">PAID IN FULL · BALANCE CLEARED</div>}
           <footer>Thank you for your payment. Please keep this receipt for your records.{state.settings.phone ? ` Contact: ${state.settings.phone}` : ''}</footer>

@@ -56,6 +56,7 @@ const PAYMENTS: { key: PaymentMethod; label: string; icon: React.ElementType }[]
   { key: 'cash', label: 'Cash', icon: Banknote },
   { key: 'card', label: 'Card', icon: CreditCard },
   { key: 'bank', label: 'Bank', icon: Landmark },
+  { key: 'online_transfer', label: 'Online Transfer', icon: ArrowLeftRight },
   { key: 'mobile', label: 'Mobile', icon: Smartphone },
   { key: 'credit', label: 'Credit', icon: HandCoins },
 ];

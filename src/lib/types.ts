@@ -12,7 +12,7 @@ export interface InventoryUnit { id:string; productId:string; branchId?:string; 
 export interface Customer { id:string; name:string; phone:string; email?:string; nic?:string; tin?:string; address?:string; createdAt:string; creditBalance:number; loyaltyPoints:number; creditLimit?:number; }
 export interface Supplier { id:string; name:string; contactPerson?:string; phone:string; email?:string; address?:string; createdAt:string; }
 export interface SaleItem { productId:string; name:string; qty:number; price:number; cost:number; discount?:number; priceOverridden?:boolean; unitIds?:string[]; imeis?:string[]; serials?:string[]; warrantyMonths?:number; }
-export type PaymentMethod='cash'|'card'|'bank'|'mobile'|'credit';
+export type PaymentMethod='cash'|'card'|'bank'|'online_transfer'|'mobile'|'credit';
 export interface PaymentLeg { method:PaymentMethod; amount:number }
 export interface TradeIn { productId:string; value:number; imei?:string; serial?:string; addToInventory?:boolean; unitId?:string; }
 export interface SaleRefund { id:string; date:string; amount:number; cashAmount?:number; creditAmount?:number; method?:Exclude<PaymentMethod,'credit'>; cashierId?:string; cashierName?:string; by?:string; branchId?:string; }

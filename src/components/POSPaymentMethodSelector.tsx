@@ -58,7 +58,7 @@ export default function POSPaymentMethodSelector({
         </button>
       </div>
       {!splitOn ? (
-        <div className="grid grid-cols-5 gap-1.5">
+        <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
           {methods.map(method => {
             const disabled = method.key === 'credit' && !canCreditSale;
             return (
