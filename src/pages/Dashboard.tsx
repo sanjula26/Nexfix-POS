@@ -7,7 +7,7 @@ import {
 } from 'lucide-react';
 import { usePOS } from '../lib/store';
 import { Badge, Avatar } from '../components/ui';
-import { fmtRs, fmtNum, fmtDateTime, inRange, periodRange, startOfDay, salePayments, salePaymentLabel } from '../lib/utils';
+import { fmtRs, fmtNum, fmtDateTime, inRange, periodRange, dkey, salePayments, salePaymentLabel } from '../lib/utils';
 import { hasRecoveryKey } from '../lib/backupCrypto';
 import { getDriveShopId } from '../lib/driveSync';
 import { getCloudShopId } from '../lib/cloudSync';
@@ -62,7 +62,7 @@ export default function Dashboard() {
       const url = await toPng(snapRef.current, { backgroundColor: '#f5f6fb', pixelRatio: 2 });
       const a = document.createElement('a');
       a.href = url;
-      a.download = `nexfix-dashboard-${startOfDay(new Date()).toISOString().slice(0, 10)}.png`;
+      a.download = `nexfix-dashboard-${dkey(new Date())}.png`;
       a.click();
     } finally { setSaving(false); }
   };
