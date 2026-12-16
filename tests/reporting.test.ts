@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { buildDailySalesSummary, isRevenueBearingSale } from '../src/lib/reporting.ts';
 import { buildProfitLossReport } from '../src/lib/profitLossReport.ts';
+import { buildSalesProfitForecast } from '../src/lib/salesProfitForecast.ts';
 import { dkey } from '../src/lib/utils.ts';
 import type { Exchange, Expense, Sale, SaleRefund } from '../src/lib/types.ts';
 
@@ -120,6 +121,29 @@ test('date-only report keys preserve their calendar day across timezones', () =>
     // Timestamp values remain instants and are still converted to the local calendar day.
     assert.equal(dkey('2026-12-01T00:30:00.000Z'), '2026-11-30');
     assert.equal(dkey('2026-02-30'), '');
+  } finally {
+    if (previousTimezone === undefined) delete process.env.TZ;
+    else process.env.TZ = previousTimezone;
+  }
+});
+
+
+test('sales-profit forecast preserves date-only sales on the selected calendar day across timezones', () => {
+  const previousTimezone = process.env.TZ;
+  process.env.TZ = 'America/Los_Angeles';
+  try {
+    const forecast = buildSalesProfitForecast(
+      [makeSale({ date: '2026-12-01' })],
+      '2026-12-01',
+      '2026-12-01',
+    );
+    assert.equal(forecast.from, '2026-12-01');
+    assert.equal(forecast.to, '2026-12-01');
+    assert.equal(forecast.historyDays, 1);
+    assert.equal(forecast.billCount, 1);
+    assert.equal(forecast.sellingDays, 1);
+    assert.equal(forecast.actualSalesExTax, 200);
+    assert.equal(forecast.actualRecordedProfit, 80);
   } finally {
     if (previousTimezone === undefined) delete process.env.TZ;
     else process.env.TZ = previousTimezone;
