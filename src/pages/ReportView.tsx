@@ -54,7 +54,7 @@ const REPORT_TYPES_USING_RECEIVED_PURCHASES = new Set(['grn-selling', 'supplier-
 
 const inDateRange = (value: string, from: string, to: string) => {
   const day = dkey(value);
-  return (!from || day >= from) && (!to || day <= to);
+  return Boolean(day) && (!from || day >= from) && (!to || day <= to);
 };
 
 /** Plain-language definitions are shown only when a report contains the related metric. */
