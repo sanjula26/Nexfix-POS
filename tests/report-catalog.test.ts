@@ -93,7 +93,8 @@ test('each detailed report exports all filtered rows to a real XLSX workbook', (
   assert.ok(view.includes("import { downloadXlsx } from 'excel-bridge'"), 'detail reports must download a real XLSX file');
   assert.ok(view.includes('const exportExcel = () =>'));
   assert.ok(view.includes('const translateRowsForExport = () => filtered.map('), 'XLSX must read all filtered rows, not only the current page');
-  assert.match(view, /name: 'Report',\\s*headers,\\s*rows,\\s*moneyColumns,\\s*numberColumns,/);
+  const normalized = view.replace(/\\s+/g, ' ');
+  assert.ok(normalized.includes("name: 'Report', headers, rows, moneyColumns, numberColumns,"), 'XLSX sheet must receive the full row array and its column formats');
   assert.ok(view.includes("name: 'About'"), 'XLSX must include report date/filter metadata');
   assert.ok(view.includes('onClick={exportExcel} disabled={!filtered.length || isResultsStale}'));
   assert.ok(view.includes('setXlsxError'), 'XLSX failures must be shown to the user instead of silently failing');
