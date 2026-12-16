@@ -83,7 +83,7 @@ test('quotation and exchange reports keep Sinhala translations for titles and su
     assert.ok(language.includes(term), 'Sinhala report dictionary must include: ' + term);
   }
   const view = read('../src/pages/ReportView.tsx');
-  assert.ok(view.includes('state.quotations,today'), 'quotation changes must invalidate the memoized detail dataset');
+  assert.ok(view.includes('state.quotations,state.held,state.users,today'), 'quotation changes must invalidate the memoized detail dataset');
   assert.ok(view.includes('state.exchanges,state.expenses'), 'exchange report must track the saved exchange data');
 });
 
