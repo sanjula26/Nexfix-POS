@@ -1,4 +1,8 @@
-import { dkey } from './utils';
+const reportDayKey = (value: string | Date): string => {
+  const date = typeof value === 'string' ? new Date(value) : value;
+  if (!Number.isFinite(date.getTime())) return '';
+  return date.getFullYear() + '-' + String(date.getMonth() + 1).padStart(2, '0') + '-' + String(date.getDate()).padStart(2, '0');
+};
 
 export interface DailyReportSourceRow {
   date: string;
@@ -33,7 +37,8 @@ export function buildDailyReportSeries(
   const aggregate = (rows: readonly DailyReportSourceRow[]) => {
     const byDay = new Map<string, { revenue: number; profit: number }>();
     for (const sale of rows) {
-      const key = dkey(sale.date);
+      const key = reportDayKey(sale.date);
+      if (!key) continue;
       const current = byDay.get(key) || { revenue: 0, profit: 0 };
       current.revenue += Number.isFinite(sale.total) ? sale.total : 0;
       current.profit += Number.isFinite(sale.profit) ? sale.profit : 0;
@@ -44,17 +49,18 @@ export function buildDailyReportSeries(
   const currentByDay = aggregate(sales);
   const compareByDay = aggregate(compareSales);
   const out: DailyReportSeriesRow[] = [];
+  const asOfDay = new Date(asOf.getFullYear(), asOf.getMonth(), asOf.getDate());
 
   for (let index = 0; index < safeDayCount; index++) {
-    const day = new Date(from.getTime() + index * 86400000);
-    if (day.getTime() > asOf.getTime() + 43200000) break;
-    const current = currentByDay.get(dkey(day));
+    const day = new Date(from.getFullYear(), from.getMonth(), from.getDate() + index);
+    if (day > asOfDay) break;
+    const current = currentByDay.get(reportDayKey(day));
     let compareRevenue: number | null = null;
     let compareProfit: number | null = null;
     if (compareRange) {
-      const compareDay = new Date(compareRange[0].getTime() + index * 86400000);
+      const compareDay = new Date(compareRange[0].getFullYear(), compareRange[0].getMonth(), compareRange[0].getDate() + index);
       if (compareDay <= compareRange[1]) {
-        const compare = compareByDay.get(dkey(compareDay));
+        const compare = compareByDay.get(reportDayKey(compareDay));
         compareRevenue = compare?.revenue ?? 0;
         compareProfit = compare?.profit ?? 0;
       }
