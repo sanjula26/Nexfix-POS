@@ -300,6 +300,8 @@ const translations: Record<string, string> = Object.fromEntries([
   ["Recorded Tax", "සුරක්ෂිත බදු මුදල"],
   ["Bill", "බිල්පත"],
   ["Salesman Performance & Commission", "විකුණුම් නියෝජිත කාර්යසාධනය සහ කොමිස්"],
+  ["Salesman Commission", "විකුණුම් නියෝජිත කොමිස්"],
+  ["Credit Due", "ගෙවිය යුතු ණය"],
   ["Bill-wise salesman sales, saved commission rates and estimated commission; not payroll", "විකුණුම් නියෝජිතයා අනුව බිල්, සුරක්ෂිත කොමිස් අනුපාත සහ ඇස්තමේන්තු කොමිස්; වැටුප් ගණනයක් නොවේ"],
   ["Future Stock & Demand Planning", "අනාගත තොග සහ ඉල්ලුම් සැලසුම්කරණය"],
   ["30/60/90-day demand run-rate, stock cover, reorder suggestions and confidence", "දින 30/60/90 ඉල්ලුම, තොග ආවරණය, නැවත ඇණවුම් යෝජනා සහ විශ්වාස මට්ටම"],
