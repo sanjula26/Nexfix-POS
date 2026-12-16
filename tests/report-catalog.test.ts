@@ -33,6 +33,16 @@ test('every detailed Report Center route maps to a ReportView case, with no orph
   assert.deepEqual(routeSlugs, caseSlugs);
 });
 
+test('daily analytics chart is windowed while the workbook retains the full daily range', () => {
+  const reports = read('../src/pages/Reports.tsx');
+  const series = read('../src/lib/dailyReportSeries.ts');
+  assert.ok(reports.includes('const dailyChart = useMemo(() => daily.slice(-62), [daily])'));
+  assert.ok(reports.includes('<AreaChart data={dailyChart}'));
+  assert.ok(reports.includes('rows: daily.map('), 'XLSX daily summary must include all selected dates');
+  assert.ok(series.includes('const currentByDay = aggregate(sales)'));
+  assert.ok(!series.includes('sales.filter('), 'daily aggregation must not rescan all sales for every day');
+});
+
 test('commission and future-planning screens are discoverable and keep pagination', () => {
   const catalog = read('../src/pages/Reports.tsx');
   const app = read('../src/App.tsx');
