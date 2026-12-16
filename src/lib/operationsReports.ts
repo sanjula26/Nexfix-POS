@@ -107,9 +107,10 @@ export interface WarrantyExpiryReportRow {
   warrantyExpiresAt: string; daysToExpiry: number; saleBillNo: string; cost: number;
 }
 export function buildWarrantyExpiryRows(units: readonly InventoryUnit[], products: readonly Product[], from: string, to: string, today: string): WarrantyExpiryReportRow[] {
+  const productNames = new Map(products.map(product => [product.id, product.name]));
   return units.filter(unit=>Boolean(unit.warrantyExpiresAt)&&inRange(unit.warrantyExpiresAt||'',from,to)).map(unit=>({
     id:unit.id,
-    productName:products.find(product=>product.id===unit.productId)?.name||'Unknown product',
+    productName:productNames.get(unit.productId)||'Unknown product',
     imeiOrSerial:[unit.imei,unit.serial].filter(Boolean).join(' / '),
     status:unit.status,
     warrantyExpiresAt:unit.warrantyExpiresAt||'',
@@ -125,8 +126,9 @@ export interface ImeiTraceReportRow {
   warrantyExpiresAt: string; branchId: string;
 }
 export function buildImeiTraceRows(units: readonly InventoryUnit[], products: readonly Product[], from: string, to: string): ImeiTraceReportRow[] {
+  const productNames = new Map(products.map(product => [product.id, product.name]));
   return units.filter(unit=>(Boolean(unit.imei)||Boolean(unit.serial))&&inRange(unit.createdAt,from,to)).map(unit=>({
-    id:unit.id, productName:products.find(product=>product.id===unit.productId)?.name||'Unknown product',
+    id:unit.id, productName:productNames.get(unit.productId)||'Unknown product',
     imei:unit.imei||'', serial:unit.serial||'', status:unit.status, purchaseId:unit.purchaseId||'',
     saleBillNo:unit.saleBillNo||'', createdAt:unit.createdAt, soldAt:unit.soldAt||'',
     warrantyExpiresAt:unit.warrantyExpiresAt||'', branchId:unit.branchId||'',
@@ -175,6 +177,7 @@ export function buildCustomerCreditCollectionRows(
   from: string,
   to: string,
 ): CustomerCreditCollectionRow[] {
+  const customerNames = new Map(customers.map(customer => [customer.id, customer.name]));
   return payments.filter(payment => inRange(payment.date, from, to)).map(payment => {
     const allocations = payment.allocations || [];
     const allocatedAmount = allocations.reduce((sum, allocation) => sum + safeMoney(allocation.amount), 0);
@@ -185,7 +188,7 @@ export function buildCustomerCreditCollectionRows(
       id: payment.id,
       receiptNo: payment.id.slice(0, 12).toUpperCase(),
       date: payment.date,
-      customerName: customers.find(customer => customer.id === payment.customerId)?.name || 'Unknown customer',
+      customerName: customerNames.get(payment.customerId) || 'Unknown customer',
       amount: safeMoney(payment.amount),
       paymentMethod: methods || 'Unspecified',
       tenderBreakdown,
@@ -620,11 +623,21 @@ export function buildRepairPartsConsumptionRows(
 ): RepairPartsConsumptionRow[] {
   const repairById = new Map(repairs.map(repair => [repair.id, repair]));
   const productNames = new Map(products.map(product => [product.id, product.name]));
+  const repairPartsByJob = new Map<string, Map<string, string>>();
+  for (const repair of repairs) {
+    const partsByProduct = new Map<string, string>();
+    for (const part of repair.parts) {
+      if (part.productId && !partsByProduct.has(part.productId)) {
+        partsByProduct.set(part.productId, part.name);
+      }
+    }
+    repairPartsByJob.set(repair.id, partsByProduct);
+  }
   return transactions
     .filter(tx => tx.type === 'REPAIR_PARTS' && inRange(tx.occurredAt, from, to))
     .map(tx => {
       const job = tx.referenceId ? repairById.get(tx.referenceId) : undefined;
-      const part = job?.parts.find(item => item.productId === tx.productId);
+      const partName = tx.referenceId ? repairPartsByJob.get(tx.referenceId)?.get(tx.productId) : undefined;
       return {
         id: tx.id,
         date: tx.occurredAt,
@@ -633,7 +646,7 @@ export function buildRepairPartsConsumptionRows(
         device: job ? [job.deviceBrand, job.deviceModel, job.deviceType].filter(Boolean).join(' ') : '—',
         imeiOrSerial: job?.imei || job?.serial || '',
         technicianName: job?.technicianName || 'Unassigned',
-        partName: part?.name || productNames.get(tx.productId) || 'Unknown part',
+        partName: partName || productNames.get(tx.productId) || 'Unknown part',
         productId: tx.productId,
         quantityUsed: Math.abs(tx.quantity),
         deductedBy: tx.by || 'Unassigned',
