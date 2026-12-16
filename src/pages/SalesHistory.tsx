@@ -152,7 +152,7 @@ export default function SalesHistory() {
                 {rows.slice(0, limit).map(s => (
                   <tr key={s.id} className="hover:bg-raised/40 transition-colors">
                     <td className="td font-bold text-violet-500 whitespace-nowrap">{s.billNo}</td>
-                    <td className="td text-[12.5px] text-sub whitespace-nowrap"><span className="inline-flex items-center gap-1.5"><CalendarDays size={12} className="text-faint" />{fmtDateTime(s.date)}</span>{s.timeSource === 'offline_device_unverified' && <span className="block mt-1 text-[10px] text-amber-600">Offline time unverified</span>}{s.clockAnomalyDetected && <span className="block mt-1 text-[10px] text-amber-600">Clock change detected</span>}</td>
+                    <td className="td text-[12.5px] text-sub whitespace-nowrap"><span className="inline-flex items-center gap-1.5"><CalendarDays size={12} className="text-faint" />{fmtDateTime(s.date)}</span>{s.timeSource === 'offline_device_unverified' && <span className="block mt-1 text-[10px] text-amber-600">Offline time unverified</span>}{!s.timeSource && <span className="block mt-1 text-[10px] text-muted">Legacy time source unknown</span>}{s.clockAnomalyDetected && <span className="block mt-1 text-[10px] text-amber-600">Clock change detected</span>}</td>
                     <td className="td text-[13px] text-ink font-medium">{s.customerName}</td>
                     <td className="td">
                       <span className="inline-flex items-center gap-2"><Avatar name={s.cashierName} size={22} /><span className="text-[12.5px] text-sub">{s.cashierName.split(' ')[0]}</span></span>
@@ -199,7 +199,7 @@ export default function SalesHistory() {
       </div>
 
       {/* view bill */}
-      <Modal open={!!view} onClose={() => setView(null)} title={`Bill ${view?.billNo}`} sub={view ? `${fmtDateTime(view.date)}${view.timeSource === 'offline_device_unverified' ? ' · Offline time unverified' : ''}${view.clockAnomalyDetected ? ' · Clock change detected' : ''}` : ''} wide>
+      <Modal open={!!view} onClose={() => setView(null)} title={`Bill ${view?.billNo}`} sub={view ? `${fmtDateTime(view.date)}${view.timeSource === 'offline_device_unverified' ? ' · Offline time unverified' : ''}${!view.timeSource ? ' · Legacy time source unknown' : ''}${view.clockAnomalyDetected ? ' · Clock change detected' : ''}` : ''} wide>
         {view && (
           <div className="space-y-4">
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">

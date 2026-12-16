@@ -158,11 +158,11 @@ select is(
   'Owner Web aggregate follows the persisted offline business date'
 );
 select lives_ok(
-  $select * from public.get_owner_daily_sales(
+  $$select * from public.get_owner_daily_sales(
     'b2000000-0000-4000-8000-000000000001',
     '2026-02-01'::date,
     '2026-02-01'::date
-  )$,
+  )$$,
   'Owner Web aggregate refresh reads by business_date'
 );
 select is(
@@ -173,12 +173,12 @@ select is(
 );
 
 select lives_ok(
-  $select * from public.get_owner_branch_daily_sales(
+  $$select * from public.get_owner_branch_daily_sales(
     'b2000000-0000-4000-8000-000000000001',
     '2026-02-01'::date,
     '2026-02-01'::date,
     'b3000000-0000-4000-8000-000000000001'
-  )$,
+  )$$,
   'Owner Web branch report reads by the persisted business date'
 );
 select is(
@@ -263,7 +263,7 @@ select ok(
   'authenticated members can execute the new RPC'
 );
 select lives_ok(
-  $select public.complete_sale_atomic_for_device_branch_with_time(
+  $$select public.complete_sale_atomic_for_device_branch_with_time(
     'b2000000-0000-4000-8000-000000000001',
     'b3000000-0000-4000-8000-000000000001',
     'ci-sale-time-device',
@@ -282,7 +282,7 @@ select lives_ok(
     null,
     'server_confirmed',
     false
-  )$,
+  )$$,
   'online sale records client time as diagnostic metadata'
 );
 select is(

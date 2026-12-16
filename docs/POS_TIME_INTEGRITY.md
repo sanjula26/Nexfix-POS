@@ -52,7 +52,7 @@ The following additive implementation is now present in the feature branch:
 - New clients call `complete_sale_atomic_for_device_branch_with_time`. It delegates the actual sale to the existing device/branch-bound RPC, retaining the existing membership and branch checks, then saves the time metadata in the same transaction.
 - The offline queue now carries the original local sale timestamp and bill number. If the local sale record is missing its timestamp, the queue is left pending rather than syncing an invented timestamp.
 - POS date keys, date formatting, period presets and inclusive report filters now use the fixed shop timezone (`Asia/Colombo`) rather than the Windows PC timezone. Sales History, Dashboard, cashier/day-end totals, Report Center, P&L, recorded-tax, daily series, forecast and operations report calculations use the stored business date where available.
-- Report Center CSV/XLSX Sales sheets include business date, event time, server-received time, time-source and original local bill number. Phone Sales reads/filter by `business_date` and returns the offline event time when available.
+- Report Center CSV/XLSX Sales sheets include business date, event time, server-received time, time-source and original local bill number. Local legacy sales without provenance are labelled `legacy_time_source_unknown` rather than incorrectly claiming a server-confirmed timestamp. Phone Sales reads/filter by `business_date` and returns the offline event time when available.
 - SQL regression coverage is added in `supabase/tests/sale-time-integrity.test.sql`; UI/date regression coverage is added in `tests/reporting.test.ts`.
 
 ## Known limits and remaining work

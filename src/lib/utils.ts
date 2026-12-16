@@ -1,5 +1,10 @@
+export const uid = (): string => {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => { const r=(Math.random()*16)|0; const v=c==='x'?r:(r&0x3)|0x8; return v.toString(16); });
+};
+export const fmtRs=(n:number,withCents=true)=>'Rs. '+(n||0).toLocaleString('en-US',{minimumFractionDigits:withCents?2:0,maximumFractionDigits:withCents?2:0});
+export const fmtNum=(n:number)=>(n||0).toLocaleString('en-US');
 export const DEFAULT_BUSINESS_TIMEZONE = 'Asia/Colombo';
-
 const validDateKey = (value: string): boolean => {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
   if (!match) return false;
@@ -8,7 +13,6 @@ const validDateKey = (value: string): boolean => {
   const check = new Date(Date.UTC(year, month - 1, day));
   return check.getUTCFullYear() === year && check.getUTCMonth() === month - 1 && check.getUTCDate() === day;
 };
-
 export const businessDateKey = (value: Date | string, timezone = DEFAULT_BUSINESS_TIMEZONE): string => {
   if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)) return validDateKey(value) ? value : '';
   const date = value instanceof Date ? value : new Date(value);
@@ -20,19 +24,11 @@ export const businessDateKey = (value: Date | string, timezone = DEFAULT_BUSINES
     return validDateKey(key) ? key : '';
   } catch { return ''; }
 };
-
 export const getClientTimeZone = (): string => {
   try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'unknown'; }
   catch { return 'unknown'; }
 };
-
-export const uid = (): string => {
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') return crypto.randomUUID();
-  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => { const r=(Math.random()*16)|0; const v=c==='x'?r:(r&0x3)|0x8; return v.toString(16); });
-};
-export const fmtRs=(n:number,withCents=true)=>'Rs. '+(n||0).toLocaleString('en-US',{minimumFractionDigits:withCents?2:0,maximumFractionDigits:withCents?2:0});
-export const fmtNum=(n:number)=>(n||0).toLocaleString('en-US');
-export const dkey=(d:Date|string)=>businessDateKey(d);
+export const dkey = (value: Date | string) => businessDateKey(value);
 export const fmtDate=(iso:string)=>{const d=new Date(iso);return Number.isFinite(d.getTime())?new Intl.DateTimeFormat('en-GB',{timeZone:DEFAULT_BUSINESS_TIMEZONE,day:'2-digit',month:'short',year:'numeric'}).format(d):'';};
 export const fmtTime=(iso:string)=>{const d=new Date(iso);return Number.isFinite(d.getTime())?new Intl.DateTimeFormat('en-GB',{timeZone:DEFAULT_BUSINESS_TIMEZONE,hour:'2-digit',minute:'2-digit'}).format(d):'';};
 export const fmtDateTime=(iso:string)=>`${fmtDate(iso)} · ${fmtTime(iso)}`;
@@ -59,25 +55,13 @@ export const periodRange=(key:PeriodKey,custom?:{from:string;to:string},systemSt
     case'month':return dateRangeFromKeys(monthStart,today);
     case'lastmonth':{const end=shiftDateKey(monthStart,-1);return dateRangeFromKeys(firstOfMonthKey(end),end);}
     case'year':return dateRangeFromKeys(yearStart,today);
-    case'lastyear':{const start=`${Number(today.slice(0,4))-1}-01-01`;return dateRangeFromKeys(start,`${Number(today.slice(0,4))-1}-12-31`);}
-    case'custom':{
-      const start=validDateKey(systemStartDate||'')?systemStartDate!:monthStart;
-      const from=validDateKey(custom?.from||'')?custom!.from:start;
-      const to=validDateKey(custom?.to||'')?custom!.to:today;
-      return from<=to?dateRangeFromKeys(from,to):dateRangeFromKeys(to,from);
-    }
-    case'all':{
-      const start=validDateKey(systemStartDate||'')?systemStartDate!:today;
-      return dateRangeFromKeys(start,today);
-    }
+    case'lastyear':{const year=Number(today.slice(0,4))-1;return dateRangeFromKeys(`${year}-01-01`,`${year}-12-31`);}
+    case'custom':{const start=validDateKey(systemStartDate||'')?systemStartDate!:monthStart;const from=validDateKey(custom?.from||'')?custom!.from:start;const to=validDateKey(custom?.to||'')?custom!.to:today;return from<=to?dateRangeFromKeys(from,to):dateRangeFromKeys(to,from);}
+    case'all':{const start=validDateKey(systemStartDate||'')?systemStartDate!:today;return dateRangeFromKeys(start,today);}
     default:return dateRangeFromKeys(today,today);
   }
 };
-export const inRange=(value:string,[a,b]:[Date,Date])=>{const day=dkey(value),from=dkey(a),to=dkey(b);return !!day&&!!from&&!!to&&day>=from&&day<=to;};
-
-export type PeriodKey='today'|'yesterday'|'week'|'lastweek'|'month'|'lastmonth'|'year'|'lastyear'|'all'|'custom';
-export const periodRange=(key:PeriodKey,custom?:{from:string;to:string},systemStartDate?:string):[Date,Date]=>{const now=new Date();const endOfDay=(d:Date)=>new Date(d.getFullYear(),d.getMonth(),d.getDate(),23,59,59,999);switch(key){case'today':return[startOfDay(now),endOfDay(now)];case'yesterday':{const y=new Date(now);y.setDate(y.getDate()-1);return[startOfDay(y),endOfDay(y)];}case'week':return[startOfWeek(now),endOfDay(now)];case'lastweek':{const s=startOfWeek(now);s.setDate(s.getDate()-7);const e=new Date(s);e.setDate(e.getDate()+6);return[s,endOfDay(e)];}case'month':return[startOfMonth(now),endOfDay(now)];case'lastmonth':{const s=new Date(now.getFullYear(),now.getMonth()-1,1);const e=new Date(now.getFullYear(),now.getMonth(),0);return[s,endOfDay(e)];}case'year':return[startOfYear(now),endOfDay(now)];case'lastyear':{const s=new Date(now.getFullYear()-1,0,1);const e=new Date(now.getFullYear()-1,11,31);return[s,endOfDay(e)];}case'custom':{const start=systemStartDate?new Date(systemStartDate+'T00:00:00'):startOfMonth(now);const f=custom?.from?new Date(custom.from+'T00:00:00'):start;const t=custom?.to?new Date(custom.to+'T23:59:59.999'):endOfDay(now);return f<=t?[f,t]:[t,f];}case'all':{const parsed=systemStartDate?new Date(systemStartDate+'T00:00:00'):null;const start=parsed&&Number.isFinite(parsed.getTime())?parsed:now;return[startOfDay(start),endOfDay(now)];}default:return[startOfDay(now),endOfDay(now)];}};
-export const inRange=(iso:string,[a,b]:[Date,Date])=>{const t=new Date(iso).getTime();return t>=a.getTime()&&t<=b.getTime();};
+export const inRange=(value:string,[from,to]:[Date,Date])=>{const day=dkey(value),start=dkey(from),end=dkey(to);return !!day&&!!start&&!!end&&day>=start&&day<=end;};
 export const PAYMENT_LABEL:Record<string,string>={cash:'CASH',card:'CARD',bank:'BANK',online_transfer:'ONLINE TRANSFER',mobile:'MOBILE',credit:'CREDIT'};
 export const POINT_VALUE=20;export const POINT_EARN_DIV=1000;export const pointsForRs=(rs:number)=>Math.floor(rs/POINT_EARN_DIV);
 import type { Sale, PaymentLeg } from './types';

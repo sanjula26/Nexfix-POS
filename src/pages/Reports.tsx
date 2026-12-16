@@ -225,7 +225,7 @@ export default function Reports() {
       ['Bill No', 'Business Date', 'Sale Event Time (UTC)', 'Server Received At (UTC)', 'Time Source', 'Original Local Bill No', 'Customer', 'Cashier', 'Items', 'Payment', 'Status', 'Total', 'Profit'],
       ...salesA.map(s => [
         s.billNo, s.businessDate || dkey(s.date), safeIso(s.date), s.serverReceivedAt || '',
-        s.timeSource || 'legacy_server_recorded', s.clientBillNo || '', s.customerName, s.cashierName,
+        s.timeSource || 'legacy_time_source_unknown', s.clientBillNo || '', s.customerName, s.cashierName,
         s.items.reduce((a, i) => a + i.qty, 0), s.payments && s.payments.length > 1 ? 'SPLIT' : s.payment,
         s.status, s.total.toFixed(2), s.profit.toFixed(2),
       ]),
@@ -407,7 +407,7 @@ export default function Reports() {
           headers: ['Bill No', 'Business Date', 'Sale Event Time (UTC)', 'Server Received At (UTC)', 'Time Source', 'Original Local Bill No', 'Customer', 'Cashier', 'Items', 'Payment', 'Status', 'Total (LKR)', 'Recorded Profit (LKR)'],
           rows: salesA.map(sale => [
             sale.billNo, excelDate(sale.businessDate || dkey(sale.date)), safeIso(sale.date), sale.serverReceivedAt || '',
-            sale.timeSource || 'legacy_server_recorded', sale.clientBillNo || '', sale.customerName, sale.cashierName,
+            sale.timeSource || 'legacy_time_source_unknown', sale.clientBillNo || '', sale.customerName, sale.cashierName,
             sale.items.reduce((sum, item) => sum + safeNumber(item.qty), 0),
             sale.payments && sale.payments.length > 1 ? 'SPLIT' : sale.payment,
             sale.status, safeNumber(sale.total), safeNumber(sale.profit),
