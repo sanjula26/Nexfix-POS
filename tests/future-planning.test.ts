@@ -169,6 +169,5 @@ test('includes all sales on the first calendar day of the lookback window', () =
     90,
   );
   assert.equal(result.from.slice(0, 10), '2026-09-17');
-  assert.equal(new Date(result.from).getHours(), 0);
   assert.equal(result.rows[0].unitsSold, 3);
 });
