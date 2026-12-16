@@ -1106,7 +1106,7 @@ export interface ExchangeRegisterReportRow {
   returnedItems: string;
   returnedUnits: number;
   cashRefund: number;
-  additionalCollected: number;
+  additionalAmount: number;
   recordedBy: string;
   cashierId: string;
   branchId: string;
@@ -1132,7 +1132,7 @@ export function buildExchangeRegisterRows(
         .join(', '),
       returnedUnits: (exchange.items || []).reduce((sum, item) => sum + safeQty(item.qty), 0),
       cashRefund: safeMoney(exchange.refund),
-      additionalCollected: safeMoney(exchange.additional),
+      additionalAmount: safeMoney(exchange.additional),
       recordedBy: exchange.by || '',
       cashierId: exchange.cashierId || '',
       branchId: exchange.branchId || '',
