@@ -61,7 +61,7 @@ export function buildDailySalesSummary(
 
     for (const refund of sale.refunds || []) {
       const refundDay = dkey(refund.date);
-      if (inRange(refundDay, from, to)) getDay(refundDay).refunds += amount(refund.amount);
+      if (refundDay && inRange(refundDay, from, to)) getDay(refundDay).refunds += amount(refund.amount);
     }
   }
 
