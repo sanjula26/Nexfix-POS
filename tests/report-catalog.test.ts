@@ -224,8 +224,9 @@ test('all report titles, descriptions, shortcut labels and column headings have 
 
   for (const match of view.matchAll(/columns:\s*\[([\s\S]*?)\]/g)) {
     for (const column of match[1].matchAll(/'((?:[^'\\]|\\.)*)'/g)) {
-      const value = column[1].replace(/\\'/g, "'");
-      if (value !== ')' && !value.endsWith('(') && !/^\\{[^{}]+\\}$/.test(value)) required.add(value);
+      const value = column[1].split("\\'").join("'");
+      const isPlaceholder = value.startsWith('{') && value.endsWith('}');
+      if (value !== ')' && !value.endsWith('(') && !isPlaceholder) required.add(value);
     }
   }
 
