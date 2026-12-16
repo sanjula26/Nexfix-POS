@@ -99,7 +99,7 @@ export default function ReportView() {
 
   const { from, to, search } = filters;
   const deferredSearch = useDeferredValue(search);
-  const deferredReportType = useDeferredValue(reportType);
+  const deferredReportType = useDeferredValue(reportType, '');
   const deferredFrom = useDeferredValue(from);
   const deferredTo = useDeferredValue(to);
   const isDatasetUpdating = deferredReportType !== reportType || deferredFrom !== from || deferredTo !== to;
@@ -750,7 +750,11 @@ export default function ReportView() {
         </dl>
       </details>}
       <div className={'card overflow-hidden transition-opacity ' + (isResultsStale ? 'opacity-60' : '')} aria-busy={isResultsStale}>
-        {filtered.length===0?<div className="p-6"><EmptyState icon={<FileBarChart size={25}/>} title={tReport("No report rows found",language)} sub={tReport("Try another date range or search term.",language)}/></div>:<div className="overflow-x-auto"><table className="w-full min-w-[760px]"><thead><tr>{displayDataset.columns.map(column=><th className="th" key={column}>{column}</th>)}</tr></thead><tbody>{displayRows.map(row=><tr key={row.id}>{row.values.map((value,index)=><td className={index===0?'td font-semibold':'td'} key={index}>{value}</td>)}</tr>)}</tbody></table></div>}
+        {isDatasetUpdating
+          ? <div className="p-8 text-center text-sm text-sub" role="status" aria-live="polite">{tReport('Loading selected report data...',language)}</div>
+          : filtered.length===0
+            ? <div className="p-6"><EmptyState icon={<FileBarChart size={25}/>} title={tReport("No report rows found",language)} sub={tReport("Try another date range or search term.",language)}/></div>
+            : <div className="overflow-x-auto"><table className="w-full min-w-[760px]"><thead><tr>{displayDataset.columns.map(column=><th className="th" key={column}>{column}</th>)}</tr></thead><tbody>{displayRows.map(row=><tr key={row.id}>{row.values.map((value,index)=><td className={index===0?'td font-semibold':'td'} key={index}>{value}</td>)}</tr>)}</tbody></table></div>}
       </div>
       <div className="mt-3 flex flex-wrap items-center justify-between gap-3 no-print">
         <div className="flex flex-wrap items-center gap-3 text-xs text-sub">
