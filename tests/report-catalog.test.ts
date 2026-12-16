@@ -203,6 +203,8 @@ test('all report titles, descriptions, shortcut labels and column headings have 
   for (const match of view.matchAll(/title:\s*'([^'\n]+)'/g)) required.add(match[1]);
   for (const match of view.matchAll(/description:\s*'([^'\n]+)'/g)) required.add(match[1]);
   for (const match of view.matchAll(/description:\s*tReport\('([^']+)'/g)) required.add(match[1]);
+  for (const match of view.matchAll(/tReport\('([^']+)'/g)) required.add(match[1]);
+  for (const match of catalog.matchAll(/tReport\('([^']+)'/g)) required.add(match[1]);
   for (const match of view.matchAll(/note:\s*'([^'\n]+)'/g)) required.add(match[1]);
 
   const glossaryStart = view.indexOf('const definitions:');
