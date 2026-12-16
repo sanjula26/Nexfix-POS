@@ -22,6 +22,7 @@ import {
   getSupplierOutstanding,
 } from '../src/lib/supplierPayments.ts';
 import { getExpectedBranchQtyForStockAdjustment, validateBranchStockEdit } from '../src/lib/branchStockEditor.ts';
+import { applyPurchaseReceiveToState, getPendingPurchaseReceiveIds, reconcilePurchaseReceiveDurably } from '../src/lib/purchaseReconciliation.ts';
 import {
   applyBranchStockDeltas,
   cacheBranchStock,
@@ -382,6 +383,102 @@ test('inventory ledger state builder records a new sale as a negative stock move
   });
 });
 
+test('GRN local receive transition is pure and idempotent', () => {
+  const previous = ledgerState({
+    products: [{
+      id: 'product-1', name: 'Test item', stock: 2, cost: 10, price: 20,
+      trackImei: false, trackSerial: false,
+    }],
+    purchases: [{
+      id: 'purchase-1', poNo: 'GRN-001', status: 'pending',
+      supplierId: 'supplier-1', supplierName: 'Supplier',
+      items: [{ productId: 'product-1', name: 'Test item', qty: 5, cost: 12 }],
+      total: 60,
+    }],
+  });
+
+  const first = applyPurchaseReceiveToState(previous, 'purchase-1', 'branch-1', 'Admin', '2026-12-07T10:00:00.000Z', {});
+  assert.equal(first.ok, true);
+  assert.equal(first.state.products[0].stock, 7);
+  assert.equal(first.state.purchases[0].status, 'received');
+
+  const retry = applyPurchaseReceiveToState(first.state, 'purchase-1', 'branch-1', 'Admin', '2026-12-07T10:00:01.000Z', {});
+  assert.equal(retry.ok, true);
+  assert.equal(retry.alreadyReceived, true);
+  assert.equal(retry.state.products[0].stock, 7);
+  assert.equal(retry.state.purchases[0].status, 'received');
+});
+
+test('tracked GRN receive keeps stable IMEI unit IDs across retries', () => {
+  const previous = ledgerState({
+    products: [{
+      id: 'tracked-product', name: 'Phone', sku: 'PHONE-1', barcode: 'PHONE-1',
+      category: 'Phones', brand: 'Test', cost: 10, price: 20, stock: 1,
+      reorderLevel: 0, trackImei: true, active: true, createdAt: '2026-01-01T00:00:00.000Z',
+    }],
+    purchases: [{
+      id: 'tracked-purchase', poNo: 'GRN-IMEI-001', status: 'pending',
+      supplierId: 'supplier-1', supplierName: 'Supplier',
+      items: [{
+        productId: 'tracked-product', name: 'Phone', qty: 2, cost: 15,
+        unitIdentifiers: [{ imei: 'IMEI-A' }, { imei: 'IMEI-B' }],
+      }],
+      total: 30,
+    }],
+  });
+  const stableIds = { 'tracked-product': ['unit-stable-a', 'unit-stable-b'] };
+  const first = applyPurchaseReceiveToState(
+    previous, 'tracked-purchase', 'branch-1', 'Admin',
+    '2026-12-07T10:00:00.000Z', stableIds,
+  );
+
+  assert.equal(first.ok, true);
+  assert.equal(first.state.products[0].stock, 3);
+  assert.deepEqual(first.state.units.map(unit => ({
+    id: unit.id, imei: unit.imei, branchId: unit.branchId, purchaseId: unit.purchaseId,
+  })), [
+    { id: 'unit-stable-a', imei: 'IMEI-A', branchId: 'branch-1', purchaseId: 'tracked-purchase' },
+    { id: 'unit-stable-b', imei: 'IMEI-B', branchId: 'branch-1', purchaseId: 'tracked-purchase' },
+  ]);
+
+  const retry = applyPurchaseReceiveToState(
+    first.state, 'tracked-purchase', 'branch-1', 'Admin',
+    '2026-12-07T10:00:01.000Z', stableIds,
+  );
+  assert.equal(retry.ok, true);
+  assert.equal(retry.alreadyReceived, true);
+  assert.equal(retry.state.products[0].stock, 3);
+  assert.equal(retry.state.units.length, 2);
+});
+
+test('tracked GRN receive refuses missing stable unit IDs without changing stock', () => {
+  const previous = ledgerState({
+    products: [{
+      id: 'tracked-product', name: 'Phone', sku: 'PHONE-1', barcode: 'PHONE-1',
+      category: 'Phones', brand: 'Test', cost: 10, price: 20, stock: 1,
+      reorderLevel: 0, trackImei: true, active: true, createdAt: '2026-01-01T00:00:00.000Z',
+    }],
+    purchases: [{
+      id: 'tracked-purchase', poNo: 'GRN-IMEI-002', status: 'pending',
+      supplierId: 'supplier-1', supplierName: 'Supplier',
+      items: [{
+        productId: 'tracked-product', name: 'Phone', qty: 1, cost: 15,
+        unitIdentifiers: [{ imei: 'IMEI-C' }],
+      }],
+      total: 15,
+    }],
+  });
+
+  const result = applyPurchaseReceiveToState(
+    previous, 'tracked-purchase', 'branch-1', 'Admin',
+    '2026-12-07T10:00:00.000Z', {},
+  );
+  assert.equal(result.ok, false);
+  assert.equal(result.state.products[0].stock, 1);
+  assert.equal(result.state.purchases[0].status, 'pending');
+  assert.equal(result.state.units.length, 0);
+});
+
 test('inventory ledger state builder records only a pending-to-received purchase transition', () => {
   const previous = ledgerState({
     purchases: [{
@@ -618,4 +715,92 @@ test('Adjust Stock and Stock Take pass verified online quantities to the store',
   assert.match(inventorySource, /adjustStock\(product\.id, delta, stockTakeReason\.trim\(\) \|\| 'Stock take adjustment', getExpectedBranchQtyForStockAdjustment\(shopId, offline, systemQty\)\)/);
   assert.match(inventorySource, /adjustStock\(stockAdj\.id, parseFloat\(adjDelta\) \|\| 0, adjReason, getExpectedBranchQtyForStockAdjustment\(shopId, offline, stockAdj\.stock\)\)/);
   assert.ok(inventorySource.includes('earlier adjustment(s) were already committed and were not rolled back'));
+});
+
+
+test('GRN recovery queue IDs prevent editing or deleting a draft until reconciliation', () => {
+  const operations = [
+    {
+      id: 'purchase-receive:purchase-1',
+      ts: '2026-12-08T01:00:00.000Z',
+      type: 'purchase_receive',
+      payload: JSON.stringify({ purchaseId: 'purchase-1' }),
+    },
+    {
+      id: 'legacy-queue-entry',
+      ts: '2026-12-08T01:01:00.000Z',
+      type: 'purchase_receive',
+      payload: JSON.stringify({ purchaseId: 'purchase-2' }),
+    },
+    {
+      id: 'sale:sale-1',
+      ts: '2026-12-08T01:02:00.000Z',
+      type: 'sale_create',
+      payload: JSON.stringify({ saleId: 'sale-1' }),
+    },
+  ] as const;
+
+  assert.deepEqual([...getPendingPurchaseReceiveIds(operations)], ['purchase-1', 'purchase-2']);
+});
+
+
+test('durable GRN recovery retries after local save failure and stays idempotent across restart', async () => {
+  const initial = ledgerState({
+    products: [{
+      id: 'tracked-product', name: 'Phone', sku: 'PHONE-RECOVERY', barcode: 'PHONE-RECOVERY',
+      category: 'Phones', brand: 'Test', cost: 10, price: 20, stock: 1,
+      reorderLevel: 0, trackImei: true, active: true, createdAt: '2026-01-01T00:00:00.000Z',
+    }],
+    purchases: [{
+      id: 'tracked-purchase', poNo: 'GRN-RECOVERY-003', status: 'pending',
+      supplierId: 'supplier-1', supplierName: 'Supplier',
+      items: [{
+        productId: 'tracked-product', name: 'Phone', qty: 2, cost: 15,
+        unitIdentifiers: [{ imei: 'IMEI-RECOVERY-A' }, { imei: 'IMEI-RECOVERY-B' }],
+      }],
+      total: 30,
+    }],
+  });
+  const stableIds = { 'tracked-product': ['unit-recovery-a', 'unit-recovery-b'] };
+  let durableState = initial;
+  let saveAttempts = 0;
+  let queueAcknowledged = false;
+  const input = {
+    loadState: async () => structuredClone(durableState),
+    saveState: async (next: POSState) => {
+      saveAttempts += 1;
+      if (saveAttempts === 1) return false;
+      durableState = structuredClone(next);
+      return true;
+    },
+    purchaseId: 'tracked-purchase',
+    branchId: 'branch-1',
+    processorName: 'Admin',
+    receivedAt: '2026-12-08T01:10:00.000Z',
+    unitIdsByProduct: stableIds,
+  };
+
+  // Cloud receive is already confirmed, but the first local IndexedDB write fails.
+  const failed = await reconcilePurchaseReceiveDurably(input);
+  assert.equal(failed.ok, false);
+  assert.equal(queueAcknowledged, false);
+  assert.equal(durableState.purchases[0].status, 'pending');
+  assert.equal(durableState.products[0].stock, 1);
+
+  // Simulate a fresh process: only the last committed IndexedDB snapshot remains.
+  const restarted = await reconcilePurchaseReceiveDurably(input);
+  assert.equal(restarted.ok, true);
+  assert.equal(restarted.state?.purchases[0].status, 'received');
+  assert.equal(restarted.state?.products[0].stock, 3);
+  assert.deepEqual(restarted.state?.units.map(unit => unit.id).sort(), ['unit-recovery-a', 'unit-recovery-b']);
+  queueAcknowledged = true;
+
+  // A retry after durable save must not add stock or tracked units a second time.
+  const duplicateReplay = await reconcilePurchaseReceiveDurably(input);
+  assert.equal(duplicateReplay.ok, true);
+  assert.equal(duplicateReplay.alreadyReceived, true);
+  assert.equal(duplicateReplay.state?.products[0].stock, 3);
+  assert.deepEqual(duplicateReplay.state?.units.map(unit => unit.id).sort(), ['unit-recovery-a', 'unit-recovery-b']);
+  assert.equal(saveAttempts, 2);
+  assert.equal(queueAcknowledged, true);
 });

@@ -1,4 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { runSyncNow } from './syncManager';
 import {
   POSState, Product, Customer, Supplier, KitItem, Sale, Purchase, Expense, Exchange,
   AppUser, AuditEntry, HeldSale, Settings, Permissions, Role, SaleItem, PaymentMethod, PaymentLeg, DaySession, ReverseRequest,
@@ -15,7 +16,7 @@ import {
 } from './offline';
 import { syncToGoogleDrive, syncShopMetadataToGoogleDrive } from './driveSync';
 import { getMachineIdentity } from './machine';
-import { buildPurchaseReceivePlan, canDeletePurchase, validatePurchaseUnitIdentifiers } from './purchaseReconciliation';
+import { applyPurchaseReceiveToState, buildPurchaseReceivePlan, canDeletePurchase, getPendingPurchaseReceiveIds, validatePurchaseUnitIdentifiers } from './purchaseReconciliation';
 import { applyInventoryLedger, type InventoryLedgerOperation } from './inventoryLedger';
 import { allocateCreditPaymentFIFO, getOpenCreditInvoiceBalance, type CustomerCreditPayment } from './customerCredit';
 import { calculateDayEndTotals } from './dayEnd';
@@ -322,6 +323,9 @@ async function persistState(state: POSState): Promise<void> {
           detail: { message: 'Local POS storage failed. A recent change or sale may not be saved on this PC. Verify the sale in Sales History/cloud before retrying; do not bill it again until its status is confirmed.' },
         }));
       }
+      // A cloud-committed GRN may have a durable recovery queue entry. Let the
+      // queue worker retry local reconciliation from the last durable snapshot.
+      if (typeof navigator !== 'undefined' && navigator.onLine) void runSyncNow();
       return;
     }
     // Keep the cloud-sale idempotency marker until the authoritative sale is
@@ -350,6 +354,15 @@ async function persistState(state: POSState): Promise<void> {
   // Track write for offline queue (future cloud sync)
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
     await queueWrite('state_write_offline');
+  } else if (typeof navigator !== 'undefined' && navigator.onLine) {
+    // Once the debounced local state write has completed, retry any GRN
+    // recovery markers. Queue replay now reads the latest durable snapshot.
+    try {
+      const pending = await idbListQueue();
+      if (pending.some(operation => operation.type === 'purchase_receive')) {
+        void runSyncNow();
+      }
+    } catch { /* queue remains durable and will be retried on next startup/online event */ }
   }
 }
 
@@ -382,6 +395,20 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
   const loginAtRef = useRef(0);
   const stockAdjustmentLockRef = useRef(false);
   const purchaseReceiveLockRef = useRef(false);
+  const pendingPurchaseReceiveCommitRef = useRef<string | null>(null);
+  const pendingPurchaseReceiveIdsRef = useRef<Set<string>>(new Set());
+  const purchaseReceiveQueueReadyRef = useRef(!idbAvailable());
+  // Keep the receive lock until React has committed the GRN status transition.
+  // receivePurchase awaits cloud work, but setStateWithInventoryLedger is queued.
+  useEffect(() => {
+    const pendingId = pendingPurchaseReceiveCommitRef.current;
+    if (!pendingId) return;
+    const committedPurchase = state.purchases.find(purchase => purchase.id === pendingId);
+    if (committedPurchase?.status === 'received') {
+      pendingPurchaseReceiveCommitRef.current = null;
+      purchaseReceiveLockRef.current = false;
+    }
+  }, [state.purchases]);
   const purchaseReturnLockRef = useRef(false);
   const supplierPaymentLockRef = useRef(false);
   const customerCreditPaymentLockRef = useRef(false);
@@ -429,6 +456,8 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
 
         const meta = await idbGetMeta();
         const queued = await idbListQueue();
+        pendingPurchaseReceiveIdsRef.current = getPendingPurchaseReceiveIds(queued);
+        purchaseReceiveQueueReadyRef.current = true;
         if (!cancelled) {
           setBackupMeta(meta);
           setPendingQueueCount(queued.length);
@@ -571,6 +600,31 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
   const setStateWithInventoryLedger = useCallback((operation: InventoryLedgerOperation, updater: (prev: POSState) => POSState) => {
     setState(prev => applyInventoryLedger(prev, updater(prev), operation, user?.email));
   }, [user?.email]);
+
+  // Offline queue replay may have durably reconciled a GRN after a prior local
+  // save failure. Mirror that exact idempotent transition into the live React state.
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handleGRNReconciled = (event: Event) => {
+      const detail = (event as CustomEvent<{
+        purchaseId: string;
+        branchId: string;
+        receivedAt: string;
+        unitIdsByProduct: Record<string, string[]>;
+      }>).detail;
+      if (!detail?.purchaseId || !detail.branchId || !detail.receivedAt) return;
+      // The queue replay event is emitted only after the local state is durable.
+      pendingPurchaseReceiveIdsRef.current.delete(detail.purchaseId);
+      setStateWithInventoryLedger('PURCHASE_RECEIVE', current =>
+        applyPurchaseReceiveToState(
+          current, detail.purchaseId, detail.branchId, undefined,
+          detail.receivedAt, detail.unitIdsByProduct || {},
+        ).state
+      );
+    };
+    window.addEventListener('nexfix:grn-local-reconciled', handleGRNReconciled);
+    return () => window.removeEventListener('nexfix:grn-local-reconciled', handleGRNReconciled);
+  }, [setStateWithInventoryLedger]);
 
 
   const pushAudit = useCallback((action: string, entity: string, details: string, who?: string) => {
@@ -2597,6 +2651,12 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
     const po = stateRef.current.purchases.find(x => x.id === id);
     if (!po) return { ok: false, error: 'GRN draft was not found.' };
     if (po.status !== 'pending') return { ok: false, error: 'This GRN is already processed and cannot be processed again.' };
+    if (supabaseConfigured && !purchaseReceiveQueueReadyRef.current) {
+      return { ok: false, error: 'The local GRN recovery queue could not be verified. Restart POS and confirm storage before receiving stock.' };
+    }
+    if (pendingPurchaseReceiveIdsRef.current.has(id)) {
+      return { ok: false, error: 'This GRN already has a pending recovery operation. Wait for sync to finish; do not receive it again.' };
+    }
     const purchaseBranchId = effectiveBranch(po.branchId);
     if (multipleBranches && effectiveBranch(selectedBranchId) !== purchaseBranchId) {
       pushAudit('DENIED', 'Purchase', 'Blocked GRN receive because this draft belongs to a different branch. Switch this POS to the GRN branch first.');
@@ -2613,82 +2673,96 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
     try {
       const online = getConnectivity() === 'online';
       const cloudEnabled = supabaseConfigured;
-      const shop = cloudEnabled && online ? await ensureCloudShop('Nexfix Shop') : { ok: false as const };
+      // Freeze the receive metadata before any cloud request. The durable queue
+      // must contain the same timestamp and tracked-unit IDs used by the live UI.
+      const latestState = stateRef.current;
+      const latestPo = latestState.purchases.find(x => x.id === id);
+      if (!latestPo) {
+        return { ok: false, error: 'GRN draft was not found locally. Refresh POS and reconcile it before retrying.' };
+      }
+      if (latestPo.status !== 'pending') return { ok: false, error: 'This GRN is already processed and cannot be processed again.' };
+
+      const receivedAt = new Date().toISOString();
+      const unitIdsByProduct: Record<string, string[]> = {};
+      for (const item of latestPo.items) {
+        const product = latestState.products.find(candidate => candidate.id === item.productId);
+        if (product?.trackImei || product?.trackSerial) {
+          unitIdsByProduct[item.productId] = (item.unitIdentifiers || []).map(() => uid());
+        }
+      }
+      const preflight = applyPurchaseReceiveToState(latestState, id, receiveBranchId, processorName, receivedAt, unitIdsByProduct);
+      if (!preflight.ok) {
+        return { ok: false, error: preflight.error || 'Unable to apply the GRN locally.' };
+      }
+
+      const deviceId = getMachineIdentity().id;
+      if (cloudEnabled) {
+        // Write the idempotent recovery marker BEFORE the cloud commit. If the
+        // app closes after the server commits but before IndexedDB saves the
+        // new state, queue replay can reconstruct the same local GRN exactly.
+        try {
+          await queuePurchaseReceive(latestPo.id, {
+            deviceId,
+            purchase: { ...latestPo, branchId: receiveBranchId },
+            processorName,
+            receivedAt,
+            unitIdsByProduct,
+          });
+          pendingPurchaseReceiveIdsRef.current.add(latestPo.id);
+        } catch (error) {
+          return {
+            ok: false,
+            error: error instanceof Error
+              ? 'GRN was not sent to the cloud because local recovery could not be secured: ' + error.message
+              : 'GRN was not sent to the cloud because local recovery could not be secured.',
+          };
+        }
+      }
 
       if (cloudEnabled && online) {
-        if (!shop.ok || !shop.shopId) return { ok: false, error: shop.error || 'Cloud shop is not available for GRN receive.' };
+        const shop = await ensureCloudShop('Nexfix Shop');
+        if (!shop.ok || !shop.shopId) {
+          void runSyncNow();
+          return { ok: false, error: (shop.error || 'Cloud shop is not available for GRN receive.') + ' The GRN recovery operation remains safely queued.' };
+        }
         if (user.role === 'admin' || user.role === 'manager') {
-          const catalog = await syncNormalizedCatalog(stateRef.current, shop.shopId);
-          if (!catalog.ok) return { ok: false, error: catalog.error || 'Cloud catalog sync failed. GRN was not received.' };
+          const catalog = await syncNormalizedCatalog(latestState, shop.shopId);
+          if (!catalog.ok) {
+            void runSyncNow();
+            return { ok: false, error: (catalog.error || 'Cloud catalog sync failed.') + ' The GRN recovery operation remains safely queued.' };
+          }
         }
         const cloudResult = await receivePurchaseAtomic({
           shopId: shop.shopId,
           branchId: receiveBranchId,
-          deviceId: getMachineIdentity().id,
-          purchaseId: po.id,
-          purchase: po,
+          deviceId,
+          purchaseId: latestPo.id,
+          purchase: { ...latestPo, branchId: receiveBranchId },
         });
-        if (!cloudResult.ok) return { ok: false, error: cloudResult.error || 'Cloud GRN receive was not committed. No local stock was changed.' };
-      } else if (cloudEnabled && !online) {
-        await queuePurchaseReceive(po.id, { deviceId: getMachineIdentity().id, purchase: { ...po, branchId: receiveBranchId } });
+        if (!cloudResult.ok) {
+          void runSyncNow();
+          return { ok: false, error: (cloudResult.error || 'Cloud GRN receive was not confirmed.') + ' A durable recovery operation is queued; do not receive this GRN again until its status is checked.' };
+        }
       }
 
-      let applied = false;
-      let applyError = '';
-      setStateWithInventoryLedger('PURCHASE_RECEIVE', s => {
-        const currentPo = s.purchases.find(x => x.id === id);
-        if (!currentPo || currentPo.status !== 'pending') {
-          applyError = 'This GRN is no longer a pending draft.';
-          return s;
-        }
-        const currentPlanResult = buildPurchaseReceivePlan(currentPo, s.products);
-        if (!currentPlanResult.ok || !currentPlanResult.plan) {
-          applyError = currentPlanResult.error || 'GRN validation failed before processing.';
-          return s;
-        }
-        const currentUnitResult = validatePurchaseUnitIdentifiers(currentPo, s.products, s.units || []);
-        if (!currentUnitResult.ok) {
-          applyError = currentUnitResult.error || 'IMEI/Serial validation failed before processing.';
-          return s;
-        }
-        const now = new Date().toISOString();
-        const newUnits: InventoryUnit[] = [];
-        const products = s.products.map(p => {
-          const delta = currentPlanResult.plan!.productStockDelta.get(p.id);
-          if (delta === undefined) return p;
-          const cost = currentPlanResult.plan!.productCost.get(p.id);
-          const trackedQty = currentPlanResult.plan!.trackedUnitCount.get(p.id) || 0;
-          const purchaseItem = currentPo.items.find(item => item.productId === p.id);
-          if (trackedQty > 0 && (p.trackImei || p.trackSerial)) {
-            for (const identifier of purchaseItem?.unitIdentifiers || []) {
-              newUnits.push({
-                id: uid(), productId: p.id, branchId: receiveBranchId, imei: p.trackImei ? identifier.imei?.trim() : undefined,
-                serial: p.trackSerial ? identifier.serial?.trim() : undefined, status: 'in_stock',
-                purchaseId: currentPo.id, cost, expiryDate: purchaseItem?.expiryDate, note: 'From ' + currentPo.poNo, createdAt: now,
-              } as InventoryUnit);
-            }
-          }
-          const sellingPrice = purchaseItem?.updateSellingPrice ? purchaseItem.sellingPrice : undefined;
-          return { ...p, stock: p.stock + delta, ...(cost !== undefined ? { cost } : {}), ...(sellingPrice !== undefined ? { price: Math.round(sellingPrice * 100) / 100 } : {}) };
-        });
-        const next = {
-          ...s, purchases: s.purchases.map(x => x.id === id ? { ...x, branchId: receiveBranchId, status: 'received' as const, ...(processorName ? { processedAt: now, processedBy: processorName } : {}) } : x),
-          products, units: [...newUnits, ...(s.units || [])],
-        };
-        applied = true;
-        return next;
-      });
-      if (!applied) return { ok: false, error: applyError || 'Unable to process this GRN. No stock was changed.' };
+      pendingPurchaseReceiveCommitRef.current = id;
+      setStateWithInventoryLedger('PURCHASE_RECEIVE', s =>
+        applyPurchaseReceiveToState(s, id, receiveBranchId, processorName, receivedAt, unitIdsByProduct).state
+      );
       if (cloudEnabled && !online) {
         const branchId = receiveBranchId;
         const deltas: Record<string, number> = {};
-        for (const item of po.items) deltas[item.productId] = (deltas[item.productId] || 0) + item.qty;
+        for (const item of latestPo.items) deltas[item.productId] = (deltas[item.productId] || 0) + item.qty;
         if (branchId !== 'local-main') applyBranchStockDeltas(branchId, deltas);
       }
-      pushAudit('RECEIVE', 'Purchase', 'Received ' + po.poNo + ' from ' + po.supplierName + ' · recorded IMEI/Serial units' + (cloudEnabled ? ' · cloud-authoritative receive' : ''));
+      pushAudit('RECEIVE', 'Purchase', 'Received ' + latestPo.poNo + ' from ' + latestPo.supplierName + ' · recorded IMEI/Serial units' + (cloudEnabled ? (online ? ' · cloud-authoritative receive with durable recovery marker' : ' · offline receive queued for cloud sync') : ''));
       return { ok: true };
     } finally {
-      purchaseReceiveLockRef.current = false;
+      // Successful local receive remains locked until the committed state is observed
+      // by the effect above. Failed/early-return paths release immediately.
+      if (pendingPurchaseReceiveCommitRef.current !== id) {
+        purchaseReceiveLockRef.current = false;
+      }
     }
   }, [pushAudit, user, can, setStateWithInventoryLedger]);
 
@@ -2714,6 +2788,9 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
   }, [state.counters.grn, pushAudit, user, can]);
 
   const updateGRNDraft = useCallback((id: string, patch: Partial<Omit<Purchase, 'id' | 'poNo' | 'date' | 'status'>>): { ok: boolean; error?: string } => {
+    if (!purchaseReceiveQueueReadyRef.current) return { ok: false, error: 'The GRN recovery queue could not be checked. Refresh POS and verify storage before editing this draft.' };
+    if (pendingPurchaseReceiveIdsRef.current.has(id)) return { ok: false, error: 'This GRN has a pending cloud/local recovery operation. Wait for sync to finish before editing it.' };
+    if (purchaseReceiveLockRef.current) return { ok: false, error: 'A GRN receive is in progress. Wait until it finishes before editing this draft.' };
     if (!user || !can('page:purchases')) {
       pushAudit('DENIED', 'GRN', 'Blocked GRN draft update without purchase access');
       return { ok: false, error: 'You do not have permission to manage purchases.' };
@@ -2937,6 +3014,14 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
   }, [state.purchases, state.purchaseReturns, state.products, state.units, state.counters.dn, user, pushAudit, can, setStateWithInventoryLedger]);
 
 const deletePurchase = useCallback((id: string) => {
+    if (!purchaseReceiveQueueReadyRef.current || pendingPurchaseReceiveIdsRef.current.has(id)) {
+      pushAudit('DENIED', 'Purchase', 'Blocked purchase delete because a GRN recovery queue operation is pending or unavailable');
+      return;
+    }
+    if (purchaseReceiveLockRef.current) {
+      pushAudit('DENIED', 'Purchase', 'Blocked purchase delete while a GRN receive is in progress');
+      return;
+    }
     if (!user || !can('page:purchases') || !can('act:deleteRecords')) {
       pushAudit('DENIED', 'Purchase', 'Blocked purchase delete without required permissions');
       return;
