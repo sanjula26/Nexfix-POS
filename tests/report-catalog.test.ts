@@ -186,34 +186,43 @@ test('all report titles, descriptions, shortcut labels and column headings have 
   const language = read('../src/lib/reportLanguage.ts');
   const view = read('../src/pages/ReportView.tsx');
   const catalog = read('../src/pages/Reports.tsx');
-  const translationKeys = new Set(
-    [...language.matchAll(/^\\s*\\[\\s*"((?:[^"\\\\]|\\\\.)*)"\\s*,/gm)]
-      .map(match => JSON.parse('"' + match[1] + '"') as string),
-  );
+
+  const dictionaryStart = language.indexOf('Object.fromEntries([');
+  const dictionaryEnd = language.indexOf(']) as Record<string, string>', dictionaryStart);
+  assert.ok(dictionaryStart >= 0 && dictionaryEnd > dictionaryStart, 'Sinhala dictionary must exist');
+  const dictionaryLines = language
+    .slice(dictionaryStart, dictionaryEnd)
+    .split('\n')
+    .filter(line => line.trim().startsWith('['));
+  const translationKeys = new Set(dictionaryLines.map(line => {
+    const entry = JSON.parse(line.trim().replace(/,$/, '')) as [string, string];
+    return entry[0];
+  }));
   const required = new Set<string>();
 
-  for (const match of view.matchAll(/title:\\s*'([^'\\n]+)'/g)) required.add(match[1]);
-  for (const match of view.matchAll(/description:\\s*'([^'\\n]+)'/g)) required.add(match[1]);
-  for (const match of view.matchAll(/description:\\s*tReport\\('([^']+)'/g)) required.add(match[1]);
-  for (const match of view.matchAll(/note:\\s*'([^'\\n]+)'/g)) required.add(match[1]);
+  for (const match of view.matchAll(/title:\s*'([^'\n]+)'/g)) required.add(match[1]);
+  for (const match of view.matchAll(/description:\s*'([^'\n]+)'/g)) required.add(match[1]);
+  for (const match of view.matchAll(/description:\s*tReport\('([^']+)'/g)) required.add(match[1]);
+  for (const match of view.matchAll(/note:\s*'([^'\n]+)'/g)) required.add(match[1]);
+
   const glossaryStart = view.indexOf('const definitions:');
   const glossaryEnd = view.indexOf('return definitions.filter', glossaryStart);
   assert.ok(glossaryStart >= 0 && glossaryEnd > glossaryStart, 'report glossary definitions must exist');
   const glossaryBlock = view.slice(glossaryStart, glossaryEnd);
-  for (const match of glossaryBlock.matchAll(/(?:term|meaning):\\s*'([^']+)'/g)) required.add(match[1]);
+  for (const match of glossaryBlock.matchAll(/(?:term|meaning):\s*'([^']+)'/g)) required.add(match[1]);
 
   const groupStart = catalog.indexOf('  const reportGroups = [');
-  const groupEnd = catalog.indexOf('\\n  const canOpenReportItem', groupStart);
+  const groupEnd = catalog.indexOf('\n  const canOpenReportItem', groupStart);
   assert.ok(groupStart >= 0 && groupEnd > groupStart, 'Report Center groups must exist');
   const groupBlock = catalog.slice(groupStart, groupEnd);
-  for (const match of groupBlock.matchAll(/title:\\s*'([^'\\n]+)'/g)) required.add(match[1]);
-  for (const match of groupBlock.matchAll(/description:\\s*'([^'\\n]+)'/g)) required.add(match[1]);
-  for (const match of groupBlock.matchAll(/label:\\s*'([^'\\n]+)'/g)) required.add(match[1]);
-  for (const match of groupBlock.matchAll(/detail:\\s*'([^'\\n]+)'/g)) required.add(match[1]);
+  for (const match of groupBlock.matchAll(/title:\s*'([^'\n]+)'/g)) required.add(match[1]);
+  for (const match of groupBlock.matchAll(/description:\s*'([^'\n]+)'/g)) required.add(match[1]);
+  for (const match of groupBlock.matchAll(/label:\s*'([^'\n]+)'/g)) required.add(match[1]);
+  for (const match of groupBlock.matchAll(/detail:\s*'([^'\n]+)'/g)) required.add(match[1]);
 
-  for (const match of view.matchAll(/columns:\\s*\\[([\\s\\S]*?)\\]/g)) {
-    for (const column of match[1].matchAll(/'((?:[^'\\\\]|\\\\.)*)'/g)) {
-      const value = column[1].replace(/\\\\'/g, "'");
+  for (const match of view.matchAll(/columns:\s*\[([\s\S]*?)\]/g)) {
+    for (const column of match[1].matchAll(/'((?:[^'\\]|\\.)*)'/g)) {
+      const value = column[1].replace(/\\'/g, "'");
       if (value !== ')' && !value.endsWith('(')) required.add(value);
     }
   }
