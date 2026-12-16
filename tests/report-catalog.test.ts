@@ -113,6 +113,10 @@ test('each detailed report exports all filtered rows to a real XLSX workbook', (
   assert.ok(view.includes("name: 'About'"), 'XLSX must include report date/filter metadata');
   assert.ok(view.includes('onClick={exportExcel} disabled={!filtered.length || isResultsStale}'));
   assert.ok(view.includes('setXlsxError'), 'XLSX failures must be shown to the user instead of silently failing');
+  assert.ok(view.includes('const formatHeaders = dataset.columns'), 'numeric format detection must use untranslated source labels');
+  assert.ok(view.includes('const headers = displayDataset.columns'), 'visible XLSX headings must still follow the selected report language');
+  assert.ok(view.includes('const moneyColumns = formatHeaders'), 'Sinhala XLSX exports must keep currency formatting');
+  assert.ok(view.includes('const numberColumns = formatHeaders'), 'Sinhala XLSX exports must keep quantity formatting');
 });
 
 test('unit, credit collection and repair-parts reports use indexed joins for large histories', () => {
