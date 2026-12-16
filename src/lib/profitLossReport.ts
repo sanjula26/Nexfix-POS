@@ -46,7 +46,7 @@ export function buildProfitLossReport(sales: Sale[], expenses: Expense[], from: 
   }
   for (const expense of expenses) {
     const day = dkey(expense.date);
-    if (!inRange(day, from, to)) continue;
+    if (!day || !inRange(day, from, to)) continue;
     getDay(day).expenses += finite(expense.amount);
   }
   const daily = [...byDay.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([day, row]) => ({
