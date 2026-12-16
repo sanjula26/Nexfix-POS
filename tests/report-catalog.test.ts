@@ -48,6 +48,12 @@ test('every detailed Report Center route maps to a ReportView case, with no orph
   assert.deepEqual(routeSlugs, caseSlugs);
 });
 
+test('report filter guidance uses the selected Sinhala or English language', () => {
+  const view = read('../src/pages/ReportView.tsx');
+  assert.ok(view.includes("tReport('Current snapshot — date range filtering is not available for this report.', language)"));
+  assert.ok(view.includes("tReport('Search the currently filtered report rows.', language)"));
+});
+
 test('Report Center date range memo only tracks date-bearing data and system-start settings', () => {
   const reports = read('../src/pages/Reports.tsx');
   assert.ok(reports.includes('const reportSystemStartDate = useMemo('));
