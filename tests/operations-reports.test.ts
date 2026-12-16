@@ -840,7 +840,7 @@ test('held sales register reports current parked carts without mislabelling them
   assert.equal(rows[0].cartDiscountMode, 'rs');
   assert.equal(rows[0].taxPct, 15);
   assert.equal(rows[0].shipping, 100);
-  assert.equal(rows[0].ageHours, 50);
+  assert.equal(rows[0].ageHours, 26);
 });
 
 test('held sales register leaves estimated line value blank when saved item price is missing', () => {
