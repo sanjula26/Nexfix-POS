@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { buildDailySalesSummary, isRevenueBearingSale } from '../src/lib/reporting.ts';
-import type { Exchange, Sale, SaleRefund } from '../src/lib/types.ts';
+import { buildProfitLossReport } from '../src/lib/profitLossReport.ts';
+import { dkey } from '../src/lib/utils.ts';
+import type { Exchange, Expense, Sale, SaleRefund } from '../src/lib/types.ts';
 
 const makeSale = (overrides: Partial<Sale> = {}): Sale => ({
   id: 'sale-1',
@@ -87,4 +89,24 @@ test('fully exchanged original bills are excluded while exchange refunds and rep
   assert.deepEqual(replacementRows.map(row => [row.day, row.grossSales, row.refunds, row.netSales, row.bills, row.units]), [
     ['2026-12-03', 150, 0, 150, 1, 1],
   ]);
+});
+
+
+test('invalid date values cannot leak into all-history sales or profit-and-loss reports', () => {
+  assert.equal(dkey('not-a-valid-date'), '');
+  assert.equal(dkey(new Date(Number.NaN)), '');
+
+  const invalidSale = makeSale({
+    date: 'not-a-valid-date',
+    refunds: [{ id: 'bad-refund', date: 'not-a-valid-date', amount: 75 } as SaleRefund],
+  });
+  const invalidExchange = { id: 'bad-exchange', date: 'not-a-valid-date', refund: 50 } as Exchange;
+  assert.deepEqual(buildDailySalesSummary([invalidSale], [invalidExchange], '', ''), []);
+
+  const invalidExpense = { id: 'bad-expense', date: 'not-a-valid-date', amount: 25 } as Expense;
+  const profitLoss = buildProfitLossReport([invalidSale], [invalidExpense], '', '');
+  assert.deepEqual(profitLoss.daily, []);
+  assert.equal(profitLoss.bills, 0);
+  assert.equal(profitLoss.sales, 0);
+  assert.equal(profitLoss.expenses, 0);
 });
