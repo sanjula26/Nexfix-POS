@@ -125,7 +125,7 @@ test('customer credit collection history preserves payment dates, invoice alloca
       { saleId: 'sale-2', billNo: 'NFX-002', amount: 150 },
     ],
   }, {
-    id: 'payment-1', customerId: 'customer-1', amount: 100, method: 'bank',
+    id: 'payment-1', customerId: 'customer-1', amount: 100, method: 'online_transfer',
     date: '2026-12-03T10:00:00.000Z', by: 'Admin',
   }] as CustomerCreditPayment[];
   const rows = buildCustomerCreditCollectionRows(payments, customers, '2026-12-01', '2026-12-31');
@@ -133,13 +133,15 @@ test('customer credit collection history preserves payment dates, invoice alloca
   assert.equal(rows[0].id, 'payment-2');
   assert.equal(rows[0].receiptNo, 'PAYMENT-2');
   assert.equal(rows[0].customerName, 'Customer One');
-  assert.equal(rows[0].paymentMethod, 'cash + card');
+  assert.equal(rows[0].paymentMethod, 'CASH + CARD');
   assert.equal(rows[0].tenderBreakdown, 'CASH 300.00 + CARD 200.00');
   assert.equal(rows[0].invoiceReferences, 'NFX-001, NFX-002');
   assert.equal(rows[0].allocatedAmount, 450);
   assert.equal(rows[0].unallocatedAmount, 50);
   assert.equal(rows[0].branchId, 'branch-a');
   assert.equal(rows[1].invoiceReferences, 'Unallocated / legacy');
+  assert.equal(rows[1].paymentMethod, 'ONLINE TRANSFER');
+  assert.equal(rows[1].tenderBreakdown, 'ONLINE TRANSFER 100.00');
   assert.equal(rows[1].unallocatedAmount, 100);
   assert.equal(buildCustomerCreditCollectionRows(payments, customers, '2026-12-04', '2026-12-31').length, 1);
 });
