@@ -178,7 +178,7 @@ export default function ReportView() {
         const previousYearLabel = dateText(comparison.previousYearFrom) + ' – ' + dateText(comparison.previousYearTo);
         return {
           title: 'Staff Performance Comparison',
-          description: 'Compare cashier sales for ' + currentLabel + ' with the immediately preceding equal-length period (' + previousLabel + ') and same calendar dates last year (' + previousYearLabel + ').',
+          description: tReport('Compare cashier sales for {current} with the immediately preceding equal-length period ({previous}) and same calendar dates last year ({previousYear}).', language).replace('{current}', currentLabel).replace('{previous}', previousLabel).replace('{previousYear}', previousYearLabel),
           note: 'Sales are grouped by the cashier ID/name saved on each bill. Refunds are shown against the saved refund cashier/actor and refund event date; they are not reassigned to the original bill cashier. Exchange credits are attributed only when an exchange cashier ID was saved; otherwise they appear separately as unattributed. Legacy refunded bills without refund events are not assigned to staff. Recorded gross profit is the saved bill profit and is not reduced for later refund cost adjustments. Name-only identities are linked to an ID only when that name maps to one unique ID in retained sales.',
           columns: [
             'Cashier / Activity',
@@ -230,7 +230,7 @@ export default function ReportView() {
         ];
         return {
           title: 'Sales Period Comparison',
-          description: 'Compare ' + currentLabel + ' with the immediately preceding period (' + previousLabel + ') and same calendar dates last year (' + previousYearLabel + ').',
+          description: tReport('Compare {current} with the immediately preceding period ({previous}) and same calendar dates last year ({previousYear}).', language).replace('{current}', currentLabel).replace('{previous}', previousLabel).replace('{previousYear}', previousYearLabel),
           note: 'Gross bill sales include completed bills only and are tax inclusive. Fully exchanged original bills are excluded because all original items were returned; any replacement is a separate sale. Refunds are grouped by refund event date, and recorded cash exchange refunds are included. Legacy fully-refunded bills without refund events are reconciled on the original bill date. Net sales can be negative when refunds in this period relate to earlier sales. Recorded gross profit is saved bill profit and is not reduced by later partial-refund or partial-exchange cost adjustments. The same-period-last-year comparison preserves the selected window length; when a range includes 29 February in a leap year, its prior-year window starts on 28 February and extends by the same number of calendar days.',
           columns: ['Metric', 'Selected Period (' + currentLabel + ')', 'Previous Period (' + previousLabel + ')', 'Same Period Last Year (' + previousYearLabel + ')', 'YoY Change', 'YoY Change %'],
           rows: metrics.map(metric => {
