@@ -4,6 +4,7 @@ import { Download, FileBarChart } from 'lucide-react';
 import { usePOS } from '../lib/store';
 import { EmptyState, PageHeading, SearchInput } from '../components/ui';
 import { dkey, downloadFile, fmtDate, fmtRs } from '../lib/utils';
+import { getEffectiveSystemStartDate } from '../lib/systemStart';
 import { useReportLanguage, tReport } from '../lib/reportLanguage';
 import { paginateReportRows } from '../lib/reportPagination';
 import ReportPrintButton from '../components/ReportPrintButton';
@@ -33,14 +34,14 @@ const htmlEscape = (value: unknown) => String(value ?? '').replace(/[&<>"']/g, c
 }[character] || character));
 const money = (value: number) => fmtRs(Number.isFinite(value) ? value : 0);
 const dateText = (value: string) => value ? fmtDate(value) : '—';
-const getReportDateDefaults = (reportType: string, now: Date) => {
+const getReportDateDefaults = (reportType: string, now: Date, systemStartDate: string) => {
   const today = dkey(now);
   const allHistory = ['warranty-claims', 'warranty-expiry', 'imei-serial-trace', 'customer-credit-outstanding', 'customer-credit-collections', 'customer-credit-ageing', 'customer-statement', 'supplier-payable-ageing', 'supplier-account-statement', 'audit-history', 'held-sales-register'].includes(reportType);
   const extendedHistory = reportType === 'sales-profit-forecast';
   const planningHistory = reportType === 'future-planning';
   const futureWindow = reportType === 'warranty-expiry';
   return {
-    from: allHistory ? '' : dkey(new Date(now.getTime() - (extendedHistory ? 179 : planningHistory ? 89 : 29) * 86400000)),
+    from: allHistory ? systemStartDate : dkey(new Date(now.getTime() - (extendedHistory ? 179 : planningHistory ? 89 : 29) * 86400000)),
     to: futureWindow ? dkey(new Date(now.getTime() + 30 * 86400000)) : today,
   };
 };
@@ -85,11 +86,28 @@ export default function ReportView() {
   const [pageSize, setPageSize] = useState(50);
   const [xlsxError, setXlsxError] = useState('');
   const today = dkey(reportNow);
+  const reportSystemStartDate = useMemo(() => getEffectiveSystemStartDate({
+    sales: state.sales,
+    purchases: state.purchases,
+    expenses: state.expenses,
+    products: state.products,
+    customers: state.customers,
+    suppliers: state.suppliers,
+    units: state.units,
+    repairs: state.repairs,
+    warrantyClaims: state.warrantyClaims,
+    purchaseReturns: state.purchaseReturns,
+    grns: state.grns,
+  }, state.settings.systemStartDate, reportNow), [
+    state.sales, state.purchases, state.expenses, state.products, state.customers,
+    state.suppliers, state.units, state.repairs, state.warrantyClaims,
+    state.purchaseReturns, state.grns, state.settings.systemStartDate, reportNow,
+  ]);
   const isPlanningHistory = reportType === 'future-planning';
   const isCurrentSnapshot = ['item-wise-stock', 'expired-items', 'balance-overview'].includes(reportType);
   const [filters, setFilters] = useState(() => ({
     reportType,
-    ...getReportDateDefaults(reportType, reportNow),
+    ...getReportDateDefaults(reportType, reportNow, reportSystemStartDate),
     search: '',
   }));
 
@@ -98,7 +116,7 @@ export default function ReportView() {
   if (filters.reportType !== reportType) {
     setPage(1);
     setPageSize(50);
-    setFilters({ reportType, ...getReportDateDefaults(reportType, reportNow), search: '' });
+    setFilters({ reportType, ...getReportDateDefaults(reportType, reportNow, reportSystemStartDate), search: '' });
   }
 
   const { from, to, search } = filters;
@@ -118,7 +136,7 @@ export default function ReportView() {
     const now = new Date();
     const currentDay = dkey(now);
     const start = preset === 'all'
-      ? ''
+      ? reportSystemStartDate
       : preset === 'month'
         ? dkey(new Date(now.getFullYear(), now.getMonth(), 1))
         : dkey(new Date(now.getTime() - (Number(preset.replace('d', '')) - 1) * 86400000));
