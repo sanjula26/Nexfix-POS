@@ -809,7 +809,11 @@ export default function ReportView() {
         .map((header, index) => ({ header: header.toLowerCase(), index }))
         .filter(({ header }) => /qty|quantity|units|bills|count|days|hours|lines|items|lead/.test(header))
         .map(({ index }) => index);
-      const rows = normalizeReportRowsForExcel(translateRowsForExport(), moneyColumns, numberColumns);
+      const percentColumns = formatHeaders
+        .map((header, index) => ({ header: header.toLowerCase(), index }))
+        .filter(({ header }) => /percent|%|margin|rate/.test(header))
+        .map(({ index }) => index);
+      const rows = normalizeReportRowsForExcel(translateRowsForExport(), moneyColumns, numberColumns, percentColumns);
       const dateRange = isCurrentSnapshot
         ? 'Current snapshot'
         : (from || 'All recorded dates') + ' to ' + (to || 'No end date');
@@ -820,6 +824,7 @@ export default function ReportView() {
           rows,
           moneyColumns,
           numberColumns,
+          percentColumns,
         },
         {
           name: 'About',
