@@ -110,3 +110,18 @@ test('invalid date values cannot leak into all-history sales or profit-and-loss 
   assert.equal(profitLoss.sales, 0);
   assert.equal(profitLoss.expenses, 0);
 });
+
+
+test('date-only report keys preserve their calendar day across timezones', () => {
+  const previousTimezone = process.env.TZ;
+  process.env.TZ = 'America/Los_Angeles';
+  try {
+    assert.equal(dkey('2026-12-01'), '2026-12-01');
+    // Timestamp values remain instants and are still converted to the local calendar day.
+    assert.equal(dkey('2026-12-01T00:30:00.000Z'), '2026-11-30');
+    assert.equal(dkey('2026-02-30'), '');
+  } finally {
+    if (previousTimezone === undefined) delete process.env.TZ;
+    else process.env.TZ = previousTimezone;
+  }
+});
