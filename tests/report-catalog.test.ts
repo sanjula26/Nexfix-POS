@@ -40,6 +40,8 @@ test('daily analytics chart is windowed while the workbook retains the full dail
   assert.ok(reports.includes('<AreaChart data={dailyChart}'));
   assert.ok(reports.includes('rows: daily.map('), 'XLSX daily summary must include all selected dates');
   assert.ok(series.includes('const currentByDay = aggregate(sales)'));
+  assert.ok(!series.includes("from './utils'"), 'daily helper must stay self-contained for Node strip-types tests');
+  assert.ok(series.includes('const asOfDay = new Date(asOf.getFullYear()'), 'daily chart must stop at the current local calendar day');
   assert.ok(!series.includes('sales.filter('), 'daily aggregation must not rescan all sales for every day');
 });
 
@@ -67,4 +69,6 @@ test('commission and future-planning screens are discoverable and keep paginatio
   assert.ok(commission.includes('const commission = useMemo('), 'commission totals must not recalculate on every page change');
   const reports = read('../src/pages/Reports.tsx');
   assert.ok(reports.includes('dailyDayCount'), 'daily charts and exports must use calendar-day counts');
+  const planning = read('../src/lib/futurePlanning.ts');
+  assert.ok(planning.includes('asOf.getDate() - (safeDays - 1)'), 'demand history must use complete calendar-day boundaries');
 });
