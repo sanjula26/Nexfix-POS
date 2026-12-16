@@ -52,10 +52,10 @@ test('commission and future-planning screens are discoverable and keep paginatio
   assert.ok(catalog.includes("path: '/salesman-commission'"));
   assert.ok(app.includes('path="/salesman-commission"'));
   assert.ok(commissionPage.includes('paginateReportRows'));
-  assert.ok(commission.includes('pageData.rows.map'));
-  assert.ok(commission.includes('useReportLanguage'));
-  assert.ok(commission.includes('...rows.map(s=>[s.billNo'), 'CSV must export all filtered bills, not only the visible page');
-  assert.ok(commission.includes('staffById'), 'commission lookups must use the indexed staff map');
+  assert.ok(commissionPage.includes('pageData.rows.map'));
+  assert.ok(commissionPage.includes('useReportLanguage'));
+  assert.ok(commissionPage.includes('...rows.map(s=>[s.billNo'), 'CSV must export all filtered bills, not only the visible page');
+  assert.ok(commissionPage.includes('staffById'), 'commission lookups must use the indexed staff map');
   assert.ok(catalog.includes("path: '/reports/view/future-planning'"));
   const view = read('../src/pages/ReportView.tsx');
   assert.ok(view.includes('const toMs = new Date(today + \'T23:59:59.999\').getTime()'));
