@@ -856,3 +856,38 @@ test('held sales register leaves estimated line value blank when saved item pric
   );
   assert.equal(rows[0].lineValueBeforeCartAdjustments, null);
 });
+
+
+test('warranty calendar-day durations remain correct across daylight-saving transitions', () => {
+  const previousTimezone = process.env.TZ;
+  process.env.TZ = 'America/Los_Angeles';
+  try {
+    const claims = [{
+      id: 'dst-claim', claimNo: 'WC-DST', productName: 'Phone X',
+      customerName: 'Customer', imeiOrSerial: 'IMEI-DST',
+      issueDescription: 'Test', status: 'closed',
+      createdAt: '2026-03-08', closedAt: '2026-03-09',
+      resolutionNotes: 'Resolved', by: 'Admin',
+    }] as WarrantyClaim[];
+    const claimRows = buildWarrantyClaimRows(claims, '2026-03-08', '2026-03-09');
+    assert.equal(claimRows.length, 1);
+    assert.equal(claimRows[0].daysToClose, 1);
+
+    const units = [{
+      id: 'dst-unit', productId: 'dst-product', status: 'sold',
+      createdAt: '2026-03-01', warrantyExpiresAt: '2026-03-09',
+    }] as InventoryUnit[];
+    const expiryRows = buildWarrantyExpiryRows(
+      units,
+      [{ id: 'dst-product', name: 'Phone X' } as Product],
+      '2026-03-09',
+      '2026-03-09',
+      '2026-03-08',
+    );
+    assert.equal(expiryRows.length, 1);
+    assert.equal(expiryRows[0].daysToExpiry, 1);
+  } finally {
+    if (previousTimezone === undefined) delete process.env.TZ;
+    else process.env.TZ = previousTimezone;
+  }
+});
