@@ -195,6 +195,12 @@ test('all report titles, descriptions, shortcut labels and column headings have 
   for (const match of view.matchAll(/title:\\s*'([^'\\n]+)'/g)) required.add(match[1]);
   for (const match of view.matchAll(/description:\\s*'([^'\\n]+)'/g)) required.add(match[1]);
   for (const match of view.matchAll(/description:\\s*tReport\\('([^']+)'/g)) required.add(match[1]);
+  for (const match of view.matchAll(/note:\\s*'([^'\\n]+)'/g)) required.add(match[1]);
+  const glossaryStart = view.indexOf('const definitions:');
+  const glossaryEnd = view.indexOf('return definitions.filter', glossaryStart);
+  assert.ok(glossaryStart >= 0 && glossaryEnd > glossaryStart, 'report glossary definitions must exist');
+  const glossaryBlock = view.slice(glossaryStart, glossaryEnd);
+  for (const match of glossaryBlock.matchAll(/(?:term|meaning):\\s*'([^']+)'/g)) required.add(match[1]);
 
   const groupStart = catalog.indexOf('  const reportGroups = [');
   const groupEnd = catalog.indexOf('\\n  const canOpenReportItem', groupStart);
@@ -211,5 +217,5 @@ test('all report titles, descriptions, shortcut labels and column headings have 
   }
 
   const missing = [...required].filter(value => !translationKeys.has(value));
-  assert.deepEqual(missing, [], 'every Report Center title, description, shortcut and static column label must have a Sinhala translation');
+  assert.deepEqual(missing, [], 'every Report Center title, description, note, glossary entry, shortcut and static column label must have a Sinhala translation');
 });
