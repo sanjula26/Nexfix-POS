@@ -619,3 +619,9 @@ test('Adjust Stock and Stock Take pass verified online quantities to the store',
   assert.match(inventorySource, /adjustStock\(stockAdj\.id, parseFloat\(adjDelta\) \|\| 0, adjReason, getExpectedBranchQtyForStockAdjustment\(shopId, offline, stockAdj\.stock\)\)/);
   assert.ok(inventorySource.includes('earlier adjustment(s) were already committed and were not rolled back'));
 });
+
+test('offline sale sync parser accepts Online Transfer tender legs', () => {
+  const offlineSource = readFileSync(new URL('../src/lib/offline.ts', import.meta.url), 'utf8');
+  assert.match(offlineSource, /payment:'cash'\|'card'\|'bank'\|'online_transfer'\|'mobile'\|'credit'/);
+  assert.match(offlineSource, /method:'cash'\|'card'\|'bank'\|'online_transfer'\|'mobile'\|'credit'/);
+});
