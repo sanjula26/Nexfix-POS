@@ -136,14 +136,18 @@ test('each detailed report exports all filtered rows to a real XLSX workbook', (
   assert.ok(view.includes("import { createReportWorkbookBlob, normalizeReportRowsForExcel } from '../lib/reportWorkbook'"), 'detail reports must use the shared XLSX writer and normalize formatted numeric cells');
   assert.ok(view.includes("import { downloadXlsx } from 'excel-bridge'"), 'detail reports must download a real XLSX file');
   assert.ok(view.includes('const exportExcel = () =>'));
-  assert.ok(view.includes('normalizeReportRowsForExcel(translateRowsForExport(), moneyColumns, numberColumns, percentColumns)'), 'detail XLSX must export formatted currency, grouped numeric strings and percentage strings as real Excel numbers');
+  assert.ok(view.includes('normalizeReportRowsForExcel(translateRowsForExport(), moneyColumns, numberColumns, percentColumns, dateColumns)'), 'detail XLSX must export formatted currency, grouped numeric strings, percentages and dates as native Excel values');
   assert.ok(view.includes('const percentColumns = formatHeaders'), 'percentage columns must be detected from untranslated source labels');
   assert.ok(view.includes('percentColumns,') , 'percentage columns must receive Excel percentage formatting');
+  assert.ok(view.includes('const dateColumns = formatHeaders'), 'date columns must be detected from untranslated source labels');
+  assert.ok(view.includes('dateColumns,') , 'date columns must receive Excel date formatting');
+  assert.ok(view.includes('last purchase \\(range\\)'), 'range snapshot date headers must be recognized');
+
   assert.ok(view.includes('(?:' + String.fromCharCode(92) + 'd{1,3}'), 'percentage detection regex must match numeric digits, not a literal backslash');
   assert.ok(!view.includes(String.fromCharCode(92).repeat(2) + 'd{1,3}'), 'percentage detection must not double-escape digit classes');
   assert.ok(view.includes('const translateRowsForExport = () => filtered.map('), 'XLSX must read all filtered rows, not only the current page');
   const normalized = view.replace(/\s+/g, ' ');
-  assert.ok(normalized.includes("name: 'Report', headers, rows, moneyColumns, numberColumns,"), 'XLSX sheet must receive the full row array and its column formats');
+  assert.ok(normalized.includes("name: 'Report', headers, rows, moneyColumns, numberColumns, percentColumns, dateColumns,"), 'XLSX sheet must receive the full row array and every detected column format');
   assert.ok(view.includes("name: 'About'"), 'XLSX must include report date/filter metadata');
   assert.ok(view.includes('onClick={exportExcel} disabled={!filtered.length || isResultsStale}'));
   assert.ok(view.includes('setXlsxError'), 'XLSX failures must be shown to the user instead of silently failing');
