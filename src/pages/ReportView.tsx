@@ -816,7 +816,13 @@ export default function ReportView() {
           && dataset.rows.some(row => typeof row.values[index] === 'string' && /^-?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?%$/.test(row.values[index].trim())),
         )
         .map(({ index }) => index);
-      const rows = normalizeReportRowsForExcel(translateRowsForExport(), moneyColumns, numberColumns, percentColumns);
+      const dateColumns = formatHeaders
+        .map((header, index) => ({ header: header.toLowerCase().trim(), index }))
+        .filter(({ header }) =>
+          /^(date(?: & time)?|event date|deduction date|collection date|invoice date|po date|received(?: at| date)?|created(?: at)?|valid until|converted sale date|added|sold|promised|completed|delivered|closed(?: at)?|warranty expires|expiry date|last purchase \\(range\\)|last collection \\(range\\))$/.test(header),
+        )
+        .map(({ index }) => index);
+      const rows = normalizeReportRowsForExcel(translateRowsForExport(), moneyColumns, numberColumns, percentColumns, dateColumns);
       const dateRange = isCurrentSnapshot
         ? 'Current snapshot'
         : (from || 'All recorded dates') + ' to ' + (to || 'No end date');
@@ -828,6 +834,7 @@ export default function ReportView() {
           moneyColumns,
           numberColumns,
           percentColumns,
+          dateColumns,
         },
         {
           name: 'About',
