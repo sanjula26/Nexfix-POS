@@ -14,7 +14,7 @@ test('Report Center keeps all seven categories and every shortcut path is unique
   const labels = [...catalog.matchAll(/label: '([^']+)'/g)].map(match => match[1]);
   const paths = [...catalog.matchAll(/path: '([^']+)'/g)].map(match => match[1]);
   assert.equal(categories.length, 7);
-  assert.equal(labels.length, 56);
+  assert.equal(labels.length, 57);
   assert.equal(new Set(paths).size, paths.length, 'each shortcut must have a unique target');
   assert.ok(categories.includes('Profit & Finance'));
   assert.ok(categories.includes('Customers & Credit'));
@@ -23,6 +23,8 @@ test('Report Center keeps all seven categories and every shortcut path is unique
   assert.ok(catalog.includes("path: '/reports/view/exchange-register'"));
   assert.ok(read('../src/pages/ReportView.tsx').includes("case 'quotation-conversion':"));
   assert.ok(read('../src/pages/ReportView.tsx').includes("case 'exchange-register':"));
+  assert.ok(catalog.includes("path: '/reports/view/held-sales-register'"));
+  assert.ok(read('../src/pages/ReportView.tsx').includes("case 'held-sales-register':"));
 });
 
 test('every detailed Report Center route maps to a ReportView case, with no orphan detail cases', () => {
@@ -33,7 +35,7 @@ test('every detailed Report Center route maps to a ReportView case, with no orph
   const groupBlock = catalog.slice(start, end);
   const routeSlugs = [...groupBlock.matchAll(/path: '\/reports\/view\/([^']+)'/g)].map(match => match[1]).sort();
   const caseSlugs = [...view.matchAll(/case '([^']+)':/g)].map(match => match[1]).sort();
-  assert.equal(routeSlugs.length, 44);
+  assert.equal(routeSlugs.length, 45);
   assert.deepEqual(routeSlugs, caseSlugs);
 });
 
