@@ -206,6 +206,8 @@ test('all report titles, descriptions, shortcut labels and column headings have 
   const groupEnd = catalog.indexOf('\\n  const canOpenReportItem', groupStart);
   assert.ok(groupStart >= 0 && groupEnd > groupStart, 'Report Center groups must exist');
   const groupBlock = catalog.slice(groupStart, groupEnd);
+  for (const match of groupBlock.matchAll(/title:\\s*'([^'\\n]+)'/g)) required.add(match[1]);
+  for (const match of groupBlock.matchAll(/description:\\s*'([^'\\n]+)'/g)) required.add(match[1]);
   for (const match of groupBlock.matchAll(/label:\\s*'([^'\\n]+)'/g)) required.add(match[1]);
   for (const match of groupBlock.matchAll(/detail:\\s*'([^'\\n]+)'/g)) required.add(match[1]);
 
