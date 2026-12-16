@@ -57,9 +57,34 @@ test('exchange refunds are assigned to the exchange date', () => {
   assert.equal(rows[0].netSales, -50);
 });
 
-test('revenue summaries include completed and exchanged bills but exclude refunded and reversed bills', () => {
+test('revenue summaries include completed bills only and exclude fully exchanged, refunded and reversed bills', () => {
   assert.equal(isRevenueBearingSale(makeSale({ status: 'completed' })), true);
-  assert.equal(isRevenueBearingSale(makeSale({ status: 'exchanged' })), true);
+  assert.equal(isRevenueBearingSale(makeSale({ status: 'exchanged' })), false);
   assert.equal(isRevenueBearingSale(makeSale({ status: 'refunded' })), false);
   assert.equal(isRevenueBearingSale(makeSale({ status: 'reversed' })), false);
+});
+
+
+test('fully exchanged original bills are excluded while exchange refunds and replacement sales retain their event dates', () => {
+  const exchangedSale = makeSale({ status: 'exchanged' });
+  const exchangeRefund = {
+    id: 'exchange-refund', exNo: 'EX-001', date: '2026-12-02T09:00:00.000Z',
+    billNo: exchangedSale.billNo, customerName: exchangedSale.customerName, reason: 'Full return',
+    items: [{ productId: 'p1', name: 'Phone', qty: 2, amount: 200 }],
+    refund: 200, additional: 0, by: 'Admin',
+  } as Exchange;
+  const refundRows = buildDailySalesSummary([exchangedSale], [exchangeRefund], '2026-12-01', '2026-12-02');
+  assert.deepEqual(refundRows.map(row => [row.day, row.grossSales, row.refunds, row.netSales, row.bills, row.units]), [
+    ['2026-12-02', 0, 200, -200, 0, 0],
+  ]);
+  const replacementSale = makeSale({
+    id: 'replacement-sale', billNo: 'NFX-002', date: '2026-12-03T10:00:00.000Z',
+    total: 150, subtotal: 150, items: [{ productId: 'p2', name: 'Replacement Phone', qty: 1, price: 150, cost: 90 }], profit: 60,
+  });
+  const replacementRows = buildDailySalesSummary(
+    [exchangedSale, replacementSale], [{ ...exchangeRefund, refund: 0 } as Exchange], '2026-12-01', '2026-12-03',
+  );
+  assert.deepEqual(replacementRows.map(row => [row.day, row.grossSales, row.refunds, row.netSales, row.bills, row.units]), [
+    ['2026-12-03', 150, 0, 150, 1, 1],
+  ]);
 });

@@ -207,7 +207,7 @@ export default function ReportView() {
           { id: 'gross-sales', label: 'Gross bill sales (tax inclusive)', current: comparison.current.grossBillSales, previous: comparison.previous.grossBillSales, previousYear: comparison.previousYear.grossBillSales, unit: 'money' },
           { id: 'refunds', label: 'Recorded refunds / exchange credits', current: comparison.current.refunds, previous: comparison.previous.refunds, previousYear: comparison.previousYear.refunds, unit: 'money' },
           { id: 'net-sales', label: 'Net sales after recorded refunds (tax inclusive)', current: comparison.current.netSales, previous: comparison.previous.netSales, previousYear: comparison.previousYear.netSales, unit: 'money' },
-          { id: 'bills', label: 'Completed / exchanged bills', current: comparison.current.bills, previous: comparison.previous.bills, previousYear: comparison.previousYear.bills, unit: 'count' },
+          { id: 'bills', label: 'Completed bills', current: comparison.current.bills, previous: comparison.previous.bills, previousYear: comparison.previousYear.bills, unit: 'count' },
           { id: 'units', label: 'Units sold', current: comparison.current.units, previous: comparison.previous.units, previousYear: comparison.previousYear.units, unit: 'count' },
           { id: 'average-bill', label: 'Average gross bill value', current: comparison.current.averageGrossBillValue, previous: comparison.previous.averageGrossBillValue, previousYear: comparison.previousYear.averageGrossBillValue, unit: 'money' },
           { id: 'profit', label: 'Recorded gross profit before refund cost adjustments', current: comparison.current.recordedGrossProfit, previous: comparison.previous.recordedGrossProfit, previousYear: comparison.previousYear.recordedGrossProfit, unit: 'money' },
@@ -215,7 +215,7 @@ export default function ReportView() {
         return {
           title: 'Sales Period Comparison',
           description: 'Compare ' + currentLabel + ' with the immediately preceding period (' + previousLabel + ') and same calendar dates last year (' + previousYearLabel + ').',
-          note: 'Gross bill sales include completed and exchanged bills and are tax inclusive. Refunds are grouped by refund event date; recorded exchange credits are included, and legacy fully-refunded bills without refund events are reconciled on the original bill date. Net sales can be negative when refunds in this period relate to earlier sales. Recorded gross profit is saved bill profit and is not reduced by later refund/exchange cost adjustments. The same-period-last-year comparison preserves the selected window length; when a range includes 29 February in a leap year, its prior-year window starts on 28 February and extends by the same number of calendar days.',
+          note: 'Gross bill sales include completed bills only and are tax inclusive. Fully exchanged original bills are excluded because all original items were returned; any replacement is a separate sale. Refunds are grouped by refund event date, and recorded cash exchange refunds are included. Legacy fully-refunded bills without refund events are reconciled on the original bill date. Net sales can be negative when refunds in this period relate to earlier sales. Recorded gross profit is saved bill profit and is not reduced by later partial-refund or partial-exchange cost adjustments. The same-period-last-year comparison preserves the selected window length; when a range includes 29 February in a leap year, its prior-year window starts on 28 February and extends by the same number of calendar days.',
           columns: ['Metric', 'Selected Period (' + currentLabel + ')', 'Previous Period (' + previousLabel + ')', 'Same Period Last Year (' + previousYearLabel + ')', 'YoY Change', 'YoY Change %'],
           rows: metrics.map(metric => {
             const difference = Math.round((metric.current - metric.previousYear) * 100) / 100;
@@ -239,12 +239,12 @@ export default function ReportView() {
         return {
           title: 'Sales & Profit Outlook',
           description: 'A transparent 30/60/90-day calendar-day run-rate projection based on recorded sales in the selected history period.',
-          note: 'This is a baseline estimate, not a seasonal or AI prediction. It uses completed and exchanged bills and their saved sale totals / recorded gross profit; refunded and reversed bills are excluded. Later refund and exchange events are not deducted from forecast profit because the POS does not store a reliable returned-item cost/profit adjustment. Operating expenses, future purchases, tax, stockout effects, promotions and seasonal patterns are not forecast. Use a longer history and review the confidence label before making buying or staffing decisions.',
+          note: 'This is a baseline estimate, not a seasonal or AI prediction. It uses completed bills and their saved sale totals / recorded gross profit; fully exchanged, refunded and reversed original bills are excluded because returned items are not a sale (replacement items must be processed as a separate sale). Later partial-refund and partial-exchange events are not deducted from forecast profit because the POS does not store a reliable returned-item cost/profit adjustment. Operating expenses, future purchases, tax, stockout effects, promotions and seasonal patterns are not forecast. Use a longer history and review the confidence label before making buying or staffing decisions.',
           columns: ['Metric','Actual in Selected History','Average / Calendar Day','Next 30 Days','Next 60 Days','Next 90 Days','Confidence'],
           rows: [
             {id:'revenue',values:['Recorded bill total excluding tax (shipping included)',money(forecast.actualSalesExTax),money(forecast.averageDailySalesExTax),money(forecast.forecast30DaySalesExTax),money(forecast.forecast60DaySalesExTax),money(forecast.forecast90DaySalesExTax),forecast.confidence]},
             {id:'profit',values:['Recorded gross profit',money(forecast.actualRecordedProfit),money(forecast.averageDailyRecordedProfit),money(forecast.forecast30DayRecordedProfit),money(forecast.forecast60DayRecordedProfit),money(forecast.forecast90DayRecordedProfit),forecast.confidence]},
-            {id:'bills',values:['Completed / exchanged bills',forecast.billCount,forecast.historyDays ? Math.round(forecast.billCount / forecast.historyDays * 100) / 100 : 0,'—','—','—',forecast.confidence]},
+            {id:'bills',values:['Completed bills',forecast.billCount,forecast.historyDays ? Math.round(forecast.billCount / forecast.historyDays * 100) / 100 : 0,'—','—','—',forecast.confidence]},
             {id:'days',values:['Distinct selling days',forecast.sellingDays,'—','—','—','—',forecast.confidence]},
             {id:'history',values:['History calendar days',forecast.historyDays,'—','—','—','—',forecast.confidence]},
             {id:'confidence-reason',values:['Confidence reason',forecast.confidenceReason,'—','—','—','—',forecast.confidence]},
@@ -267,7 +267,7 @@ export default function ReportView() {
       case 'item-sales-date-range':
       case 'item-wise-profits': {
         const items = groupedItems().sort((a,b)=>reportType==='item-wise-profits'?b.profit-a.profit:b.revenue-a.revenue);
-        return { title: reportType === 'item-wise-profits' ? 'Item Wise Profit Report' : reportType === 'item-sales-date-range' ? 'Item Sales — Date Range Report' : 'Item Wise Sales Report', description: 'Product-level totals calculated from completed and exchanged sale lines. Discounts recorded on each line are deducted from sales value.', note: 'Sales Value and Line Gross Profit reflect item-line amounts after line discounts. They exclude bill-level discounts, loyalty value redeemed, trade-in value, shipping and tax; they are not the bill’s final net sales or the recorded sale.profit total.', columns: ['Item','Quantity Sold','Sales Value','Cost Value','Line Gross Profit'], rows: items.map(item=>({id:item.id,values:[item.name,item.qty,money(item.revenue),money(item.cost),money(item.profit)]})) };
+        return { title: reportType === 'item-wise-profits' ? 'Item Wise Profit Report' : reportType === 'item-sales-date-range' ? 'Item Sales — Date Range Report' : 'Item Wise Sales Report', description: 'Product-level totals calculated from completed sale lines. Fully exchanged original bills are excluded; replacement items are recorded as separate sales. Discounts recorded on each line are deducted from sales value.', note: 'Sales Value and Line Gross Profit reflect item-line amounts after line discounts. They exclude bill-level discounts, loyalty value redeemed, trade-in value, shipping and tax; they are not the bill’s final net sales or the recorded sale.profit total.', columns: ['Item','Quantity Sold','Sales Value','Cost Value','Line Gross Profit'], rows: items.map(item=>({id:item.id,values:[item.name,item.qty,money(item.revenue),money(item.cost),money(item.profit)]})) };
       }
       case 'discount-override-review': {
         const rows = buildDiscountOverrideRows(state.sales || [], from, to);
@@ -315,7 +315,7 @@ export default function ReportView() {
           row.profit += sale.profit;
           map.set(key, row);
         });
-        return { title: 'Cashier Performance Report', description: 'Completed and exchanged sales grouped by the cashier recorded on each bill.', columns: ['Cashier', 'Bills', 'Units Sold', 'Sales Value', 'Recorded Profit'], rows: [...map.entries()].sort((a,b)=>b[1].sales-a[1].sales).map(([id,v])=>({id,values:[v.name,v.bills,v.units,money(v.sales),money(v.profit)]})) };
+        return { title: 'Cashier Performance Report', description: 'Completed sales grouped by the cashier recorded on each bill.', columns: ['Cashier', 'Bills', 'Units Sold', 'Sales Value', 'Recorded Profit'], rows: [...map.entries()].sort((a,b)=>b[1].sales-a[1].sales).map(([id,v])=>({id,values:[v.name,v.bills,v.units,money(v.sales),money(v.profit)]})) };
       }
       case 'payment-breakdown': {
         const map = new Map<string, { transactions: number; amount: number }>();
@@ -328,7 +328,7 @@ export default function ReportView() {
             map.set(leg.method, row);
           });
         });
-        return { title: 'Payment Method Breakdown', description: 'Recorded tender amounts from completed and exchanged bills. Split payments are separated by payment leg.', columns: ['Payment Method', 'Payment Legs', 'Recorded Amount'], rows: [...map.entries()].sort((a,b)=>b[1].amount-a[1].amount).map(([method,v])=>({id:method,values:[method.toUpperCase(),v.transactions,money(v.amount)]})) };
+        return { title: 'Payment Method Breakdown', description: 'Recorded tender amounts from completed bills. Fully exchanged original bills are excluded; replacement sales are separate transactions. Split payments are separated by payment leg.', columns: ['Payment Method', 'Payment Legs', 'Recorded Amount'], rows: [...map.entries()].sort((a,b)=>b[1].amount-a[1].amount).map(([method,v])=>({id:method,values:[method.toUpperCase(),v.transactions,money(v.amount)]})) };
       }
       case 'sales-by-hour': {
         const map = new Map<number, { bills: number; sales: number; units: number }>();
@@ -339,7 +339,7 @@ export default function ReportView() {
           row.units += sale.items.reduce((sum,item)=>sum+item.qty,0);
           map.set(hour,row);
         });
-        return { title: 'Sales by Hour Report', description: 'Completed and exchanged sales grouped by the local hour recorded on each bill.', columns: ['Hour', 'Bills', 'Units Sold', 'Sales Value'], rows: [...map.entries()].sort((a,b)=>a[0]-b[0]).map(([hour,v])=>({id:String(hour),values:[String(hour).padStart(2,'0')+':00 – '+String((hour+1)%24).padStart(2,'0')+':00',v.bills,v.units,money(v.sales)]})) };
+        return { title: 'Sales by Hour Report', description: 'Completed sales grouped by the local hour recorded on each bill.', columns: ['Hour', 'Bills', 'Units Sold', 'Sales Value'], rows: [...map.entries()].sort((a,b)=>a[0]-b[0]).map(([hour,v])=>({id:String(hour),values:[String(hour).padStart(2,'0')+':00 – '+String((hour+1)%24).padStart(2,'0')+':00',v.bills,v.units,money(v.sales)]})) };
       }
       case 'profit-and-loss': {
         const report = buildProfitLossReport(state.sales || [], state.expenses || [], from, to);
@@ -386,7 +386,7 @@ export default function ReportView() {
         const report = buildRecordedTaxSummary(state.sales || [], from, to);
         return {
           title: 'Recorded Tax Summary',
-          description: 'A date-range summary of the tax amounts saved on completed and exchanged POS bills.',
+          description: 'A date-range summary of the tax amounts saved on completed POS bills. Fully exchanged original bills are excluded; replacement sales are recorded separately.',
           note: 'This report totals only the Sale.tax values stored on recognized sales. It does not calculate line-level taxable supplies, tax rates, TIN compliance, credit-note/refund tax adjustments or a VAT return. Refunded and reversed bills are excluded; later refunds against older bills do not reduce the originally recorded tax value here. Use this as an operational POS summary only, not for statutory filing.',
           columns: ['Section', 'Date', 'Bill No', 'Customer', 'Cashier', 'Bills', 'Bill Total', 'Recorded Tax'],
           rows: [
@@ -399,17 +399,17 @@ export default function ReportView() {
       case 'date-wise-profits': {
         const map = new Map<string,{sales:number;profit:number;bills:number}>();
         sales.forEach(sale=>{const day=dkey(sale.date);const v=map.get(day)||{sales:0,profit:0,bills:0};v.sales+=sale.total;v.profit+=sale.profit;v.bills+=1;map.set(day,v);});
-        return { title:'Date Wise Profit Report',description:'Recorded sale profit grouped by bill date. Completed and exchanged bills are included.',columns:['Date','Bills','Sales Value','Recorded Profit'],rows:[...map.entries()].sort((a,b)=>a[0].localeCompare(b[0])).map(([day,v])=>({id:day,values:[dateText(day),v.bills,money(v.sales),money(v.profit)]})) };
+        return { title:'Date Wise Profit Report',description:'Recorded sale profit grouped by bill date. Completed bills are included; fully exchanged original bills are excluded.',columns:['Date','Bills','Sales Value','Recorded Profit'],rows:[...map.entries()].sort((a,b)=>a[0].localeCompare(b[0])).map(([day,v])=>({id:day,values:[dateText(day),v.bills,money(v.sales),money(v.profit)]})) };
       }
       case 'member-wise-sales': {
         const map=new Map<string,{name:string;bills:number;units:number;sales:number}>();
         sales.forEach(sale=>{const key=sale.customerId||sale.customerName||'walk-in';const v=map.get(key)||{name:sale.customerName||'Walk-in customer',bills:0,units:0,sales:0};v.bills+=1;v.units+=sale.items.reduce((sum,item)=>sum+item.qty,0);v.sales+=sale.total;map.set(key,v);});
-        return {title:'Member Wise Sales Report',description:'Sales grouped by the customer/member recorded on completed and exchanged bills.',columns:['Customer / Member','Bills','Units','Sales Value'],rows:[...map.entries()].sort((a,b)=>b[1].sales-a[1].sales).map(([id,v])=>({id,values:[v.name,v.bills,v.units,money(v.sales)]}))};
+        return {title:'Member Wise Sales Report',description:'Sales grouped by the customer/member recorded on completed bills. Fully exchanged original bills are excluded.',columns:['Customer / Member','Bills','Units','Sales Value'],rows:[...map.entries()].sort((a,b)=>b[1].sales-a[1].sales).map(([id,v])=>({id,values:[v.name,v.bills,v.units,money(v.sales)]}))};
       }
       case 'category-wise-sales': {
         const map=new Map<string,{qty:number;sales:number;profit:number}>();
         sales.forEach(sale=>sale.items.forEach(item=>{const category=state.products.find(p=>p.id===item.productId)?.category||'Uncategorised';const v=map.get(category)||{qty:0,sales:0,profit:0};v.qty+=item.qty;v.sales+=item.qty*item.price-(item.discount||0);v.profit+=item.qty*(item.price-item.cost)-(item.discount||0);map.set(category,v);}));
-        return {title:'Category Wise Sales Report',description:'Completed and exchanged sale lines grouped by the current product category.',note:'Sales Value and Line Gross Profit reflect item-line amounts after line discounts. They exclude bill-level discounts, loyalty value redeemed, trade-in value, shipping and tax; they are not the bill’s final net sales or the recorded sale.profit total.',columns:['Category','Units Sold','Sales Value','Line Gross Profit'],rows:[...map.entries()].sort((a,b)=>b[1].sales-a[1].sales).map(([id,v])=>({id,values:[id,v.qty,money(v.sales),money(v.profit)]}))};
+        return {title:'Category Wise Sales Report',description:'Completed sale lines grouped by the current product category. Fully exchanged original bills are excluded; replacement sales are separate.',note:'Sales Value and Line Gross Profit reflect item-line amounts after line discounts. They exclude bill-level discounts, loyalty value redeemed, trade-in value, shipping and tax; they are not the bill’s final net sales or the recorded sale.profit total.',columns:['Category','Units Sold','Sales Value','Line Gross Profit'],rows:[...map.entries()].sort((a,b)=>b[1].sales-a[1].sales).map(([id,v])=>({id,values:[id,v.qty,money(v.sales),money(v.profit)]}))};
       }
       case 'supplier-delivery-lead-time': {
         const received = (state.purchases || [])
@@ -467,7 +467,7 @@ export default function ReportView() {
       case 'supplier-wise-sales': {
         const map=new Map<string,{qty:number;sales:number;profit:number}>();
         sales.forEach(sale=>sale.items.forEach(item=>{const product=state.products.find(p=>p.id===item.productId);const supplier=state.suppliers.find(s=>s.id===product?.supplierId)?.name||'Unassigned supplier';const v=map.get(supplier)||{qty:0,sales:0,profit:0};v.qty+=item.qty;v.sales+=item.qty*item.price-(item.discount||0);v.profit+=item.qty*(item.price-item.cost)-(item.discount||0);map.set(supplier,v);}));
-        return {title:'Supplier Wise Sales Report',description:'Completed and exchanged sales grouped by each product’s assigned supplier. This is sales value of those products, not supplier payment history.',note:'Sales Value and Line Gross Profit reflect item-line amounts after line discounts. They exclude bill-level discounts, loyalty value redeemed, trade-in value, shipping and tax; they are not the bill’s final net sales or the recorded sale.profit total.',columns:['Supplier','Units Sold','Sales Value','Line Gross Profit'],rows:[...map.entries()].sort((a,b)=>b[1].sales-a[1].sales).map(([id,v])=>({id,values:[id,v.qty,money(v.sales),money(v.profit)]}))};
+        return {title:'Supplier Wise Sales Report',description:'Completed sales grouped by each product’s assigned supplier. Fully exchanged original bills are excluded; replacement sales are separate. This is sales value of those products, not supplier payment history.',note:'Sales Value and Line Gross Profit reflect item-line amounts after line discounts. They exclude bill-level discounts, loyalty value redeemed, trade-in value, shipping and tax; they are not the bill’s final net sales or the recorded sale.profit total.',columns:['Supplier','Units Sold','Sales Value','Line Gross Profit'],rows:[...map.entries()].sort((a,b)=>b[1].sales-a[1].sales).map(([id,v])=>({id,values:[id,v.qty,money(v.sales),money(v.profit)]}))};
       }
       case 'item-wise-stock': {
         const products=state.products.filter(p=>p.active&&!p.isService).sort((a,b)=>a.name.localeCompare(b.name));
@@ -481,7 +481,7 @@ export default function ReportView() {
         const map=new Map<string,{name:string;received:number;purchaseCost:number;sold:number;salesValue:number;stock:number}>();
         purchases.forEach(purchase=>purchase.items.forEach(item=>{const v=map.get(item.productId)||{name:item.name,received:0,purchaseCost:0,sold:0,salesValue:0,stock:state.products.find(p=>p.id===item.productId)?.stock||0};v.received+=item.qty;v.purchaseCost+=item.qty*item.cost;map.set(item.productId,v);}));
         sales.forEach(sale=>sale.items.forEach(item=>{const v=map.get(item.productId)||{name:item.name,received:0,purchaseCost:0,sold:0,salesValue:0,stock:state.products.find(p=>p.id===item.productId)?.stock||0};v.sold+=item.qty;v.salesValue+=item.qty*item.price-(item.discount||0);map.set(item.productId,v);}));
-        return {title:'GRN And Selling Report',description:'Compares received purchase quantities and completed/exchanged sale quantities for the selected period, alongside current stock.',columns:['Item','Received Qty','Purchase Cost','Sold Qty','Sales Value','Current Stock'],rows:[...map.entries()].sort((a,b)=>a[1].name.localeCompare(b[1].name)).map(([id,v])=>({id,values:[v.name,v.received,money(v.purchaseCost),v.sold,money(v.salesValue),v.stock]}))};
+        return {title:'GRN And Selling Report',description:'Compares received purchase quantities and completed sale quantities for the selected period, alongside current stock. Fully exchanged original bills are excluded; replacement sales are separate.',columns:['Item','Received Qty','Purchase Cost','Sold Qty','Sales Value','Current Stock'],rows:[...map.entries()].sort((a,b)=>a[1].name.localeCompare(b[1].name)).map(([id,v])=>({id,values:[v.name,v.received,money(v.purchaseCost),v.sold,money(v.salesValue),v.stock]}))};
       }
       case 'inventory-movements': {
         const movements = (state.inventoryTransactions || []).filter(tx => inDateRange(tx.occurredAt, from, to)).sort((a,b)=>b.occurredAt.localeCompare(a.occurredAt));

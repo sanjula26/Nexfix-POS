@@ -46,7 +46,7 @@ Status: research-backed implementation plan, reviewed 2026-12-15. This document 
 - New Admin-protected detail report: `/reports/view/sales-profit-forecast`.
 - Report Center shortcut and `Sales Profit Outlook` workbook sheet.
 - Uses a rolling 180-calendar-day baseline in the Report Center workbook; the detail view supports a user-selected history range and defaults to 180 days.
-- Uses completed and exchanged sale records only. Sales value is the saved bill total less saved sale tax (shipping remains included); recorded gross profit uses the saved sale-level profit.
+- Uses completed sale records only. Fully exchanged original bills (all original units returned) are excluded; replacement items must be recorded as separate sales. Sales value is the saved bill total less saved sale tax (shipping remains included); recorded gross profit uses the saved sale-level profit.
 - Projects 30/60/90 days using calendar-day averages. Confidence is High only with at least 180 days and 30 selling days; Medium with 90 days and 12 selling days; Low with 30 days and 6 selling days; otherwise Insufficient History.
 - Explicitly excludes refunded/reversed bills and does not subtract later refund/exchange events from projected profit because returned-item cost/profit adjustments are not reliably stored. It does not forecast operating expenses, tax, future purchases, stockout effects, promotions or seasonality.
 - This is a transparent baseline run-rate estimate, not an AI/seasonal model, net-profit forecast or statutory financial statement.
@@ -55,7 +55,7 @@ Status: research-backed implementation plan, reviewed 2026-12-15. This document 
 
 - Added `buildSalesPeriodComparison` in `src/lib/operationsReports.ts`.
 - Added Admin-only detail route `/reports/view/sales-period-comparison`, Report Center shortcut, Summary metadata and `Sales Period Comparison` XLSX sheet.
-- Compares the selected inclusive calendar-day range with the immediately preceding equal-length range. It reports gross bill sales (tax inclusive), recorded refunds/exchange credits, net sales after recorded refunds, completed/exchanged bill count, units sold, average gross bill value and saved gross profit.
+- Compares the selected inclusive calendar-day range with the immediately preceding equal-length range. It reports completed-bill gross sales (tax inclusive), recorded refunds/exchange credits, net sales after recorded refunds, completed bill count, units sold, average gross bill value and saved gross profit. Fully exchanged original bills are excluded because all original items were returned; replacement sales are separate.
 - Refunds and exchange credits are assigned to their recorded event date; legacy fully-refunded bills without refund records are reconciled on the original bill date using the shared daily sales logic. The previous-period range is displayed explicitly.
 - When the prior period is zero, percentage change is shown as `N/A (base is zero)` rather than Infinity or a misleading percentage.
 - Recorded gross profit is not adjusted for later refund/exchange cost changes because reliable returned-item cost/profit adjustments are not stored. Net sales are tax-inclusive and can be negative when current-period refunds relate to older bills.
@@ -183,7 +183,7 @@ Crystal Reports remains a separate Windows x64/.NET Framework helper integration
 ### Additional data-supported report — Recorded Tax Summary — 2026-12-15
 
 - Added Admin-only **Recorded Tax Summary** at `/reports/view/recorded-tax-summary` and the matching multi-sheet XLSX workbook tab.
-- Uses only the saved `Sale.tax` amount on completed/exchanged bills within the selected date range. Shows total, daily totals and per-bill recorded tax values.
+- Uses only the saved `Sale.tax` amount on completed bills within the selected date range. Fully exchanged original bills are excluded; replacement sales are separate. Shows total, daily totals and per-bill recorded tax values.
 - Refund/reversed bills are excluded; later refund events do not reduce the original recorded tax value in this view. Because line-level VAT rates/categories, taxable base, TIN-compliance metadata and tax adjustments for credit notes/refunds are not reliably stored, this is explicitly an operational POS snapshot and **not** a VAT return, legal tax invoice compliance report or filing calculation.
 - Added regression tests for date-range filtering, completed/exchanged vs refunded/reversed statuses and non-finite tax values.
 

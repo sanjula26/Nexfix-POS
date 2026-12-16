@@ -7,7 +7,7 @@ const sale = (id:string,date:string,total:number,tax:number,status:'completed'|'
   subtotal:total-tax,discount:0,tax,total,payment:'cash' as const,amountPaid:total,change:0,profit:0,status,
 });
 
-test('summarizes only recorded tax on completed and exchanged bills by day',()=>{
+test('summarizes only recorded tax on completed bills by day',()=>{
   const report=buildRecordedTaxSummary([
     sale('A','2026-12-01T10:00:00.000Z',1120,120),
     sale('B','2026-12-01T11:00:00.000Z',560,60),
@@ -15,12 +15,12 @@ test('summarizes only recorded tax on completed and exchanged bills by day',()=>
     sale('D','2026-12-02T12:00:00.000Z',1120,120,'refunded'),
     sale('E','2026-12-03T12:00:00.000Z',1120,120,'reversed'),
   ],'2026-12-01','2026-12-02');
-  assert.equal(report.bills,3);
-  assert.equal(report.billTotal,3920);
-  assert.equal(report.recordedTax,420);
-  assert.equal(report.daily.length,2);
-  assert.deepEqual(report.daily.map(row=>row.recordedTax),[180,240]);
-  assert.equal(report.rows.length,3);
+  assert.equal(report.bills,2);
+  assert.equal(report.billTotal,1680);
+  assert.equal(report.recordedTax,180);
+  assert.equal(report.daily.length,1);
+  assert.deepEqual(report.daily.map(row=>row.recordedTax),[180]);
+  assert.equal(report.rows.length,2);
 });
 
 test('respects an empty date window and safely treats non-finite recorded tax as zero',()=>{

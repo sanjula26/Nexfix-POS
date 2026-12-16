@@ -348,7 +348,7 @@ export default function Reports() {
             ['Sales period comparison window', salesPeriodComparison ? salesPeriodComparison.periodDays : 'Not available', 'Calendar days'],
             ['Sales period comparison current', salesPeriodComparison ? salesPeriodComparison.currentFrom + ' to ' + salesPeriodComparison.currentTo : 'Not available', ''],
             ['Sales period comparison previous', salesPeriodComparison ? salesPeriodComparison.previousFrom + ' to ' + salesPeriodComparison.previousTo : 'Not available', ''],
-            ['Sales scope', 'Completed and exchanged bills included; uses the same report filter as Analytics.', ''],
+            ['Sales scope', 'Completed bills only; fully exchanged original bills are excluded and replacement sales are separate.', ''],
             ['Exchange note', 'Exchange and replacement-sale accounting follows the existing POS report logic; confirm the shop accounting policy before treating this as a statutory total.', ''],
             ['Revenue', safeNumber(A.revenue), 'LKR'],
             ['Recorded gross profit', safeNumber(A.profit), 'LKR'],
@@ -505,7 +505,7 @@ export default function Reports() {
           name: 'Sales Volume Comparison',
           headers: ['Metric', 'Selected Period', 'Previous Equal-Length Period', 'Same Period Last Year', 'YoY Change', 'YoY Change %'],
           rows: salesPeriodComparison ? [
-            ['Completed / exchanged bills', salesPeriodComparison.current.bills, salesPeriodComparison.previous.bills, salesPeriodComparison.previousYear.bills, salesPeriodComparison.current.bills - salesPeriodComparison.previousYear.bills, salesPeriodComparison.previousYear.bills === 0 ? 'N/A (base is zero)' : ((salesPeriodComparison.current.bills - salesPeriodComparison.previousYear.bills) / Math.abs(salesPeriodComparison.previousYear.bills) * 100).toFixed(1) + '%'],
+            ['Completed bills', salesPeriodComparison.current.bills, salesPeriodComparison.previous.bills, salesPeriodComparison.previousYear.bills, salesPeriodComparison.current.bills - salesPeriodComparison.previousYear.bills, salesPeriodComparison.previousYear.bills === 0 ? 'N/A (base is zero)' : ((salesPeriodComparison.current.bills - salesPeriodComparison.previousYear.bills) / Math.abs(salesPeriodComparison.previousYear.bills) * 100).toFixed(1) + '%'],
             ['Units sold', salesPeriodComparison.current.units, salesPeriodComparison.previous.units, salesPeriodComparison.previousYear.units, salesPeriodComparison.current.units - salesPeriodComparison.previousYear.units, salesPeriodComparison.previousYear.units === 0 ? 'N/A (base is zero)' : ((salesPeriodComparison.current.units - salesPeriodComparison.previousYear.units) / Math.abs(salesPeriodComparison.previousYear.units) * 100).toFixed(1) + '%'],
           ] : [['No comparable recorded sales history', '', '', '', '', '']],
           numberColumns: [1, 2, 3, 4],

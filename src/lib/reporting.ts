@@ -3,7 +3,7 @@ import { dkey } from './utils.ts';
 
 /** True only for bill statuses that contribute to recognized sales revenue. */
 export function isRevenueBearingSale(sale: Pick<Sale, 'status'>): boolean {
-  return sale.status === 'completed' || sale.status === 'exchanged';
+  return sale.status === 'completed';
 }
 
 export interface DailySalesSummary {
@@ -44,11 +44,12 @@ export function buildDailySalesSummary(
 
   for (const sale of sales) {
     const saleDay = dkey(sale.date);
-    const includedStatus = sale.status === 'completed' || sale.status === 'exchanged' || sale.status === 'refunded';
+    // Fully exchanged bills have all original items returned; replacements are separate sales.
+    const includedStatus = sale.status === 'completed' || sale.status === 'refunded';
     if (includedStatus && inRange(saleDay, from, to)) {
       const row = getDay(saleDay);
       row.grossSales += amount(sale.total);
-      if (sale.status === 'completed' || sale.status === 'exchanged') {
+      if (sale.status === 'completed') {
         row.bills += 1;
         row.units += sale.items.reduce((sum, item) => sum + amount(item.qty), 0);
         row.recordedProfit += Number(sale.profit) || 0;

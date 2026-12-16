@@ -330,15 +330,15 @@ test('customer sales and returns profile separates invoice sales, refund events,
   const rows = buildCustomerSalesReturnRows(sales, payments, customers, '2026-12-01', '2026-12-10');
   assert.equal(rows.length, 1);
   assert.equal(rows[0].customerName, 'Customer One');
-  assert.equal(rows[0].salesBills, 2);
-  assert.equal(rows[0].unitsSold, 3);
-  assert.equal(rows[0].grossSales, 1400);
+  assert.equal(rows[0].salesBills, 1);
+  assert.equal(rows[0].unitsSold, 2);
+  assert.equal(rows[0].grossSales, 1000);
   assert.equal(rows[0].refundEvents, 1);
   assert.equal(rows[0].refundAmount, 150);
-  assert.equal(rows[0].netSales, 1250);
+  assert.equal(rows[0].netSales, 850);
   assert.equal(rows[0].creditCollections, 150);
   assert.equal(rows[0].currentOutstanding, 700);
-  assert.equal(rows[0].lastPurchaseAt, '2026-12-04T10:00:00.000Z');
+  assert.equal(rows[0].lastPurchaseAt, '2026-12-03T10:00:00.000Z');
   assert.equal(rows[0].lastCollectionAt, '2026-12-09T10:00:00.000Z');
 });
 
@@ -512,7 +512,7 @@ test('sales and profit outlook projects calendar-day run rate and confidence fro
   assert.equal(forecast.confidence, 'high');
 });
 
-test('sales and profit outlook excludes refunded and reversed bills and flags thin history', () => {
+test('sales and profit outlook excludes fully exchanged, refunded and reversed bills and flags thin history', () => {
   const base = {
     id: 'base', billNo: 'BASE', date: '2026-01-01T10:00:00.000Z',
     cashierId: 'cashier', cashierName: 'Cashier', customerName: 'Customer',
@@ -521,6 +521,7 @@ test('sales and profit outlook excludes refunded and reversed bills and flags th
   };
   const forecast = buildSalesProfitForecast([
     {...base, status: 'completed'},
+    {...base, id: 'exchanged', billNo: 'EX', status: 'exchanged', total: 400, profit: 90},
     {...base, id: 'refunded', billNo: 'REF', status: 'refunded'},
     {...base, id: 'reversed', billNo: 'REV', status: 'reversed'},
   ] as Sale[], '2026-01-01', '2026-01-30');
