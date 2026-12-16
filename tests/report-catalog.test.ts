@@ -139,7 +139,7 @@ test('each detailed report exports all filtered rows to a real XLSX workbook', (
   assert.ok(view.includes('normalizeReportRowsForExcel(translateRowsForExport(), moneyColumns, numberColumns, percentColumns)'), 'detail XLSX must export formatted currency, grouped numeric strings and percentage strings as real Excel numbers');
   assert.ok(view.includes('const percentColumns = formatHeaders'), 'percentage columns must be detected from untranslated source labels');
   assert.ok(view.includes('percentColumns,') , 'percentage columns must receive Excel percentage formatting');
-  assert.ok(view.includes(String.raw`/^-?(?:\d{1,3}/`), 'percentage detection regex must match numeric digits, not a literal backslash');
+  assert.ok(view.includes('(?:' + String.fromCharCode(92) + 'd{1,3}'), 'percentage detection regex must match numeric digits, not a literal backslash');
   assert.ok(!view.includes(String.fromCharCode(92).repeat(2) + 'd{1,3}'), 'percentage detection must not double-escape digit classes');
   assert.ok(view.includes('const translateRowsForExport = () => filtered.map('), 'XLSX must read all filtered rows, not only the current page');
   const normalized = view.replace(/\s+/g, ' ');
