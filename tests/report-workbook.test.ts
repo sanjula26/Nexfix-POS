@@ -86,7 +86,7 @@ test('detail report XLSX normalization stores formatted money and grouped quanti
   // Verify the final XLSX cells, not only the intermediate normalization helper.
   const blob = createReportWorkbookBlob([{
     name: 'Report',
-    headers: ['Total (LKR)', 'Refund (LKR)', 'Quantity', 'Status', 'Margin'],
+    headers: ['Total (LKR)', 'Refund (LKR)', 'Quantity', 'Status', 'Margin', 'Invalid Number'],
     rows,
     moneyColumns: [0, 1],
     numberColumns: [2],
