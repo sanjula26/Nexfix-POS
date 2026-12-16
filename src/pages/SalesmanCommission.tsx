@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Download, Users, CalendarDays } from 'lucide-react';
+import { Download, Users } from 'lucide-react';
 import { usePOS } from '../lib/store';
 import { Badge, EmptyState, PageHeading } from '../components/ui';
 import { dkey, downloadFile, fmtRs, fmtDate } from '../lib/utils';
@@ -34,7 +34,7 @@ export default function SalesmanCommission() {
   }), {bills:0,gross:0,discounts:0,net:0,profit:0,credit:0,collected:0}), [rows]);
   const selectedUser = staffById.get(salesman);
   const commissionPct = num(selectedUser?.commissionPct);
-  const commission = rows.reduce((sum,s)=>sum+num(s.total)*num(staffById.get(s.salesmanId || s.cashierId || '')?.commissionPct)/100,0);
+  const commission = useMemo(() => rows.reduce((sum,s)=>sum+num(s.total)*num(staffById.get(s.salesmanId || s.cashierId || '')?.commissionPct)/100,0), [rows, staffById]);
   const exportCsv = () => {
     const data = [
       ['Bill no','Date','Salesman','Gross','Discount','Net','Profit','Credit due','Collected','Commission %','Commission'].map(label=>tReport(label,language)),
