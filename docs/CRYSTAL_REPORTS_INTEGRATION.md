@@ -53,7 +53,6 @@ Do not uninstall an existing Crystal runtime or install a different support pack
 ## Licensing gate — do not skip
 
 SAP's published licensing guidance distinguishes:
-- Runtime embedded in an externally distributed desktop client application with local processing: runtime redistribution is listed as free.
 - For an externally distributed **desktop client application** where the Crystal runtime is installed on each user's PC and report processing is local, SAP lists runtime embedding/redistribution as free (category C), including commercial desktop applications.
 - The separate viewer-license requirement applies to SAP's **server-application** category when third parties directly view .rpt files without editing/refreshing (category E). SAP explicitly classifies applications accessed through Windows Terminal Services, Citrix or Microsoft Remote Desktop as server applications.
 - For server applications where third parties edit or refresh .rpt files in self-service, each named user needs an SAP Crystal Reports licence (category F).
@@ -108,7 +107,8 @@ This clarification is based on the currently published SAP licensing table and i
 - SP40 fixed issues and 64-bit-only runtime change: https://help.sap.com/docs/SUPPORT_CONTENT/crystalreports/6162088275.html
 - Installation best practices (run developer EXE as Administrator; select x64 runtime for x64 app): https://userapps.support.sap.com/sap/support/knowledge/en/2806940
 - Developer installer versus runtime MSI distinction: https://userapps.support.sap.com/sap/support/knowledge/en/2977776
-- Runtime and viewer licensing rules: https://pages.community.sap.com/topics/crystal-reports/visual-studio
+- Runtime redistribution matrix (client vs server application), remote-desktop classification and developer named-user licence: https://pages.community.sap.com/topics/crystal-reports/visual-studio
+- Crystal embedded-engine limit of three simultaneous user requests: https://pages.community.sap.com/topics/crystal-reports/faq
 - Embedded engine request limit and RAS architecture notes: https://pages.community.sap.com/topics/crystal-reports/faq
 
 ## Current verified state
