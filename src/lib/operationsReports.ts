@@ -1,4 +1,4 @@
-import type { Customer, DaySession, Exchange, Expense, Quotation, InventoryUnit, Product, Purchase, PurchaseReturn, RepairJob, ReverseRequest, Sale, Supplier, WarrantyClaim } from './types';
+import type { AppUser, Customer, DaySession, Exchange, Expense, HeldSale, Quotation, InventoryUnit, Product, Purchase, PurchaseReturn, RepairJob, ReverseRequest, Sale, Supplier, WarrantyClaim } from './types';
 import type { CustomerCreditPayment } from './customerCredit.ts';
 import type { SupplierPayment } from './supplierPayments.ts';
 import type { InventoryTransaction } from './inventoryLedger.ts';
@@ -1094,6 +1094,74 @@ export function buildQuotationConversionRows(
       };
     })
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || a.quoteNo.localeCompare(b.quoteNo));
+}
+
+export interface HeldSalesReportRow {
+  id: string;
+  heldAt: string;
+  holdLabel: string;
+  customerName: string;
+  salesmanName: string;
+  itemCount: number;
+  unitsHeld: number;
+  linesDescription: string;
+  lineValueBeforeCartAdjustments: number | null;
+  cartDiscount: number;
+  cartDiscountMode: 'rs' | 'pct';
+  taxPct: number;
+  shipping: number;
+  ageHours: number | null;
+}
+
+/**
+ * Current held-sale queue by hold creation date. This is not an abandoned-sale
+ * or missed-revenue report: held carts remain active until resumed or deleted.
+ */
+export function buildHeldSalesRows(
+  heldSales: readonly HeldSale[],
+  products: readonly Pick<Product, 'id' | 'name'>[],
+  customers: readonly Pick<Customer, 'id' | 'name'>[],
+  users: readonly Pick<AppUser, 'id' | 'name'>[],
+  from: string,
+  to: string,
+  asOf: Date = new Date(),
+): HeldSalesReportRow[] {
+  const productNames = new Map(products.map(product => [product.id, product.name]));
+  const customerNames = new Map(customers.map(customer => [customer.id, customer.name]));
+  const salesmanNames = new Map(users.map(user => [user.id, user.name]));
+
+  return heldSales
+    .filter(held => inRange(held.heldAt, from, to))
+    .map(held => {
+      const lines = held.lines || [];
+      const allPricesKnown = lines.every(line => Number.isFinite(line.price));
+      const lineValue = allPricesKnown
+        ? lines.reduce((sum, line) => sum + Math.max(0, Number(line.price) * safeQty(line.qty) - safeMoney(line.discount)), 0)
+        : null;
+      const heldAtMs = Date.parse(held.heldAt);
+      const ageHours = Number.isFinite(heldAtMs)
+        ? Math.max(0, Math.floor((asOf.getTime() - heldAtMs) / 3600000))
+        : null;
+      return {
+        id: held.id,
+        heldAt: held.heldAt,
+        holdLabel: held.label || 'Held sale',
+        customerName: held.customerId ? customerNames.get(held.customerId) || 'Unknown customer' : 'Walk-in / not selected',
+        salesmanName: held.salesmanId ? salesmanNames.get(held.salesmanId) || 'Unknown salesman' : 'Not assigned',
+        itemCount: lines.length,
+        unitsHeld: lines.reduce((sum, line) => sum + safeQty(line.qty), 0),
+        linesDescription: lines.map(line =>
+          (productNames.get(line.productId) || 'Unknown product') + ' × ' + safeQty(line.qty),
+        ).join(', '),
+        lineValueBeforeCartAdjustments: lineValue === null ? null : Math.round(lineValue * 100) / 100,
+        cartDiscount: safeMoney(held.discount),
+        cartDiscountMode: held.discountMode === 'pct' ? 'pct' : 'rs',
+        taxPct: safeMoney(held.taxPct),
+        shipping: safeMoney(held.shipping),
+        ageHours,
+      };
+    })
+    .sort((a, b) => b.heldAt.localeCompare(a.heldAt) || a.holdLabel.localeCompare(b.holdLabel));
 }
 
 export interface ExchangeRegisterReportRow {
