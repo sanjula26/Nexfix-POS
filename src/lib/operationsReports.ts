@@ -19,10 +19,17 @@ const hoursBetween = (from: string, to: string): number | null => {
   return Math.max(0, Math.round((end - start) / 3600000));
 };
 const daysBetween = (from: string, to: string): number => {
-  const start = new Date(dkey(from) + 'T00:00:00').getTime();
-  const end = new Date(dkey(to) + 'T00:00:00').getTime();
-  if (!Number.isFinite(start) || !Number.isFinite(end)) return 0;
-  return Math.floor((end - start) / 86400000);
+  const startDay = dkey(from);
+  const endDay = dkey(to);
+  if (!startDay || !endDay) return 0;
+  // Compare calendar days in UTC so daylight-saving transitions cannot
+  // turn a one-day interval into 23 or 25 hours in the local timezone.
+  const toUtcDay = (day: string) => Date.UTC(
+    Number(day.slice(0, 4)),
+    Number(day.slice(5, 7)) - 1,
+    Number(day.slice(8, 10)),
+  );
+  return Math.round((toUtcDay(endDay) - toUtcDay(startDay)) / 86400000);
 };
 
 export interface DiscountOverrideReviewRow {
