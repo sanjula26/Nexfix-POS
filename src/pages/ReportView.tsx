@@ -767,6 +767,10 @@ export default function ReportView() {
   })), [pageData.rows, language]);
   const translateRowsForExport = () => filtered.map(row => row.values.map(value => typeof value === 'string' ? tReport(value, language) : value));
   const glossary = buildReportGlossary(dataset);
+  const displayGlossary = glossary.map(item => ({
+    term: tReport(item.term, language),
+    meaning: tReport(item.meaning, language),
+  }));
   const headingTitle = isChangingReport ? tReport('Preparing report...', language) : displayDataset.title;
   const headingDescription = isChangingReport ? tReport('Loading selected report data...', language) : displayDataset.description;
   const exportExcel = () => {
@@ -828,7 +832,7 @@ export default function ReportView() {
   const exportJson=()=>{
     const exportRows = translateRowsForExport();
     downloadFile('NexFix-'+reportType+'-'+exportPeriod+'.json',JSON.stringify({
-      metadata:{report:displayDataset.title,description:displayDataset.description,note:displayDataset.note||null,glossary,reportType,dateRange:isCurrentSnapshot?null:{from:from||null,to:to||null},snapshot:isCurrentSnapshot,generatedAt:new Date().toISOString(),search:deferredSearch.trim()||null,rowCount:filtered.length},
+      metadata:{report:displayDataset.title,description:displayDataset.description,note:displayDataset.note||null,glossary:displayGlossary,reportType,dateRange:isCurrentSnapshot?null:{from:from||null,to:to||null},snapshot:isCurrentSnapshot,generatedAt:new Date().toISOString(),search:deferredSearch.trim()||null,rowCount:filtered.length},
       columns:displayDataset.columns,
       rows:exportRows.map(values=>Object.fromEntries(displayDataset.columns.map((column,index)=>[column,values[index]??null]))),
     },null,2),'application/json;charset=utf-8');
@@ -839,7 +843,7 @@ export default function ReportView() {
     const header=displayDataset.columns.map(column=>'<th>'+htmlEscape(column)+'</th>').join('');
     const body=exportRows.map(values=>'<tr>'+values.map(value=>'<td>'+htmlEscape(value)+'</td>').join('')+'</tr>').join('');
     const note=displayDataset.note?'<p class="note">'+htmlEscape(displayDataset.note)+'</p>':'';
-    const guide=glossary.length?'<section class="guide"><h2>'+htmlEscape(tReport('How to read this report',language))+'</h2><ul>'+glossary.map(item=>'<li><strong>'+htmlEscape(item.term)+':</strong> '+htmlEscape(item.meaning)+'</li>').join('')+'</ul></section>':'';
+    const guide=displayGlossary.length?'<section class="guide"><h2>'+htmlEscape(tReport('How to read this report',language))+'</h2><ul>'+displayGlossary.map(item=>'<li><strong>'+htmlEscape(item.term)+':</strong> '+htmlEscape(item.meaning)+'</li>').join('')+'</ul></section>':'';
     const content='<!doctype html><html lang="'+(language==='si'?'si':'en')+'"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+htmlEscape(displayDataset.title)+'</title><style>body{font:14px Arial,sans-serif;margin:24px;color:#20242b}h1{font-size:22px}p{color:#555}.note{padding:12px;background:#fff8e6;border-left:4px solid #d99a22}.meta{margin:16px 0;padding:12px;background:#f4f6f8;border-radius:8px}.guide{margin:16px 0;padding:12px;background:#f4f6f8;border-radius:8px}.guide h2{font-size:16px}.guide li{margin:6px 0}table{border-collapse:collapse;width:100%;font-size:12px}th,td{border:1px solid #d8dde3;padding:8px;text-align:left;vertical-align:top}th{background:#eef1f5}tr:nth-child(even){background:#fafbfc}@media print{body{margin:8mm}table{font-size:10px}}</style></head><body><h1>'+htmlEscape(displayDataset.title)+'</h1><p>'+htmlEscape(displayDataset.description)+'</p>'+note+guide+'<div class="meta">'+(isCurrentSnapshot?'Current snapshot · Date range not applicable':'Date range: '+htmlEscape(from||'All recorded dates')+' to '+htmlEscape(to||'No end date'))+' · Rows: '+filtered.length+' · Generated: '+htmlEscape(new Date().toLocaleString())+'</div><table><thead><tr>'+header+'</tr></thead><tbody>'+body+'</tbody></table></body></html>';
     downloadFile(filename+'.html',content,'text/html;charset=utf-8');
   };
@@ -863,10 +867,10 @@ export default function ReportView() {
       <div className="card p-3 mb-5 text-sm text-sub">{isCurrentSnapshot ? 'Current snapshot — date range filtering is not available for this report.' : 'Search the currently filtered report rows.'}</div>
       <div className="mb-5 no-print"><SearchInput value={search} onChange={setSearch} placeholder={tReport("Search this report...",language)}/></div>
       {displayDataset.note && <div className="card p-4 mb-5 border-amber-400/40 text-sm text-amber-800">{displayDataset.note}</div>}
-      {glossary.length > 0 && <details className="card p-4 mb-5 no-print">
+      {displayGlossary.length > 0 && <details className="card p-4 mb-5 no-print">
         <summary className="cursor-pointer text-sm font-bold text-ink">{tReport("How to read this report",language)}</summary>
         <dl className="mt-3 grid gap-3 sm:grid-cols-2">
-          {glossary.map(item => <div key={item.term}><dt className="text-xs font-bold text-ink">{item.term}</dt><dd className="mt-1 text-xs text-sub">{item.meaning}</dd></div>)}
+          {displayGlossary.map(item => <div key={item.term}><dt className="text-xs font-bold text-ink">{item.term}</dt><dd className="mt-1 text-xs text-sub">{item.meaning}</dd></div>)}
         </dl>
       </details>}
       <div className={'card overflow-hidden transition-opacity ' + (isResultsStale ? 'opacity-60' : '')} aria-busy={isResultsStale}>
