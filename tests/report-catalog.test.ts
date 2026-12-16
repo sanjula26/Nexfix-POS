@@ -48,4 +48,7 @@ test('commission and future-planning screens are discoverable and keep paginatio
   const view = read('../src/pages/ReportView.tsx');
   assert.ok(view.includes('const toMs = new Date(today + \'T23:59:59.999\').getTime()'));
   assert.ok(view.includes('!isPlanningHistory && <label'), 'future planning must not offer a historical end date when only current stock is available');
+  assert.ok(view.includes('!isPlanningHistory && <button type="button"'), 'future planning must not expose a misleading All Time preset');
+  assert.ok(view.includes('const isResultsStale = isDatasetUpdating || search !== deferredSearch'));
+  assert.ok(view.includes('disabled={!filtered.length || isResultsStale}'), 'exports must not run against stale search results');
 });
