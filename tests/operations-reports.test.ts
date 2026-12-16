@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  buildQuotationConversionRows, buildExchangeRegisterRows,
+  buildHeldSalesRows, buildQuotationConversionRows, buildExchangeRegisterRows,
   buildRepairOperationsRows, buildWarrantyClaimRows, buildWarrantyExpiryRows, getCustomerCreditAgeingBand,
   buildImeiTraceRows, buildDaySessionRows, buildExpenseRows,
   buildCustomerCreditOutstandingRows, buildCustomerCreditCollectionRows, buildCustomerSalesReturnRows, buildCustomerStatementRows, buildSupplierPayableAgeingRows, getSupplierPayableAgeingBand, buildDiscountOverrideRows,
@@ -11,7 +11,7 @@ import {
 } from '../src/lib/operationsReports.ts';
 import type { CustomerCreditPayment } from '../src/lib/customerCredit.ts';
 import type { InventoryTransaction } from '../src/lib/inventoryLedger.ts';
-import type { Customer, DaySession, Exchange, Expense, InventoryUnit, Product, Purchase, PurchaseReturn, Quotation, RepairJob, ReverseRequest, Sale, Supplier, WarrantyClaim } from '../src/lib/types.ts';
+import type { AppUser, Customer, DaySession, Exchange, Expense, HeldSale, InventoryUnit, Product, Purchase, PurchaseReturn, Quotation, RepairJob, ReverseRequest, Sale, Supplier, WarrantyClaim } from '../src/lib/types.ts';
 import type { SupplierPayment } from '../src/lib/supplierPayments.ts';
 import { buildSalesProfitForecast } from '../src/lib/salesProfitForecast.ts';
 
@@ -799,4 +799,60 @@ test('exchange register filters by exchange event date and keeps refund separate
   assert.equal(rows[0].cashRefund, 250);
   assert.equal(rows[0].additionalAmount, 500);
   assert.equal(rows[0].branchId, 'b1');
+});
+
+
+test('held sales register reports current parked carts without mislabelling them as abandoned revenue', () => {
+  const held = [
+    {
+      id:'hold-1', label:'Held · 3 item(s)', heldAt:'2026-12-15T08:00:00.000Z',
+      customerId:'c1', lines:[
+        {productId:'p1',qty:2,price:100,discount:5},
+        {productId:'p2',qty:1,price:50,discount:0},
+      ],
+      discount:10, discountMode:'rs', taxPct:15, shipping:100,
+      salesmanId:'staff-1',
+    },
+    {
+      id:'hold-2', label:'Unpriced cart', heldAt:'2026-11-30T08:00:00.000Z',
+      lines:[{productId:'p1',qty:1}],
+      discount:0, taxPct:0,
+    },
+  ] as HeldSale[];
+  const rows = buildHeldSalesRows(
+    held,
+    [{id:'p1',name:'Phone X'},{id:'p2',name:'Case'}] as Product[],
+    [{id:'c1',name:'Customer One'}] as Customer[],
+    [{id:'staff-1',name:'Salesman One'}] as AppUser[],
+    '2026-12-01',
+    '2026-12-31',
+    new Date('2026-12-16T10:00:00.000Z'),
+  );
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].id, 'hold-1');
+  assert.equal(rows[0].customerName, 'Customer One');
+  assert.equal(rows[0].salesmanName, 'Salesman One');
+  assert.equal(rows[0].itemCount, 2);
+  assert.equal(rows[0].unitsHeld, 3);
+  assert.equal(rows[0].linesDescription, 'Phone X × 2, Case × 1');
+  assert.equal(rows[0].lineValueBeforeCartAdjustments, 245);
+  assert.equal(rows[0].cartDiscount, 10);
+  assert.equal(rows[0].cartDiscountMode, 'rs');
+  assert.equal(rows[0].taxPct, 15);
+  assert.equal(rows[0].shipping, 100);
+  assert.equal(rows[0].ageHours, 50);
+});
+
+test('held sales register leaves estimated line value blank when saved item price is missing', () => {
+  const rows = buildHeldSalesRows(
+    [{
+      id:'hold-unpriced', label:'Unpriced', heldAt:'2026-12-15T08:00:00.000Z',
+      lines:[{productId:'p1',qty:1}], discount:0, taxPct:0,
+    }] as HeldSale[],
+    [{id:'p1',name:'Phone X'}] as Product[],
+    [], [],
+    '', '',
+    new Date('2026-12-16T08:00:00.000Z'),
+  );
+  assert.equal(rows[0].lineValueBeforeCartAdjustments, null);
 });
