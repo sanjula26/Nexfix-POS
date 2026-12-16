@@ -154,6 +154,11 @@ test('commission and future-planning screens are discoverable and keep paginatio
   assert.ok(commissionPage.includes('pageData.rows.map'));
   assert.ok(commissionPage.includes('useReportLanguage'));
   assert.ok(commissionPage.includes('...rows.map(s=>[s.billNo'), 'CSV must export all filtered bills, not only the visible page');
+  assert.ok(commissionPage.includes(".filter(s => s.status === 'completed')"), 'fully exchanged original bills must not be counted as commissionable sales');
+  assert.ok(commissionPage.includes('const exportExcel = () =>'));
+  assert.ok(commissionPage.includes('rows: rows.map(s => {'), 'commission XLSX must export all filtered rows, not only the current page');
+  assert.ok(commissionPage.includes("import { createReportWorkbookBlob } from '../lib/reportWorkbook'"));
+  assert.ok(commissionPage.includes("import { downloadXlsx } from 'excel-bridge'"));
   assert.ok(commissionPage.includes('staffById'), 'commission lookups must use the indexed staff map');
   assert.ok(catalog.includes("path: '/reports/view/future-planning'"));
   const view = read('../src/pages/ReportView.tsx');
