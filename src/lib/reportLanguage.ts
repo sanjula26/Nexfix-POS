@@ -689,6 +689,7 @@ const translations: Record<string, string> = Object.fromEntries([
   ["Preparing report...","වාර්තාව සකස් කරමින්..."],
   ["Loading selected report data...","තෝරාගත් වාර්තාවේ දත්ත පූරණය කරමින්..."],
 
+  ["LKR", "ශ්‍රී ලංකා රුපියල්"],
 ]) as Record<string, string>;
 
 export const tReport = (value: string, language: ReportLanguage): string =>
