@@ -40,6 +40,21 @@ test('every detailed Report Center route maps to a ReportView case, with no orph
   assert.deepEqual(routeSlugs, caseSlugs);
 });
 
+test('Report Center date range memo only tracks date-bearing data and system-start settings', () => {
+  const reports = read('../src/pages/Reports.tsx');
+  assert.ok(reports.includes('const reportSystemStartDate = useMemo('));
+  for (const dependency of [
+    'state.sales', 'state.purchases', 'state.expenses', 'state.products',
+    'state.customers', 'state.suppliers', 'state.units', 'state.repairs',
+    'state.warrantyClaims', 'state.purchaseReturns', 'state.grns',
+    'state.settings.systemStartDate',
+  ]) {
+    assert.ok(reports.includes(dependency), 'system start date must refresh when ' + dependency + ' changes');
+  }
+  assert.ok(reports.includes('[period, custom, reportSystemStartDate]'));
+  assert.ok(!reports.includes('[period, custom, state]'), 'unrelated POS state updates must not invalidate the date range memo');
+});
+
 test('daily analytics chart is windowed while the workbook retains the full daily range', () => {
   const reports = read('../src/pages/Reports.tsx');
   const series = read('../src/lib/dailyReportSeries.ts');
