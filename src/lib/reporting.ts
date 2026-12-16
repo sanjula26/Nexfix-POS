@@ -46,7 +46,7 @@ export function buildDailySalesSummary(
     const saleDay = dkey(sale.date);
     // Fully exchanged bills have all original items returned; replacements are separate sales.
     const includedStatus = sale.status === 'completed' || sale.status === 'refunded';
-    if (includedStatus && inRange(saleDay, from, to)) {
+    if (saleDay && includedStatus && inRange(saleDay, from, to)) {
       const row = getDay(saleDay);
       row.grossSales += amount(sale.total);
       if (sale.status === 'completed') {
