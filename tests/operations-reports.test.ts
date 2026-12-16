@@ -797,6 +797,6 @@ test('exchange register filters by exchange event date and keeps refund separate
   assert.equal(rows[0].returnedUnits, 3);
   assert.equal(rows[0].returnedItems, 'Phone × 1, Case × 2');
   assert.equal(rows[0].cashRefund, 250);
-  assert.equal(rows[0].additionalCollected, 500);
+  assert.equal(rows[0].additionalAmount, 500);
   assert.equal(rows[0].branchId, 'b1');
 });
