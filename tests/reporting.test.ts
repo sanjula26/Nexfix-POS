@@ -3,7 +3,7 @@ import test from 'node:test';
 import { buildDailySalesSummary, buildPaymentMethodSummary, isRevenueBearingSale } from '../src/lib/reporting.ts';
 import { buildProfitLossReport } from '../src/lib/profitLossReport.ts';
 import { buildSalesProfitForecast } from '../src/lib/salesProfitForecast.ts';
-import { dkey } from '../src/lib/utils.ts';
+import { dkey, PAYMENT_LABEL } from '../src/lib/utils.ts';
 import type { Exchange, Expense, Sale, SaleRefund } from '../src/lib/types.ts';
 
 const makeSale = (overrides: Partial<Sale> = {}): Sale => ({
@@ -161,11 +161,17 @@ test('payment method summary uses actual single and split tender legs, with lega
       id: 'split-payment', total: 1000, amountPaid: 1000, payment: 'cash',
       payments: [{ method: 'cash', amount: 600 }, { method: 'card', amount: 400 }],
     }),
+    makeSale({
+      id: 'online-transfer', total: 750, amountPaid: 750, payment: 'online_transfer',
+      payments: [{ method: 'online_transfer', amount: 750 }],
+    }),
     makeSale({ id: 'legacy-cash', total: 250, amountPaid: 250, payment: 'cash', payments: undefined }),
   ]);
 
   assert.deepEqual(rows, [
+    { method: 'online_transfer', transactions: 1, amount: 750 },
     { method: 'cash', transactions: 3, amount: 1250 },
     { method: 'card', transactions: 1, amount: 400 },
   ]);
+  assert.equal(PAYMENT_LABEL.online_transfer, 'ONLINE TRANSFER');
 });

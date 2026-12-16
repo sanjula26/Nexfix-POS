@@ -3,7 +3,7 @@ import { useParams } from 'react-router-dom';
 import { Download, FileBarChart } from 'lucide-react';
 import { usePOS } from '../lib/store';
 import { EmptyState, PageHeading, SearchInput } from '../components/ui';
-import { dkey, downloadFile, fmtDate, fmtRs } from '../lib/utils';
+import { dkey, downloadFile, fmtDate, fmtRs, PAYMENT_LABEL } from '../lib/utils';
 import { getEffectiveSystemStartDate } from '../lib/systemStart';
 import { useReportLanguage, tReport } from '../lib/reportLanguage';
 import { paginateReportRows } from '../lib/reportPagination';
@@ -365,7 +365,7 @@ export default function ReportView() {
       }
       case 'payment-breakdown': {
         const rows = buildPaymentMethodSummary(sales);
-        return { title: 'Payment Method Breakdown', description: 'Recorded tender amounts from completed bills. Fully exchanged original bills are excluded; replacement sales are separate transactions. Split payments are separated by payment leg.', columns: ['Payment Method', 'Payment Legs', 'Recorded Amount'], rows: rows.map(row => ({ id: row.method, values: [row.method.toUpperCase(), row.transactions, money(row.amount)] })) };
+        return { title: 'Payment Method Breakdown', description: 'Recorded tender amounts from completed bills. Fully exchanged original bills are excluded; replacement sales are separate transactions. Split payments are separated by payment leg.', columns: ['Payment Method', 'Payment Legs', 'Recorded Amount'], rows: rows.map(row => ({ id: row.method, values: [PAYMENT_LABEL[row.method] || row.method.toUpperCase(), row.transactions, money(row.amount)] })) };
       }
       case 'sales-by-hour': {
         const map = new Map<number, { bills: number; sales: number; units: number }>();

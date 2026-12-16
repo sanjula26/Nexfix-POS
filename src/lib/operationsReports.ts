@@ -4,7 +4,7 @@ import type { SupplierPayment } from './supplierPayments.ts';
 import type { InventoryTransaction } from './inventoryLedger.ts';
 import { getOpenCreditInvoiceBalance } from './customerCredit.ts';
 import { buildDailySalesSummary, isRevenueBearingSale } from './reporting.ts';
-import { dkey } from './utils.ts';
+import { dkey, PAYMENT_LABEL } from './utils.ts';
 
 const inRange = (value: string, from: string, to: string) => {
   const day = dkey(value);
@@ -189,8 +189,8 @@ export function buildCustomerCreditCollectionRows(
     const allocations = payment.allocations || [];
     const allocatedAmount = allocations.reduce((sum, allocation) => sum + safeMoney(allocation.amount), 0);
     const tenderLegs = payment.methods?.length ? payment.methods : [{ method: payment.method, amount: payment.amount }];
-    const methods = [...new Set(tenderLegs.map(leg => leg.method))].join(' + ') || payment.method;
-    const tenderBreakdown = tenderLegs.map(leg => `${leg.method.toUpperCase()} ${safeMoney(leg.amount).toFixed(2)}`).join(' + ');
+    const methods = [...new Set(tenderLegs.map(leg => PAYMENT_LABEL[leg.method] || leg.method.toUpperCase()))].join(' + ') || PAYMENT_LABEL[payment.method] || payment.method;
+    const tenderBreakdown = tenderLegs.map(leg => `${PAYMENT_LABEL[leg.method] || leg.method.toUpperCase()} ${safeMoney(leg.amount).toFixed(2)}`).join(' + ');
     return {
       id: payment.id,
       receiptNo: payment.id.slice(0, 12).toUpperCase(),
@@ -277,14 +277,14 @@ export function buildCustomerStatementRows(
       id: sale.id + ':invoice', date: sale.date, customerId: sale.customerId,
       customerName: sale.customerName || 'Unknown customer', eventType: 'Invoice',
       reference: sale.billNo, debit: safeMoney(sale.total), credit: 0,
-      paymentMethod: sale.payment || 'Unspecified', recordedBy: sale.cashierName || 'Unassigned',
+      paymentMethod: PAYMENT_LABEL[sale.payment] || sale.payment || 'Unspecified', recordedBy: sale.cashierName || 'Unassigned',
       note: 'Completed POS invoice',
     });
     if (safeMoney(sale.amountPaid) > 0) rows.push({
       id: sale.id + ':initial-payment', date: sale.date, customerId: sale.customerId,
       customerName: sale.customerName || 'Unknown customer', eventType: 'Initial payment',
       reference: sale.billNo, debit: 0, credit: safeMoney(sale.amountPaid),
-      paymentMethod: (sale.payments || []).map(leg => leg.method).filter(Boolean).join(' + ') || sale.payment || 'Unspecified',
+      paymentMethod: (sale.payments || []).map(leg => PAYMENT_LABEL[leg.method] || leg.method).filter(Boolean).join(' + ') || PAYMENT_LABEL[sale.payment] || sale.payment || 'Unspecified',
       recordedBy: sale.cashierName || 'Unassigned', note: 'Initial amount recorded on invoice',
     });
   }
@@ -295,7 +295,7 @@ export function buildCustomerStatementRows(
       id: payment.id + ':' + allocation.saleId, date: payment.date, customerId: payment.customerId,
       customerName: 'Customer ' + payment.customerId, eventType: 'Allocated credit collection',
       reference: allocation.billNo || allocation.saleId, debit: 0, credit: safeMoney(allocation.amount),
-      paymentMethod: payment.methods?.map(leg => leg.method).filter(Boolean).join(' + ') || payment.method,
+      paymentMethod: payment.methods?.map(leg => PAYMENT_LABEL[leg.method] || leg.method).filter(Boolean).join(' + ') || PAYMENT_LABEL[payment.method] || payment.method,
       recordedBy: payment.by || 'Unassigned', note: payment.note || 'Allocated to invoice',
     });
     const allocated = allocations.reduce((sum, item) => sum + safeMoney(item.amount), 0);
@@ -304,7 +304,7 @@ export function buildCustomerStatementRows(
       id: payment.id + ':unallocated', date: payment.date, customerId: payment.customerId,
       customerName: 'Customer ' + payment.customerId, eventType: 'Unallocated credit collection',
       reference: payment.id.slice(0, 12).toUpperCase(), debit: 0, credit: unallocated > 0.009 ? unallocated : safeMoney(payment.amount),
-      paymentMethod: payment.methods?.map(leg => leg.method).filter(Boolean).join(' + ') || payment.method,
+      paymentMethod: payment.methods?.map(leg => PAYMENT_LABEL[leg.method] || leg.method).filter(Boolean).join(' + ') || PAYMENT_LABEL[payment.method] || payment.method,
       recordedBy: payment.by || 'Unassigned', note: payment.note || 'Legacy / unallocated settlement; not assigned to an invoice',
     });
   }

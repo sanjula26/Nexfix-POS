@@ -1476,7 +1476,7 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
     const rawMethods: PaymentLeg[] = Array.isArray(p.methods) && p.methods.length
       ? p.methods.map(leg => ({ method: leg.method, amount: Math.round(Number(leg.amount) * 100) / 100 }))
       : [{ method: p.method, amount }];
-    const validMethods = new Set<Exclude<PaymentMethod, 'credit'>>(['cash', 'card', 'bank', 'mobile']);
+    const validMethods = new Set<Exclude<PaymentMethod, 'credit'>>(['cash', 'card', 'bank', 'online_transfer', 'mobile']);
     if (rawMethods.some(leg => !validMethods.has(leg.method as Exclude<PaymentMethod, 'credit'>) || !Number.isFinite(leg.amount) || leg.amount <= 0)
       || Math.abs(rawMethods.reduce((sum, leg) => sum + leg.amount, 0) - amount) > 0.009) {
       return deny('Payment split is invalid. Cash + Card (and any other tender legs) must equal the amount being collected.', 'Blocked settlement with invalid or mismatched tender amounts');
@@ -1696,7 +1696,7 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
       ? s.users.find(u => u.id === input.salesmanId && u.active)
       : undefined;
     const byUser = salesman || user;
-    const validPaymentMethods = new Set<PaymentMethod>(['cash', 'card', 'bank', 'mobile', 'credit']);
+    const validPaymentMethods = new Set<PaymentMethod>(['cash', 'card', 'bank', 'online_transfer', 'mobile', 'credit']);
     if (!validPaymentMethods.has(input.payment)) return null;
     const rawLegs = Array.isArray(input.payments) ? input.payments : [];
     if (rawLegs.some(l => !l || !validPaymentMethods.has(l.method) || !Number.isFinite(l.amount) || l.amount < 0)) return null;

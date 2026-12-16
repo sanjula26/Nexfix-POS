@@ -14,7 +14,7 @@ import { usePOS } from '../lib/store';
 import ReportPrintButton from '../components/ReportPrintButton';
 import { Badge, Avatar, EmptyState } from '../components/ui';
 import DatePicker from '../components/DatePicker';
-import { fmtRs, fmtNum, dkey, downloadFile, periodRange, inRange, PeriodKey } from '../lib/utils';
+import { fmtRs, fmtNum, dkey, downloadFile, periodRange, inRange, PAYMENT_LABEL, PeriodKey } from '../lib/utils';
 import { buildInventoryIntelligence } from '../lib/inventoryIntelligence';
 import { getEffectiveSystemStartDate } from '../lib/systemStart';
 import { buildFuturePlanning } from '../lib/futurePlanning';
@@ -189,7 +189,7 @@ export default function Reports() {
   }, [salesA]);
 
   const paySplit = useMemo(() => buildPaymentMethodSummary(salesA)
-    .map(row => ({ name: row.method.toUpperCase(), value: Math.round(row.amount) })), [salesA]);
+    .map(row => ({ name: PAYMENT_LABEL[row.method] || row.method.toUpperCase(), value: Math.round(row.amount) })), [salesA]);
 
   // PHASE1_MACHINE_REPORTS_V1
   const machineRows = useMemo(() => {
@@ -457,7 +457,7 @@ export default function Reports() {
         {
           name: 'Payment Breakdown',
           headers: ['Payment Method', 'Amount (LKR)'],
-          rows: paymentSummary.map(row => [row.method.toUpperCase(), safeNumber(row.amount)]),
+          rows: paymentSummary.map(row => [PAYMENT_LABEL[row.method] || row.method.toUpperCase(), safeNumber(row.amount)]),
           moneyColumns: [1],
         },
         {
