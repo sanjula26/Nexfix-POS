@@ -21,7 +21,7 @@ import {
   buildCustomerCreditOutstandingRows, buildCustomerCreditCollectionRows, buildCustomerSalesReturnRows, buildCustomerStatementRows, buildDiscountOverrideRows,
   buildRefundReversalRows,
   buildStockAdjustmentRows,
-  buildQuotationConversionRows, buildExchangeRegisterRows,
+  buildHeldSalesRows, buildQuotationConversionRows, buildExchangeRegisterRows,
   buildRepairPartsConsumptionRows, getCustomerCreditAgeingBand, buildSupplierPayableAgeingRows, buildSupplierAccountStatementRows, buildSalesPeriodComparison, buildCashierPeriodComparison,
 } from '../lib/operationsReports';
 
@@ -412,6 +412,26 @@ export default function ReportView() {
           ],
         };
       }
+      case 'held-sales-register': {
+        const rows = buildHeldSalesRows(
+          state.held || [], state.products || [], state.customers || [], state.users || [],
+          from, to, reportNow,
+        );
+        return {
+          title: 'Held Sales Register',
+          description: 'Current parked POS carts that are still available to resume, grouped by the date they were held.',
+          note: 'This is an active held-cart queue, not an abandoned-sale or missed-revenue report. Resumed or deleted carts are removed from the queue. Line value is before cart-level discount, tax, shipping, loyalty redemption and trade-in adjustments. HeldSale does not store branch ID or a completed payment confirmation, so this report cannot provide branch attribution or booked revenue.',
+          columns: ['Held At','Hold Label','Customer','Salesman','Items','Units Held','Item Lines','Line Value Before Cart Adjustments','Cart Discount','Discount Mode','Tax %','Shipping','Hold Age (Hours)'],
+          rows: rows.map(row => ({ id: row.id, values: [
+            dateText(row.heldAt), row.holdLabel, row.customerName, row.salesmanName,
+            row.itemCount, row.unitsHeld, row.linesDescription || '—',
+            row.lineValueBeforeCartAdjustments === null ? 'Not priced' : money(row.lineValueBeforeCartAdjustments),
+            row.cartDiscountMode === 'pct' ? row.cartDiscount + '%' : money(row.cartDiscount),
+            row.cartDiscountMode === 'pct' ? 'Percent' : 'LKR',
+            row.taxPct, money(row.shipping), row.ageHours ?? '—',
+          ] })),
+        };
+      }
       case 'quotation-conversion': {
         const rows = buildQuotationConversionRows(
           state.quotations || [], state.sales || [], from, to, reportNow,
@@ -721,7 +741,7 @@ export default function ReportView() {
       default:
         return {title:'Report not found',description:'Choose a report from the Report Center.',columns:['Status'],rows:[]};
     }
-  }, [deferredFrom,deferredTo,deferredReportType,state.customers,state.customerCreditPayments,state.exchanges,state.expenses,state.inventoryTransactions,state.products,state.purchaseReturns,state.purchases,state.repairs,state.reverseRequests,state.audit,state.sales,state.sessions,state.supplierPayments,state.suppliers,state.units,state.warrantyClaims,state.quotations,today]);
+  }, [deferredFrom,deferredTo,deferredReportType,state.customers,state.customerCreditPayments,state.exchanges,state.expenses,state.inventoryTransactions,state.products,state.purchaseReturns,state.purchases,state.repairs,state.reverseRequests,state.audit,state.sales,state.sessions,state.supplierPayments,state.suppliers,state.units,state.warrantyClaims,state.quotations,state.held,state.users,today]);
 
   const displayDataset = useMemo<Dataset>(() => ({
     ...dataset,
