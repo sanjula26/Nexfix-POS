@@ -114,3 +114,24 @@ test('allocates legacy exchange returns once across duplicate product lines', ()
   );
   assert.equal(result.rows[0].unitsSold, 1);
 });
+
+test('legacy returns are isolated by bill when the same product appears in many sales', () => {
+  const legacyExchange = {
+    id: 'ex-legacy-b1', exNo: 'EX-B1', date: '2026-12-12T10:00:00.000Z', billNo: 'B1',
+    customerName: 'Customer', reason: 'Legacy return without item index',
+    items: [{ productId: 'p1', name: 'Laptop Charger', qty: 1, amount: 1500 }],
+    refund: 0, additional: 0, by: 'Admin',
+  } as Exchange;
+  const result = buildFuturePlanning(
+    [product()],
+    [
+      sale({ id: 's1', billNo: 'B1', items: [{ productId: 'p1', name: 'Laptop Charger', qty: 2, price: 1500, cost: 1000 }] }),
+      sale({ id: 's2', billNo: 'B2', items: [{ productId: 'p1', name: 'Laptop Charger', qty: 2, price: 1500, cost: 1000 }] }),
+    ],
+    [legacyExchange],
+    new Date('2026-12-15T12:00:00.000Z'),
+    90,
+  );
+  assert.equal(result.rows[0].unitsSold, 3);
+  assert.equal(result.rows[0].revenue, 4500);
+});
