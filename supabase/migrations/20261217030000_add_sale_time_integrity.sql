@@ -62,6 +62,51 @@ create index if not exists idx_sales_shop_client_bill_no
   on public.sales(shop_id, client_bill_no)
   where client_bill_no is not null;
 
+create index if not exists idx_sales_shop_branch_business_date
+  on public.sales(shop_id, branch_id, business_date desc);
+
+-- Owner Web branch aggregates must use the same persisted business date as POS reports.
+create or replace function public.get_owner_branch_daily_sales(
+  p_shop_id uuid,
+  p_from date,
+  p_to date,
+  p_branch_id uuid default null
+)
+returns table(branch_id uuid, sale_date date, completed_sales_count bigint, gross_total numeric)
+language plpgsql
+security invoker
+set search_path = ''
+as $function$
+begin
+  if auth.uid() is null then raise exception 'Authentication required'; end if;
+  if p_shop_id is null or p_from is null or p_to is null or p_from > p_to then
+    raise exception 'Shop and valid date range are required';
+  end if;
+  if p_to - p_from > 365 then raise exception 'Date range must be 366 days or less'; end if;
+  if not exists (
+    select 1 from public.shop_memberships m
+    where m.shop_id = p_shop_id and m.user_id = auth.uid() and m.active
+  ) then raise exception 'Active shop membership required'; end if;
+  if p_branch_id is not null and not exists (
+    select 1 from public.branches b
+    where b.id = p_branch_id and b.shop_id = p_shop_id and b.active
+  ) then raise exception 'Selected branch is unavailable for this shop'; end if;
+
+  return query
+  select s.branch_id, s.business_date,
+         count(*)::bigint, coalesce(sum(s.total), 0)::numeric
+  from public.sales s
+  where s.shop_id = p_shop_id
+    and s.status = 'completed'
+    and s.business_date between p_from and p_to
+    and (p_branch_id is null or s.branch_id = p_branch_id)
+  group by s.branch_id, s.business_date
+  order by s.business_date, s.branch_id;
+end;
+$function$;
+revoke all on function public.get_owner_branch_daily_sales(uuid,date,date,uuid) from public, anon;
+grant execute on function public.get_owner_branch_daily_sales(uuid,date,date,uuid) to authenticated;
+
 -- Keep old desktop clients safe. Any sale inserted through an older RPC gets a
 -- shop-timezone business date and is explicitly labelled as server-recorded legacy.
 create or replace function private.set_sale_time_integrity_defaults()
@@ -106,6 +151,108 @@ drop trigger if exists trg_sales_time_integrity_defaults on public.sales;
 create trigger trg_sales_time_integrity_defaults
 before insert on public.sales
 for each row execute function private.set_sale_time_integrity_defaults();
+
+-- Keep the Owner Web daily aggregate aligned with the persisted shop business date.
+-- The existing read RPC still performs the membership-checked refresh; only its
+-- private implementation and the best-effort trigger are switched off created_at.
+create or replace function private.sync_owner_daily_sales()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $function$
+declare
+  old_day date;
+  new_day date;
+begin
+  begin
+    if TG_OP <> 'INSERT' then
+      old_day := OLD.business_date;
+      perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(OLD.shop_id::text, 0));
+      if OLD.status = 'completed' then
+        update public.owner_daily_sales as ods
+           set completed_sales_count = greatest(0, ods.completed_sales_count - 1),
+               gross_total = case
+                 when ods.completed_sales_count <= 1 then 0
+                 else ods.gross_total - coalesce(OLD.total, 0)
+               end,
+               updated_at = now()
+         where ods.shop_id = OLD.shop_id and ods.sale_date = old_day;
+      end if;
+    end if;
+
+    if TG_OP <> 'DELETE' then
+      new_day := NEW.business_date;
+      if TG_OP = 'INSERT' then
+        perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(NEW.shop_id::text, 0));
+      elsif NEW.shop_id is distinct from OLD.shop_id then
+        perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(NEW.shop_id::text, 0));
+      end if;
+      if NEW.status = 'completed' then
+        insert into public.owner_daily_sales(shop_id, sale_date, completed_sales_count, gross_total, updated_at)
+        values (NEW.shop_id, new_day, 1, coalesce(NEW.total, 0), now())
+        on conflict (shop_id, sale_date) do update
+          set completed_sales_count = public.owner_daily_sales.completed_sales_count + 1,
+              gross_total = public.owner_daily_sales.gross_total + excluded.gross_total,
+              updated_at = now();
+      end if;
+    end if;
+  exception when others then
+    raise warning 'Owner daily sales aggregate update failed; read fallback will rebuild it: %', SQLERRM;
+  end;
+
+  if TG_OP = 'DELETE' then return OLD; end if;
+  return NEW;
+end;
+$function$;
+
+drop trigger if exists trg_sync_owner_daily_sales on public.sales;
+create trigger trg_sync_owner_daily_sales
+after insert or update of shop_id, status, created_at, total, business_date or delete
+on public.sales
+for each row execute function private.sync_owner_daily_sales();
+
+create or replace function private.refresh_owner_daily_sales(
+  p_shop_id uuid,
+  p_from date,
+  p_to date
+)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $function$
+begin
+  if auth.uid() is null then
+    raise exception 'Authentication required' using errcode = '42501';
+  end if;
+  if p_shop_id is null or not private.is_shop_member(p_shop_id) then
+    raise exception 'Unauthorized shop' using errcode = '42501';
+  end if;
+  if p_from is null or p_to is null or p_from > p_to then
+    raise exception 'Invalid date range';
+  end if;
+  if p_to - p_from > 365 then
+    raise exception 'Date range cannot exceed 366 days';
+  end if;
+
+  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(p_shop_id::text, 0));
+  delete from public.owner_daily_sales as ods
+   where ods.shop_id = p_shop_id and ods.sale_date between p_from and p_to;
+
+  insert into public.owner_daily_sales(shop_id, sale_date, completed_sales_count, gross_total, updated_at)
+  select s.shop_id,
+         s.business_date,
+         count(*)::bigint,
+         coalesce(sum(s.total), 0),
+         now()
+  from public.sales s
+  where s.shop_id = p_shop_id
+    and s.status = 'completed'
+    and s.business_date between p_from and p_to
+  group by s.shop_id, s.business_date;
+end;
+$function$;
 
 -- New RPC keeps the existing device/branch/member authorization boundary by
 -- delegating the sale itself to the already-guarded device-bound RPC.
@@ -203,11 +350,11 @@ begin
   set client_created_at = coalesce(s.client_created_at, p_client_created_at),
       client_timezone = coalesce(s.client_timezone, nullif(btrim(p_client_timezone), '')),
       client_bill_no = coalesce(s.client_bill_no, nullif(btrim(p_client_bill_no), '')),
-      business_timezone = v_timezone,
+      business_timezone = coalesce(s.business_timezone, v_timezone),
       business_date = case
         when s.time_source = 'legacy_server_recorded'
          and p_time_source = 'offline_device_unverified'
-        then (p_client_created_at at time zone v_timezone)::date
+        then (p_client_created_at at time zone coalesce(s.business_timezone, v_timezone))::date
         else s.business_date
       end,
       time_source = case

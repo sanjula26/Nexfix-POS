@@ -28,7 +28,7 @@ export default function Dashboard() {
   const completed = useMemo(() => state.sales.filter(s => s.status !== 'refunded'), [state.sales]);
 
   const sum = (range: [Date, Date]) => {
-    const rows = completed.filter(s => inRange(s.date, range));
+    const rows = completed.filter(s => inRange(s.businessDate || s.date, range));
     const revenue = rows.reduce((a, s) => a + s.total, 0);
     const profit = rows.reduce((a, s) => a + s.profit, 0);
     return { bills: rows.length, revenue, profit };

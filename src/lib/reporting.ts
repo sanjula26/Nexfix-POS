@@ -1,5 +1,5 @@
 import type { Exchange, PaymentMethod, Sale } from './types';
-import { dkey } from './utils.ts';
+import { dkey, saleBusinessDateKey } from './utils.ts';
 
 /** True only for bill statuses that contribute to recognized sales revenue. */
 export function isRevenueBearingSale(sale: Pick<Sale, 'status'>): boolean {
@@ -67,7 +67,7 @@ export function buildDailySalesSummary(
   };
 
   for (const sale of sales) {
-    const saleDay = dkey(sale.date);
+    const saleDay = saleBusinessDateKey(sale);
     // Fully exchanged bills have all original items returned; replacements are separate sales.
     const includedStatus = sale.status === 'completed' || sale.status === 'refunded';
     if (saleDay && includedStatus && inRange(saleDay, from, to)) {

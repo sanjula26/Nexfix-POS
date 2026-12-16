@@ -14,7 +14,7 @@ import { usePOS } from '../lib/store';
 import ReportPrintButton from '../components/ReportPrintButton';
 import { Badge, Avatar, EmptyState } from '../components/ui';
 import DatePicker from '../components/DatePicker';
-import { fmtRs, fmtNum, dkey, downloadFile, periodRange, inRange, PAYMENT_LABEL, PeriodKey } from '../lib/utils';
+import { fmtRs, fmtNum, dkey, downloadFile, periodRange, inRange, PAYMENT_LABEL, PeriodKey, DEFAULT_BUSINESS_TIMEZONE } from '../lib/utils';
 import { buildInventoryIntelligence } from '../lib/inventoryIntelligence';
 import { getEffectiveSystemStartDate } from '../lib/systemStart';
 import { buildFuturePlanning } from '../lib/futurePlanning';
@@ -55,7 +55,18 @@ const PIE_COLORS = ['#10b981', '#38bdf8', '#8b5cf6', '#f59e0b', '#f43f5e'];
 
 type CompareMode = 'none' | 'previous' | 'custom' | 'lastmonth' | 'lastyear';
 
-const endOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate(), 23, 59, 59, 999);
+const dateFromBusinessKey = (key: string) => new Date(`${key}T00:00:00.000Z`);
+const shiftBusinessKey = (key: string, days = 0, months = 0, years = 0) => {
+  const [year, month, day] = key.split('-').map(Number);
+  const target = new Date(Date.UTC(year + years, month - 1 + months, 1));
+  const lastDay = new Date(Date.UTC(target.getUTCFullYear(), target.getUTCMonth() + 1, 0)).getUTCDate();
+  target.setUTCDate(Math.min(day, lastDay) + days);
+  return `${target.getUTCFullYear()}-${String(target.getUTCMonth() + 1).padStart(2, '0')}-${String(target.getUTCDate()).padStart(2, '0')}`;
+};
+const safeIso = (value: string) => {
+  const date = new Date(value);
+  return Number.isFinite(date.getTime()) ? date.toISOString() : '';
+};
 
 export default function Reports() {
   const { state, user, can } = usePOS();
@@ -110,29 +121,24 @@ export default function Reports() {
   ), [state.sales, state.exchanges, from, to]);
   const dailyDayCount = Math.max(1, Math.floor((Date.UTC(to.getFullYear(), to.getMonth(), to.getDate()) - Date.UTC(from.getFullYear(), from.getMonth(), from.getDate())) / 86400000) + 1);
 
-  const shiftRange = (start: Date, end: Date, months = 0, years = 0): [Date, Date] => {
-    const shift = (d: Date) => {
-      const day = d.getDate();
-      const target = new Date(d.getFullYear() + years, d.getMonth() + months, 1);
-      const last = new Date(target.getFullYear(), target.getMonth() + 1, 0).getDate();
-      target.setDate(Math.min(day, last));
-      return target;
-    };
-    const s = shift(start);
-    const e = shift(end);
-    return [new Date(s.getFullYear(), s.getMonth(), s.getDate()), endOfDay(e)];
-  };
+  const shiftRange = (start: Date, end: Date, months = 0, years = 0): [Date, Date] => [
+    dateFromBusinessKey(shiftBusinessKey(dkey(start), 0, months, years)),
+    dateFromBusinessKey(shiftBusinessKey(dkey(end), 0, months, years)),
+  ];
   const compareRange = useMemo((): [Date, Date] | null => {
     if (period === 'all' || compareMode === 'none') return null;
     if (compareMode === 'previous') {
-      const durationMs = to.getTime() - from.getTime() + 1;
-      return [new Date(from.getTime() - durationMs), new Date(from.getTime() - 1)];
+      const fromKey = dkey(from), toKey = dkey(to);
+      const durationDays = Math.round((Date.parse(toKey + 'T00:00:00Z') - Date.parse(fromKey + 'T00:00:00Z')) / 86400000) + 1;
+      const previousTo = shiftBusinessKey(fromKey, -1);
+      const previousFrom = shiftBusinessKey(previousTo, -(durationDays - 1));
+      return [dateFromBusinessKey(previousFrom), dateFromBusinessKey(previousTo)];
     }
     if (compareMode === 'lastmonth') return shiftRange(from, to, -1);
     if (compareMode === 'lastyear') return shiftRange(from, to, 0, -1);
     if (!compareFrom || !compareTo) return null;
-    const cf = new Date(compareFrom + 'T00:00:00');
-    const ct = new Date(compareTo + 'T23:59:59.999');
+    const cf = dateFromBusinessKey(compareFrom);
+    const ct = dateFromBusinessKey(compareTo);
     return cf <= ct ? [cf, ct] : [ct, cf];
   }, [compareMode, compareFrom, compareTo, from, to, period]);
 
@@ -140,11 +146,11 @@ export default function Reports() {
 
   /* ---------- datasets ---------- */
   const salesA = useMemo(
-    () => state.sales.filter(s => isRevenueBearingSale(s) && inRange(s.date, [from, to])),
+    () => state.sales.filter(s => isRevenueBearingSale(s) && inRange(s.businessDate || s.date, [from, to])),
     [state.sales, from, to],
   );
   const salesB = useMemo(
-    () => (compareRange ? state.sales.filter(s => isRevenueBearingSale(s) && inRange(s.date, compareRange)) : []),
+    () => (compareRange ? state.sales.filter(s => isRevenueBearingSale(s) && inRange(s.businessDate || s.date, compareRange)) : []),
     [state.sales, compareRange],
   );
   const expensesA = useMemo(() => state.expenses.filter(e => inRange(e.date, [from, to])), [state.expenses, from, to]);
@@ -216,9 +222,10 @@ export default function Reports() {
 
   const exportCsv = () => {
     const rows = [
-      ['Bill No', 'Date', 'Customer', 'Cashier', 'Items', 'Payment', 'Status', 'Total', 'Profit'],
+      ['Bill No', 'Business Date', 'Sale Event Time (UTC)', 'Server Received At (UTC)', 'Time Source', 'Original Local Bill No', 'Customer', 'Cashier', 'Items', 'Payment', 'Status', 'Total', 'Profit'],
       ...salesA.map(s => [
-        s.billNo, new Date(s.date).toISOString(), s.customerName, s.cashierName,
+        s.billNo, s.businessDate || dkey(s.date), safeIso(s.date), s.serverReceivedAt || '',
+        s.timeSource || 'legacy_server_recorded', s.clientBillNo || '', s.customerName, s.cashierName,
         s.items.reduce((a, i) => a + i.qty, 0), s.payments && s.payments.length > 1 ? 'SPLIT' : s.payment,
         s.status, s.total.toFixed(2), s.profit.toFixed(2),
       ]),
@@ -242,6 +249,7 @@ export default function Reports() {
   ];
 
   const rangeText = `${dkey(from)} → ${dkey(to)}`;
+  const businessTimezone = state.settings.businessTimezone || DEFAULT_BUSINESS_TIMEZONE;
   const compareText = compareRange ? `${dkey(compareRange[0])} → ${dkey(compareRange[1])}` : '';
   const compareLabel = compareMode === 'previous' ? 'Previous period' : compareMode === 'lastmonth' ? 'Same period last month' : compareMode === 'lastyear' ? 'Same period last year' : 'Custom range';
   const customRangeError = period === 'custom' && custom.from > custom.to;
@@ -362,6 +370,7 @@ export default function Reports() {
           headers: ['Metric', 'Value', 'Unit'],
           rows: [
             ['Reporting period', rangeText, ''],
+            ['Business timezone', businessTimezone, 'IANA timezone'],
             ['Comparison period', compareText || 'Not selected', ''],
             ['Sales period comparison window', salesPeriodComparison ? salesPeriodComparison.periodDays : 'Not available', 'Calendar days'],
             ['Sales period comparison current', salesPeriodComparison ? salesPeriodComparison.currentFrom + ' to ' + salesPeriodComparison.currentTo : 'Not available', ''],
@@ -395,14 +404,15 @@ export default function Reports() {
         },
         {
           name: 'Sales',
-          headers: ['Bill No', 'Date', 'Customer', 'Cashier', 'Items', 'Payment', 'Status', 'Total (LKR)', 'Recorded Profit (LKR)'],
+          headers: ['Bill No', 'Business Date', 'Sale Event Time (UTC)', 'Server Received At (UTC)', 'Time Source', 'Original Local Bill No', 'Customer', 'Cashier', 'Items', 'Payment', 'Status', 'Total (LKR)', 'Recorded Profit (LKR)'],
           rows: salesA.map(sale => [
-            sale.billNo, excelDate(sale.date), sale.customerName, sale.cashierName,
+            sale.billNo, excelDate(sale.businessDate || dkey(sale.date)), safeIso(sale.date), sale.serverReceivedAt || '',
+            sale.timeSource || 'legacy_server_recorded', sale.clientBillNo || '', sale.customerName, sale.cashierName,
             sale.items.reduce((sum, item) => sum + safeNumber(item.qty), 0),
             sale.payments && sale.payments.length > 1 ? 'SPLIT' : sale.payment,
             sale.status, safeNumber(sale.total), safeNumber(sale.profit),
           ]),
-          dateColumns: [1], moneyColumns: [7, 8], numberColumns: [4],
+          dateColumns: [1], moneyColumns: [11, 12], numberColumns: [8],
         },
         {
           name: 'Daily Summary',
@@ -1058,7 +1068,7 @@ export default function Reports() {
           {/* showing strip */}
           <div className="sticky top-0 z-20 -mx-5 px-5 py-3 mt-4 border-y border-line bg-surface/95 backdrop-blur text-[12px]">
             <div className="flex flex-wrap gap-x-6 gap-y-1.5">
-              <span><b className="text-violet-600">A:</b> {quickLabel(period)} · <span className="num">{rangeText}</span> · {durationA} day{durationA === 1 ? '' : 's'}</span>
+              <span><b className="text-violet-600">A:</b> {quickLabel(period)} · <span className="num">{rangeText}</span> · {businessTimezone} · {durationA} day{durationA === 1 ? '' : 's'}</span>
               {compareRange && <span><b className="text-sky-600">B:</b> {compareLabel} · <span className="num">{compareText}</span> · {durationB} day{durationB === 1 ? '' : 's'}</span>}
             </div>
           </div>

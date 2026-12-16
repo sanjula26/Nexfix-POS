@@ -2,7 +2,7 @@
 -- Synthetic fixtures only; the transaction is rolled back.
 begin;
 
-select plan(28);
+select plan(38);
 
 select has_column('public', 'shops', 'business_timezone', 'shops stores an IANA business timezone');
 select has_column('public', 'sales', 'business_date', 'sales stores an immutable business date');
@@ -14,6 +14,7 @@ select has_column('public', 'sales', 'time_source', 'sales records timestamp pro
 select has_column('public', 'sales', 'server_received_at', 'sales stores server receipt time separately');
 select has_column('public', 'sales', 'clock_anomaly_detected', 'sales can record a detected clock anomaly');
 select has_index('public', 'sales', 'idx_sales_shop_business_date', 'sales has a shop business-date index');
+select has_index('public', 'sales', 'idx_sales_shop_branch_business_date', 'sales has a shop/branch business-date index');
 
 select ok(
   to_regprocedure('public.complete_sale_atomic_for_device_branch_with_time(uuid,uuid,text,uuid,uuid,numeric,numeric,numeric,integer,text,uuid,jsonb,jsonb,timestamptz,text,text,text,boolean)') is not null,
@@ -150,6 +151,47 @@ select ok(
   'server receipt timestamp is recorded separately'
 );
 
+select is(
+  (select completed_sales_count from public.owner_daily_sales
+   where shop_id = 'b2000000-0000-4000-8000-000000000001' and sale_date = '2026-02-01'),
+  1::bigint,
+  'Owner Web aggregate follows the persisted offline business date'
+);
+select lives_ok(
+  $select * from public.get_owner_daily_sales(
+    'b2000000-0000-4000-8000-000000000001',
+    '2026-02-01'::date,
+    '2026-02-01'::date
+  )$,
+  'Owner Web aggregate refresh reads by business_date'
+);
+select is(
+  (select gross_total from public.owner_daily_sales
+   where shop_id = 'b2000000-0000-4000-8000-000000000001' and sale_date = '2026-02-01'),
+  100::numeric,
+  'Owner Web daily gross total remains attached to the original business date'
+);
+
+select lives_ok(
+  $select * from public.get_owner_branch_daily_sales(
+    'b2000000-0000-4000-8000-000000000001',
+    '2026-02-01'::date,
+    '2026-02-01'::date,
+    'b3000000-0000-4000-8000-000000000001'
+  )$,
+  'Owner Web branch report reads by the persisted business date'
+);
+select is(
+  (select gross_total from public.get_owner_branch_daily_sales(
+    'b2000000-0000-4000-8000-000000000001',
+    '2026-02-01'::date,
+    '2026-02-01'::date,
+    'b3000000-0000-4000-8000-000000000001'
+  )),
+  100::numeric,
+  'Owner Web branch report includes the offline sale on its original business date'
+);
+
 select lives_ok(
   $$select public.complete_sale_atomic_for_device_branch_with_time(
     'b2000000-0000-4000-8000-000000000001',
@@ -220,6 +262,45 @@ select ok(
   ),
   'authenticated members can execute the new RPC'
 );
+select lives_ok(
+  $select public.complete_sale_atomic_for_device_branch_with_time(
+    'b2000000-0000-4000-8000-000000000001',
+    'b3000000-0000-4000-8000-000000000001',
+    'ci-sale-time-device',
+    'b5000000-0000-4000-8000-000000000003',
+    null,
+    0,
+    0,
+    0,
+    0,
+    null,
+    null,
+    '[{"product_id":"b4000000-0000-4000-8000-000000000001","qty":1,"price":100}]'::jsonb,
+    '[{"method":"cash","amount":100}]'::jsonb,
+    '2020-01-01T00:00:00Z'::timestamptz,
+    'America/Los_Angeles',
+    null,
+    'server_confirmed',
+    false
+  )$,
+  'online sale records client time as diagnostic metadata'
+);
+select is(
+  (select time_source from public.sales where id = 'b5000000-0000-4000-8000-000000000003'),
+  'server_confirmed',
+  'online sale is marked server-confirmed'
+);
+select is(
+  (select client_created_at from public.sales where id = 'b5000000-0000-4000-8000-000000000003'),
+  '2020-01-01T00:00:00Z'::timestamptz,
+  'online sale retains client timestamp for diagnostics'
+);
+select is(
+  (select business_date from public.sales where id = 'b5000000-0000-4000-8000-000000000003'),
+  (select (created_at at time zone business_timezone)::date from public.sales where id = 'b5000000-0000-4000-8000-000000000003'),
+  'online business date is derived from server created_at, not the client clock'
+);
+
 select ok(
   not has_function_privilege(
     'anon',

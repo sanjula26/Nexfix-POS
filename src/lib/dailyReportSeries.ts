@@ -1,3 +1,4 @@
+import { saleBusinessDateKey } from './utils.ts';
 const reportDayKey = (value: string | Date): string => {
   const date = typeof value === 'string' ? new Date(value) : value;
   if (!Number.isFinite(date.getTime())) return '';
@@ -37,7 +38,7 @@ export function buildDailyReportSeries(
   const aggregate = (rows: readonly DailyReportSourceRow[]) => {
     const byDay = new Map<string, { revenue: number; profit: number }>();
     for (const sale of rows) {
-      const key = reportDayKey(sale.date);
+      const key = saleBusinessDateKey(sale);
       if (!key) continue;
       const current = byDay.get(key) || { revenue: 0, profit: 0 };
       current.revenue += Number.isFinite(sale.total) ? sale.total : 0;

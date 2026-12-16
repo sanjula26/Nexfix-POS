@@ -59,7 +59,7 @@ The desktop's cloud transaction layer uses guarded RPCs for sensitive operations
 
 ### KPIs explicitly computable from cloud after access and data coverage checks
 
-- **Sales today and invoice count:** `sales.created_at` (or a single agreed business-date field) with statuses excluded/handled consistently; use the shop's configured timezone, not the web browser's arbitrary timezone.
+- **Sales today and invoice count:** `sales.business_date` (the persisted shop-calendar date) with statuses excluded/handled consistently; use the shop's configured timezone, not the web browser's arbitrary timezone.
 - **Month-to-date sales:** same canonical sales inclusion rule, from the first local business-day instant of the month through now.
 - **Last 14 days sales:** daily aggregate from the same sales source and status rules.
 - **Sales date-range summary:** total sales and bill count from normalized cloud sales.
@@ -181,7 +181,7 @@ The desktop's cloud transaction layer uses guarded RPCs for sensitive operations
 - Added the Owner Web branch switcher using only active branches for the membership-resolved shop, a `Currently viewing` label, a today's sales snapshot, and a manual snapshot refresh. Single-branch shops select their sole branch without presenting an unnecessary `All branches` choice.
 - Dashboard KPIs/charts, invoice pages, and sales reports follow the shared branch selector. `All branches` uses a branch/date aggregate RPC and combines aggregate rows rather than downloading all sales.
 - Added read-only stock valuation and low-stock-by-branch reporting, including CSV export. Cost value = `branch_stock.qty × products.cost`; selling value = `branch_stock.qty × products.price`; potential profit = selling value − cost value. Inactive products with remaining branch stock remain visible so the valuation reconciles to stock rows; inactive branches are excluded from this active-branch report.
-- Added `public.get_owner_branch_daily_sales` and `public.get_owner_branch_stock_valuation`. Both are SECURITY INVOKER, require `auth.uid()` plus active membership in the supplied shop, validate any branch against that same shop, and grant execution only to `authenticated`. The sales date predicate uses the existing shop/branch/created_at index shape. No service-role key is used in browser code.
+- Added `public.get_owner_branch_daily_sales` and `public.get_owner_branch_stock_valuation`. Both are SECURITY INVOKER, require `auth.uid()` plus active membership in the supplied shop, validate any branch against that same shop, and grant execution only to `authenticated`. The sales date predicate uses the persisted `business_date` with a shop/branch/business-date index; the server `created_at` remains the sync/commit timestamp. No service-role key is used in browser code.
 - Credit and cash-in-hand remain shop/POS-day-session level and are not represented as branch-level numbers. No polling was added; branch snapshot refresh is manual.
 - Applied the reporting migrations to the connected production Supabase project and checked them into `supabase/migrations/20261009094114_owner_web_branch_reporting.sql` and `supabase/migrations/20261009094302_optimize_owner_branch_daily_sales_range.sql`.
 - Production SQL verification: today's branch sales RPC returned 4 completed invoices / LKR 91,650, matching a direct shop-scoped sales aggregation (4 / LKR 91,650). Stock valuation RPC returned 23 product/branch rows; cost value LKR 257,000 and selling value LKR 2,494,800 matched the direct `branch_stock` × product cost/price calculation; potential profit was LKR 2,237,800.
@@ -244,3 +244,6 @@ Existing Owner Web remains shop-owner-only: membership-resolved shop scope and e
 
 
 **Phase 4 gate note:** Phase 4's last reported checklist still has the signed-in browser end-to-end click-through pending. The Windows Desktop Build has since completed successfully, but Phase 4 is not represented as fully green until that browser smoke test is done. This is an additional reason Phase 5 implementation remains gated.
+
+
+Date integrity note (2026-12-17): Owner Web shop and branch daily sales aggregates, invoice filters and displayed invoice dates now use `sales.business_date`. Offline event time is shown separately and labelled unverified; server `created_at` remains the cloud commit/receipt time.

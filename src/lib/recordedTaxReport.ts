@@ -1,5 +1,5 @@
 import type { Sale } from './types';
-import { dkey } from './utils.ts';
+import { saleBusinessDateKey } from './utils.ts';
 import { isRevenueBearingSale } from './reporting.ts';
 
 export interface RecordedTaxBill {
@@ -30,10 +30,10 @@ const inRange = (date: string, from: string, to: string) => Boolean(date) && (!f
 /** Summarizes only the tax amounts saved on recognized POS sales; it is not a VAT return. */
 export function buildRecordedTaxSummary(sales: Sale[], from: string, to: string): RecordedTaxSummary {
   const rows = sales
-    .filter(sale => isRevenueBearingSale(sale) && inRange(dkey(sale.date), from, to))
+    .filter(sale => isRevenueBearingSale(sale) && inRange(saleBusinessDateKey(sale), from, to))
     .map(sale => ({
       id: sale.id,
-      date: dkey(sale.date),
+      date: saleBusinessDateKey(sale),
       billNo: sale.billNo,
       customerName: sale.customerName || 'Walk-in',
       cashierName: sale.cashierName || '—',

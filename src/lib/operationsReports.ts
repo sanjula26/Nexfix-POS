@@ -4,7 +4,7 @@ import type { SupplierPayment } from './supplierPayments.ts';
 import type { InventoryTransaction } from './inventoryLedger.ts';
 import { getOpenCreditInvoiceBalance } from './customerCredit.ts';
 import { buildDailySalesSummary, isRevenueBearingSale } from './reporting.ts';
-import { dkey, PAYMENT_LABEL } from './utils.ts';
+import { dkey, PAYMENT_LABEL, saleBusinessDateKey } from './utils.ts';
 
 const inRange = (value: string, from: string, to: string) => {
   const day = dkey(value);
@@ -40,7 +40,7 @@ export interface DiscountOverrideReviewRow {
 
 /** Audit view of recorded discount/price-override flags; it does not infer approval. */
 export function buildDiscountOverrideRows(sales: readonly Sale[], from: string, to: string): DiscountOverrideReviewRow[] {
-  return sales.filter(sale => inRange(sale.date, from, to)).flatMap(sale => {
+  return sales.filter(sale => inRange(saleBusinessDateKey(sale), from, to)).flatMap(sale => {
     const reviewedItems = sale.items.filter(item => item.priceOverridden || safeMoney(item.discount) > 0);
     const billDiscount = safeMoney(sale.discount);
     if (!reviewedItems.length && billDiscount <= 0) return [];
@@ -215,12 +215,12 @@ export interface CustomerCreditOutstandingRow {
   outstanding: number; lastCollectionAt: string; daysSinceInvoice: number;
 }
 export function buildCustomerCreditOutstandingRows(sales: readonly Sale[], payments: readonly CustomerCreditPayment[], from: string, to: string, today: string): CustomerCreditOutstandingRow[] {
-  return sales.filter(sale=>sale.status==='completed'&&Boolean(sale.customerId)&&inRange(sale.date,from,to)).map(sale=>{
+  return sales.filter(sale=>sale.status==='completed'&&Boolean(sale.customerId)&&inRange(saleBusinessDateKey(sale),from,to)).map(sale=>{
     const allocations=payments.flatMap(payment=>(payment.allocations||[]).filter(allocation=>allocation.saleId===sale.id).map(allocation=>({date:payment.date,amount:allocation.amount})));
     const settledAmount=allocations.reduce((sum,allocation)=>sum+safeMoney(allocation.amount),0);
     const outstanding=getOpenCreditInvoiceBalance(sale,payments);
     return {
-      id:sale.id, billNo:sale.billNo, invoiceDate:sale.date, customerName:sale.customerName,
+      id:sale.id, billNo:sale.billNo, invoiceDate:saleBusinessDateKey(sale) || sale.date, customerName:sale.customerName,
       invoiceTotal:safeMoney(sale.total), amountPaid:safeMoney(sale.amountPaid),
       settledAmount, outstanding,
       lastCollectionAt:allocations.map(item=>item.date).sort().slice(-1)[0]||'',
@@ -272,16 +272,16 @@ export function buildCustomerStatementRows(
 ): CustomerStatementActivityRow[] {
   const rows: CustomerStatementActivityRow[] = [];
   for (const sale of sales) {
-    if (sale.status !== 'completed' || !sale.customerId || !inRange(sale.date, from, to)) continue;
+    if (sale.status !== 'completed' || !sale.customerId || !inRange(saleBusinessDateKey(sale), from, to)) continue;
     rows.push({
-      id: sale.id + ':invoice', date: sale.date, customerId: sale.customerId,
+      id: sale.id + ':invoice', date: saleBusinessDateKey(sale) || sale.date, customerId: sale.customerId,
       customerName: sale.customerName || 'Unknown customer', eventType: 'Invoice',
       reference: sale.billNo, debit: safeMoney(sale.total), credit: 0,
       paymentMethod: PAYMENT_LABEL[sale.payment] || sale.payment || 'Unspecified', recordedBy: sale.cashierName || 'Unassigned',
       note: 'Completed POS invoice',
     });
     if (safeMoney(sale.amountPaid) > 0) rows.push({
-      id: sale.id + ':initial-payment', date: sale.date, customerId: sale.customerId,
+      id: sale.id + ':initial-payment', date: saleBusinessDateKey(sale) || sale.date, customerId: sale.customerId,
       customerName: sale.customerName || 'Unknown customer', eventType: 'Initial payment',
       reference: sale.billNo, debit: 0, credit: safeMoney(sale.amountPaid),
       paymentMethod: (sale.payments || []).map(leg => PAYMENT_LABEL[leg.method] || leg.method).filter(Boolean).join(' + ') || PAYMENT_LABEL[sale.payment] || sale.payment || 'Unspecified',
@@ -428,7 +428,7 @@ export function buildCustomerSalesReturnRows(
     if (!sale.customerId) continue;
     const row = getRow(sale.customerId, sale.customerName);
     if (isRevenueBearingSale(sale)) {
-      if (inRange(sale.date, from, to)) {
+      if (inRange(saleBusinessDateKey(sale), from, to)) {
         row.salesBills += 1;
         row.unitsSold += sale.items.reduce((sum, item) => sum + safeQty(item.qty), 0);
         row.grossSales += safeMoney(sale.total);
@@ -832,7 +832,7 @@ export function buildSalesPeriodComparison(
   to: string,
 ): SalesPeriodComparison | null {
   const eventDays = [
-    ...sales.flatMap(sale => [sale.date, ...(sale.refunds || []).map(refund => refund.date)]),
+    ...sales.flatMap(sale => [saleBusinessDateKey(sale), ...(sale.refunds || []).map(refund => refund.date)]),
     ...exchanges.map(exchange => exchange.date),
   ].map(value => dkey(value)).filter(validReportDay);
   if (!eventDays.length && (!validReportDay(from) || !validReportDay(to))) return null;
@@ -853,7 +853,7 @@ export function buildSalesPeriodComparison(
   const summarize = (start: string, end: string): SalesPeriodTotals => {
     const daily = buildDailySalesSummary(sales as Sale[], exchanges as Exchange[], start, end);
     const refunds = daily.reduce((sum, row) => sum + row.refunds, 0);
-    const recognized = sales.filter(sale => isRevenueBearingSale(sale) && inRange(sale.date, start, end));
+    const recognized = sales.filter(sale => isRevenueBearingSale(sale) && inRange(saleBusinessDateKey(sale), start, end));
     const grossBillSales = recognized.reduce((sum, sale) => sum + safeMoney(sale.total), 0);
     const bills = recognized.length;
     const units = recognized.reduce((sum, sale) => sum + sale.items.reduce((qty, item) => qty + safeQty(item.qty), 0), 0);
@@ -918,7 +918,7 @@ export function buildCashierPeriodComparison(
   to: string,
 ): CashierPeriodComparison | null {
   const eventDays = [
-    ...sales.flatMap(sale => [sale.date, ...(sale.refunds || []).map(refund => refund.date)]),
+    ...sales.flatMap(sale => [saleBusinessDateKey(sale), ...(sale.refunds || []).map(refund => refund.date)]),
     ...exchanges.map(exchange => exchange.date),
   ].map(value => dkey(value)).filter(validReportDay);
   if (!eventDays.length && (!validReportDay(from) || !validReportDay(to))) return null;
@@ -983,7 +983,7 @@ export function buildCashierPeriodComparison(
 
   const summarize = (start: string, end: string, period: 'current' | 'previous' | 'previousYear') => {
     sales.forEach(sale => {
-      if (isRevenueBearingSale(sale) && inRange(sale.date, start, end)) {
+      if (isRevenueBearingSale(sale) && inRange(saleBusinessDateKey(sale), start, end)) {
         const key = resolveCashierKey(sale.cashierId, sale.cashierName) || 'unassigned-cashier-sales';
         const name = (sale.cashierName || '').trim()
           || (sale.cashierId ? 'Cashier ' + sale.cashierId : 'Unassigned cashier sales');

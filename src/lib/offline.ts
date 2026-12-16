@@ -2,6 +2,7 @@
 import type { InventoryUnit, Product, Purchase } from './types';
 import { idbAcknowledgeQueue, idbEnqueue, idbListQueue, idbLoadState } from './db';
 import { getMachineIdentity } from './machine';
+import { getClientTimeZone, DEFAULT_BUSINESS_TIMEZONE } from './utils';
 import { completeSaleAtomic, addInventoryUnitsAtomic, deleteInventoryUnitAtomic, adjustBranchStockAtomic, resolveCloudSalesmanId, registerTradeInAtomic, processSaleReturnAtomic, resolveSaleReturnLines, syncStateSnapshot, downloadStateSnapshot, ensureCloudShop, syncNormalizedCatalog, requestSaleReversal, approveSaleReversal, rejectSaleReversal, receivePurchaseAtomic, processRepairDeliveryAtomic } from './cloudSync';
 
 export type Connectivity = 'online' | 'offline' | 'unknown';
@@ -49,6 +50,12 @@ export async function queueWrite(note?:string):Promise<void>{
         payment:sale.payment,
         amountPaid:sale.amountPaid,
         payments:sale.payments,
+        clientCreatedAt:sale.clientCreatedAt || sale.date,
+        clientTimezone:sale.clientTimezone || getClientTimeZone(),
+        clientBillNo:sale.timeSource === 'offline_device_unverified' ? (sale.clientBillNo || sale.billNo) : undefined,
+        timeSource:sale.timeSource === 'offline_device_unverified' ? 'offline_device_unverified' : 'server_confirmed',
+        businessTimezone:sale.businessTimezone || state.settings.businessTimezone || DEFAULT_BUSINESS_TIMEZONE,
+        clockAnomalyDetected:sale.clockAnomalyDetected === true,
       },
     };
     const ok=await idbEnqueue({type:'sale_create',id:`sale:${sale.id}`,payload:JSON.stringify(payload)});
@@ -151,7 +158,7 @@ export function flushSyncQueue():Promise<{flushed:number;pending:number;synced:b
 
       if(op.type==='sale_create'){
         try{
-          const parsed=JSON.parse(op.payload) as {saleId:string;input:{branchId?:string;customerId?:string;shipping?:number;discount:number;tradeInValue?:number;tradeIn?:{unitId?:string;productId:string;value:number;imei?:string;serial?:string};taxPct:number;pointsRedeemed?:number;note?:string;salesmanId?:string;lines:Array<{productId:string;qty:number;discount?:number;price?:number;unitIds?:string[]}>;payment:'cash'|'card'|'bank'|'online_transfer'|'mobile'|'credit';amountPaid:number;payments?:Array<{method:'cash'|'card'|'bank'|'online_transfer'|'mobile'|'credit';amount:number}>}};
+          const parsed=JSON.parse(op.payload) as {saleId:string;input:{branchId?:string;customerId?:string;shipping?:number;discount:number;tradeInValue?:number;tradeIn?:{unitId?:string;productId:string;value:number;imei?:string;serial?:string};taxPct:number;pointsRedeemed?:number;note?:string;salesmanId?:string;clientCreatedAt?:string;clientTimezone?:string;clientBillNo?:string;timeSource?:'server_confirmed'|'offline_device_unverified'|'legacy_server_recorded';businessTimezone?:string;clockAnomalyDetected?:boolean;lines:Array<{productId:string;qty:number;discount?:number;price?:number;unitIds?:string[]}>;payment:'cash'|'card'|'bank'|'online_transfer'|'mobile'|'credit';amountPaid:number;payments?:Array<{method:'cash'|'card'|'bank'|'online_transfer'|'mobile'|'credit';amount:number}>}};
           const shop=await ensureCloudShop('Nexfix Shop');
           if(!shop.ok || !shop.shopId) break;
           if(state) {
@@ -165,10 +172,18 @@ export function flushSyncQueue():Promise<{flushed:number;pending:number;synced:b
             ? state.users.find(u => u.id === parsed.input.salesmanId && u.active)
             : undefined;
           const cloudSalesmanId = await resolveCloudSalesmanId(shop.shopId, localSalesman);
+          const localSale = state?.sales.find(sale => sale.id === parsed.saleId);
+          const clientCreatedAt = parsed.input.clientCreatedAt || localSale?.clientCreatedAt || localSale?.date;
+          const recordedTimeSource = parsed.input.timeSource || localSale?.timeSource;
+          const timeSource = recordedTimeSource === 'server_confirmed' ? 'server_confirmed' : 'offline_device_unverified';
+          if (timeSource === 'offline_device_unverified' && !clientCreatedAt) break; // Never sync an offline sale without its original event timestamp.
           const result=await completeSaleAtomic({
             shopId:shop.shopId,branchId:parsed.input.branchId || state?.settings.branchId || 'local-main',deviceId:getMachineIdentity().id,saleId:parsed.saleId,customerId:parsed.input.customerId,shipping:parsed.input.shipping,
             discount:parsed.input.discount + (parsed.input.tradeInValue || 0),taxPct:parsed.input.taxPct,pointsRedeemed:parsed.input.pointsRedeemed,note:parsed.input.note,
-            salesmanId:cloudSalesmanId,lines:parsed.input.lines.map(l=>({product_id:l.productId,qty:l.qty,discount:l.discount,price:l.price,unit_ids:l.unitIds})),payments,
+            salesmanId:cloudSalesmanId,clientCreatedAt,clientTimezone:parsed.input.clientTimezone || localSale?.clientTimezone || getClientTimeZone(),
+            clientBillNo:timeSource === 'offline_device_unverified' ? (parsed.input.clientBillNo || localSale?.clientBillNo || localSale?.billNo) : undefined,
+            timeSource,clockAnomalyDetected:parsed.input.clockAnomalyDetected === true || localSale?.clockAnomalyDetected === true,
+            lines:parsed.input.lines.map(l=>({product_id:l.productId,qty:l.qty,discount:l.discount,price:l.price,unit_ids:l.unitIds})),payments,
           });
           if(!result.ok) break;
           if (parsed.input.tradeIn?.productId && parsed.input.tradeIn.unitId) {

@@ -7,7 +7,7 @@ import {
 import { useNavigate } from 'react-router-dom';
 import { usePOS } from '../lib/store';
 import { Badge, Modal, Field, Avatar, PageHeading } from '../components/ui';
-import { fmtRs, dkey } from '../lib/utils';
+import { fmtRs, dkey, saleBusinessDateKey } from '../lib/utils';
 import { calculateDayEndTotals, type DayEndTotals } from '../lib/dayEnd';
 import { getCloudShopId } from '../lib/cloudSync';
 import { getDefaultBranchId, getPOSBranchId } from '../lib/branchStock';
@@ -181,7 +181,7 @@ export default function CashierBalances() {
     const { opening, confirmed } = parsedOpening;
     if (existing && confirmed && existing.openingConfirmed === true && existing.opening !== opening) {
       const cashierName = state.users.find(person => person.id === openFloatId)?.name || '';
-      const hasSales = state.sales.some(sale => dkey(sale.date) === today && sale.cashierId === openFloatId);
+      const hasSales = state.sales.some(sale => saleBusinessDateKey(sale) === today && sale.cashierId === openFloatId);
       const hasCashExpenses = state.expenses.some(expense => dkey(expense.date) === today && (expense.paymentMethod || 'cash') === 'cash' && expense.by === cashierName);
       if (hasSales || hasCashExpenses) {
         window.alert('Opening float cannot be changed after sales or cash expenses. Use the existing amount to confirm the opening float.');

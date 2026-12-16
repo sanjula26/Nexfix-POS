@@ -1,5 +1,5 @@
 import type { Expense, Sale } from './types';
-import { dkey } from './utils.ts';
+import { dkey, saleBusinessDateKey } from './utils.ts';
 import { isRevenueBearingSale } from './reporting.ts';
 
 export interface ProfitLossRow {
@@ -37,7 +37,7 @@ export function buildProfitLossReport(sales: Sale[], expenses: Expense[], from: 
     return created;
   };
   for (const sale of sales) {
-    const day = dkey(sale.date);
+    const day = saleBusinessDateKey(sale);
     if (!day || !isRevenueBearingSale(sale) || !inRange(day, from, to)) continue;
     const row = getDay(day);
     row.bills += 1;

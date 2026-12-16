@@ -14,7 +14,7 @@ const TIME_ZONE = (import.meta.env.VITE_OWNER_WEB_TIME_ZONE || 'Asia/Colombo').t
 const PAGE_SIZE = 50;
 
 type Shop = { id: string; name: string; currency: string | null };
-type Sale = { id: string; bill_no: string; customer_name: string | null; total: number; created_at: string; status: string };
+type Sale = { id: string; bill_no: string; customer_name: string | null; total: number; created_at: string; status: string; business_date?: string; business_timezone?: string; client_created_at?: string | null; client_timezone?: string | null; client_bill_no?: string | null; time_source?: string | null; server_received_at?: string | null; clock_anomaly_detected?: boolean };
 type DailyAggregate = { sale_date: string; completed_sales_count: number; gross_total: number };
 type Branch = { id: string; name: string; code: string; is_default: boolean };
 type BranchDaily = { branch_id: string; sale_date: string; completed_sales_count: number; gross_total: number };
@@ -93,20 +93,19 @@ function addDays(key: string, n: number) {
   const [y, m, d] = key.split('-').map(Number); const x = new Date(Date.UTC(y, m - 1, d + n));
   return `${x.getUTCFullYear()}-${String(x.getUTCMonth() + 1).padStart(2, '0')}-${String(x.getUTCDate()).padStart(2, '0')}`;
 }
-function midnightIso(key: string, zone = TIME_ZONE) {
-  const [y, m, d] = key.split('-').map(Number); const target = Date.UTC(y, m - 1, d); let guess = target;
-  for (let i = 0; i < 4; i++) {
-    const p = new Intl.DateTimeFormat('en-US', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(guess));
-    const part = (name: string) => Number(p.find((item) => item.type === name)?.value || 0);
-    const represented = Date.UTC(part('year'), part('month') - 1, part('day'), part('hour'), part('minute'), part('second'));
-    const correction = target - represented; guess += correction; if (!correction) break;
-  }
-  return new Date(guess).toISOString();
-}
 function money(value: number, currency: string | null | undefined) {
   return new Intl.NumberFormat('en-LK', { style: 'currency', currency: currency || 'LKR', maximumFractionDigits: 2 }).format(value);
 }
 function dateTime(value: string) { return new Intl.DateTimeFormat('en-LK', { dateStyle: 'medium', timeStyle: 'short', timeZone: TIME_ZONE }).format(new Date(value)); }
+function saleDateTime(sale: Sale) {
+  const eventTime = sale.time_source === 'offline_device_unverified' && sale.client_created_at
+    ? sale.client_created_at
+    : sale.created_at;
+  const businessDate = sale.business_date || dayKey(new Date(eventTime));
+  const time = new Intl.DateTimeFormat('en-LK', { timeStyle: 'short', timeZone: TIME_ZONE }).format(new Date(eventTime));
+  const provenance = sale.time_source === 'offline_device_unverified' ? ' · Offline time unverified' : '';
+  return `${businessDate} · ${time}${provenance}`;
+}
 function csvCell(value: unknown) { return '"' + String(value ?? '').replace(/"/g, '""') + '"'; }
 function exportCsv(filename: string, rows: unknown[][]) {
   const blob = new Blob(['\uFEFF' + rows.map((row) => row.map(csvCell).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8;' });
@@ -121,10 +120,10 @@ async function getDailyAggregates(db: SupabaseClient, shopId: string, from: stri
 }
 async function getSalesPage(db: SupabaseClient, shopId: string, from: string, to: string, page: number, pageSize: number, branchId: string): Promise<SalesPage> {
   const start = page * pageSize;
-  let query = db.from('sales').select('id,bill_no,customer_name,total,created_at,status', { count: 'exact' })
-    .eq('shop_id', shopId).eq('status', 'completed').gte('created_at', from).lt('created_at', to);
+  let query = db.from('sales').select('id,bill_no,customer_name,total,created_at,status,business_date,business_timezone,client_created_at,client_timezone,client_bill_no,time_source,server_received_at,clock_anomaly_detected', { count: 'exact' })
+    .eq('shop_id', shopId).eq('status', 'completed').gte('business_date', from).lte('business_date', to);
   if (branchId !== 'all') query = query.eq('branch_id', branchId);
-  const { data, error, count } = await query.order('created_at', { ascending: false }).order('id', { ascending: false }).range(start, start + pageSize - 1);
+  const { data, error, count } = await query.order('business_date', { ascending: false }).order('created_at', { ascending: false }).order('id', { ascending: false }).range(start, start + pageSize - 1);
   if (error) throw error;
   return { rows: (data || []) as Sale[], count: count || 0 };
 }
@@ -191,7 +190,7 @@ function Stat({ label, value, note, icon: Icon, tone }: { label: string; value: 
 function SalesTable({ sales, currency, loading, empty = 'No completed cloud invoices found.' }: { sales: Sale[]; currency: string; loading: boolean; empty?: string }) {
   if (loading) return <div className="empty"><span className="spinner"/>Loading invoices…</div>;
   if (!sales.length) return <div className="empty"><FileText size={25}/>{empty}</div>;
-  return <div className="table-scroll"><table><thead><tr><th>Invoice</th><th>Customer</th><th>Date</th><th className="right">Total</th><th>Status</th></tr></thead><tbody>{sales.map((s) => <tr key={s.id}><td><Link className="bill-link" to={'/sales/'+s.id}><b className="bill">{s.bill_no}</b><small>View detail</small></Link></td><td>{s.customer_name || 'Walk-in customer'}</td><td>{dateTime(s.created_at)}</td><td className="right amount">{money(Number(s.total), currency)}</td><td><span className="status">Completed</span></td></tr>)}</tbody></table></div>;
+  return <div className="table-scroll"><table><thead><tr><th>Invoice</th><th>Customer</th><th>Date</th><th className="right">Total</th><th>Status</th></tr></thead><tbody>{sales.map((s) => <tr key={s.id}><td><Link className="bill-link" to={'/sales/'+s.id}><b className="bill">{s.bill_no}</b><small>View detail</small></Link></td><td>{s.customer_name || 'Walk-in customer'}</td><td>{saleDateTime(s)}</td><td className="right amount">{money(Number(s.total), currency)}</td><td><span className="status">Completed</span></td></tr>)}</tbody></table></div>;
 }
 function Dashboard() {
   const { shop } = useAuth(); const { branchId, branches, refreshBranchSnapshot } = useBranchFilter(); const loaders = useSalesLoaders();
@@ -204,7 +203,7 @@ function Dashboard() {
     try {
       const [aggregates, recentPage] = await Promise.all([
         loaders.aggregates(month < chartStart ? month : chartStart, today),
-        loaders.page(midnightIso(addDays(today,-29)), midnightIso(addDays(today,1)), 0, 5),
+        loaders.page(addDays(today,-29), today, 0, 5),
       ]);
       setDaily(aggregates); setRecent(recentPage.rows); setUpdated(new Date().toISOString());
     } catch (e) { setError(e instanceof Error ? e.message : 'Unknown query error'); }
@@ -238,11 +237,11 @@ function SalesPage() {
   const {shop}=useAuth(); const {branchId,branches}=useBranchFilter(); const loaders=useSalesLoaders(); const today=dayKey(new Date());
   const [from,setFrom]=useState(addDays(today,-29)); const [to,setTo]=useState(today); const [sales,setSales]=useState<Sale[]>([]);
   const [loading,setLoading]=useState(true); const [error,setError]=useState(''); const [page,setPage]=useState(0); const [totalCount,setTotalCount]=useState(0);
-  const load=async(nextPage=page)=>{setLoading(true);setError('');try{checkRange(from,to);const result=await loaders.page(midnightIso(from),midnightIso(addDays(to,1)),nextPage);setSales(result.rows);setTotalCount(result.count);setPage(nextPage);}catch(e){setError(e instanceof Error?e.message:'Could not load sales.');}finally{setLoading(false);}};
+  const load=async(nextPage=page)=>{setLoading(true);setError('');try{checkRange(from,to);const result=await loaders.page(from,to,nextPage);setSales(result.rows);setTotalCount(result.count);setPage(nextPage);}catch(e){setError(e instanceof Error?e.message:'Could not load sales.');}finally{setLoading(false);}};
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(()=>{void load(0);},[shop?.id,branchId]);
   const currency=shop?.currency||'LKR'; const count=Math.max(1,Math.ceil(totalCount/PAGE_SIZE));
-  return <div className="stack"><div className="welcome"><div><p className="eyebrow">CLOUD SALES</p><h2>Invoices / Sales</h2><p>Read-only invoices synced from {shop?.name} · {branchId==='all'?'all branches':branches.find(b=>b.id===branchId)?.name||'selected branch'}.</p></div><button className="secondary" disabled={loading||!sales.length} onClick={()=>exportCsv('nexfix-sales-'+from+'-to-'+to+'-page-'+(page+1)+'.csv',[['Invoice','Customer','Created at','Total','Status'],...sales.map(s=>[s.bill_no,s.customer_name||'Walk-in customer',dateTime(s.created_at),Number(s.total).toFixed(2),'Completed'])])}><Download size={15}/>Export page CSV</button></div>
+  return <div className="stack"><div className="welcome"><div><p className="eyebrow">CLOUD SALES</p><h2>Invoices / Sales</h2><p>Read-only invoices synced from {shop?.name} · {branchId==='all'?'all branches':branches.find(b=>b.id===branchId)?.name||'selected branch'}.</p></div><button className="secondary" disabled={loading||!sales.length} onClick={()=>exportCsv('nexfix-sales-'+from+'-to-'+to+'-page-'+(page+1)+'.csv',[['Invoice','Business date','Sale event time','Server received at','Time source','Original local bill no','Customer','Total','Status'],...sales.map(s=>[s.bill_no,s.business_date||'',s.client_created_at||s.created_at,s.server_received_at||'',s.time_source||'legacy_server_recorded',s.client_bill_no||'',s.customer_name||'Walk-in customer',Number(s.total).toFixed(2),'Completed'])])}><Download size={15}/>Export page CSV</button></div>
     <section className="panel filter-panel"><DateFilters from={from} to={to} setFrom={(v)=>{setFrom(v);setPage(0);}} setTo={(v)=>{setTo(v);setPage(0);}} today={today} submit={()=>void load(0)} busy={loading} label="Apply range"/><div className="summary"><small>{loading?'Loading…':totalCount+' completed invoices · page '+(page+1)+' of '+count}</small><b>{loading?'—':money(sales.reduce((sum,s)=>sum+Number(s.total||0),0),currency)}</b><small>Visible page total · gross invoice total, partial returns not netted</small></div></section>{error&&<Banner error={error} retry={()=>void load(page)}/>}
     <section className="panel"><div className="panel-head"><div><h3>Sales transactions</h3><p>{from} to {to} · {TIME_ZONE} · 50 rows per page</p></div><span className="pill">{totalCount} invoices</span></div><SalesTable sales={sales} currency={currency} loading={loading}/>{!loading&&totalCount>PAGE_SIZE&&<div className="pagination"><span>Page {page+1} of {count}</span><button className="secondary" disabled={page===0} onClick={()=>void load(page-1)}>Previous</button><button className="secondary" disabled={page+1>=count} onClick={()=>void load(page+1)}>Next</button></div>}</section>
   </div>;
@@ -272,7 +271,7 @@ function InvoiceDetailPage() {
   const load = async () => {
     if(!db||!shop||!saleId)return; setLoading(true);setError('');
     try {
-      let q=db.from('sales').select('id,bill_no,customer_id,customer_name,cashier_name,subtotal,discount,tax,shipping,total,amount_paid,change_amount,created_at,status,note,branch_id').eq('shop_id',shop.id).eq('id',saleId);
+      let q=db.from('sales').select('id,bill_no,customer_id,customer_name,cashier_name,subtotal,discount,tax,shipping,total,amount_paid,change_amount,created_at,status,note,branch_id,business_date,business_timezone,client_created_at,client_timezone,client_bill_no,time_source,server_received_at,clock_anomaly_detected').eq('shop_id',shop.id).eq('id',saleId);
       if(branchId!=='all')q=q.eq('branch_id',branchId);
       const found=await q.maybeSingle();if(found.error)throw found.error;if(!found.data)throw new Error('Invoice not found in this shop or selected branch.');
       const [lineResult,paymentResult]=await Promise.all([
@@ -289,8 +288,8 @@ function InvoiceDetailPage() {
   const currency=shop?.currency||'LKR';
   return <div className="stack"><div className="welcome"><div><p className="eyebrow">READ-ONLY TRANSACTION</p><h2>{sale?.bill_no||'Invoice detail'}</h2><p>Shop and selected-branch scoped invoice detail.</p></div><Link className="secondary" to="/sales">Back to invoices</Link></div>
     {error&&<Banner error={error} retry={()=>void load()}/>}
-    {loading?<div className="empty"><span className="spinner"/>Loading invoice…</div>:sale&&<><div className="stats"><Stat label="Invoice total" value={money(Number(sale.total),currency)} note={sale.status} icon={FileText} tone="blue"/><Stat label="Amount paid" value={money(Number(sale.amount_paid||0),currency)} note="Synced invoice field" icon={CircleDollarSign} tone="green"/><Stat label="Recorded change" value={money(Number(sale.change_amount||0),currency)} note="As recorded by POS" icon={Wallet} tone="violet"/><Stat label="Cashier" value={sale.cashier_name||'Not recorded'} note={dateTime(sale.created_at)} icon={Users} tone="amber"/></div>
-      <section className="panel"><div className="panel-head"><div><h3>Invoice information</h3><p>Branch: {branches.find(b=>b.id===sale.branch_id)?.name||'Branch not in current active list'}</p></div><span className="pill">{sale.status}</span></div><div className="detail-grid"><div><small>Customer</small><b>{sale.customer_name||'Walk-in customer'}</b></div><div><small>Invoice date</small><b>{dateTime(sale.created_at)}</b></div><div><small>Subtotal</small><b>{money(Number(sale.subtotal||0),currency)}</b></div><div><small>Discount</small><b>{money(Number(sale.discount||0),currency)}</b></div><div><small>Tax</small><b>{money(Number(sale.tax||0),currency)}</b></div><div><small>Shipping</small><b>{money(Number(sale.shipping||0),currency)}</b></div><div><small>Note</small><b>{sale.note||'—'}</b></div></div></section>
+    {loading?<div className="empty"><span className="spinner"/>Loading invoice…</div>:sale&&<><div className="stats"><Stat label="Invoice total" value={money(Number(sale.total),currency)} note={sale.status} icon={FileText} tone="blue"/><Stat label="Amount paid" value={money(Number(sale.amount_paid||0),currency)} note="Synced invoice field" icon={CircleDollarSign} tone="green"/><Stat label="Recorded change" value={money(Number(sale.change_amount||0),currency)} note="As recorded by POS" icon={Wallet} tone="violet"/><Stat label="Cashier" value={sale.cashier_name||'Not recorded'} note={saleDateTime(sale as Sale)} icon={Users} tone="amber"/></div>
+      <section className="panel"><div className="panel-head"><div><h3>Invoice information</h3><p>Branch: {branches.find(b=>b.id===sale.branch_id)?.name||'Branch not in current active list'}</p></div><span className="pill">{sale.status}</span></div><div className="detail-grid"><div><small>Customer</small><b>{sale.customer_name||'Walk-in customer'}</b></div><div><small>Invoice date</small><b>{saleDateTime(sale as Sale)}</b></div><div><small>Subtotal</small><b>{money(Number(sale.subtotal||0),currency)}</b></div><div><small>Discount</small><b>{money(Number(sale.discount||0),currency)}</b></div><div><small>Tax</small><b>{money(Number(sale.tax||0),currency)}</b></div><div><small>Shipping</small><b>{money(Number(sale.shipping||0),currency)}</b></div><div><small>Note</small><b>{sale.note||'—'}</b></div></div></section>
       <section className="panel"><div className="panel-head"><div><h3>Items</h3><p>Synced invoice lines · {items.length} rows</p></div></div>{items.length?<div className="table-scroll"><table><thead><tr><th>Item</th><th className="right">Qty</th><th className="right">Unit price</th><th className="right">Discount</th><th className="right">Line total</th></tr></thead><tbody>{items.map(i=><tr key={i.id}><td>{i.name}{i.warranty_months?' · '+i.warranty_months+' month warranty':''}</td><td className="right">{Number(i.qty).toLocaleString()}</td><td className="right">{money(Number(i.price),currency)}</td><td className="right">{money(Number(i.discount||0),currency)}</td><td className="right amount">{money(Number(i.qty)*Number(i.price)-Number(i.discount||0),currency)}</td></tr>)}</tbody></table></div>:<div className="empty">No synced invoice line items are available.</div>}</section>
       <section className="panel"><div className="panel-head"><div><h3>Recorded payments</h3><p>Payment rows recorded by the POS; no settlement ledger is inferred.</p></div></div>{payments.length?<div className="table-scroll"><table><thead><tr><th>Method</th><th className="right">Amount</th></tr></thead><tbody>{payments.map(p=><tr key={p.id}><td>{p.method}</td><td className="right amount">{money(Number(p.amount),currency)}</td></tr>)}</tbody></table></div>:<div className="empty">No separate payment rows synced for this invoice.</div>}<div className="detail-total"><span>Recorded payment rows total</span><b>{money(payments.reduce((n,p)=>n+Number(p.amount||0),0),currency)}</b></div></section>
       <div className="notice"><span>i</span><p>Read-only detail. Return/refund history is not shown because direct return-table access is intentionally blocked; this page does not calculate a net-of-returns balance.</p></div>

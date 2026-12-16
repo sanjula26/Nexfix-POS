@@ -1,6 +1,6 @@
 import type { Sale } from './types';
 import { isRevenueBearingSale } from './reporting.ts';
-import { dkey } from './utils.ts';
+import { dkey, saleBusinessDateKey } from './utils.ts';
 
 export type SalesProfitForecastConfidence = 'high' | 'medium' | 'low' | 'insufficient-history';
 
@@ -38,9 +38,9 @@ export function buildSalesProfitForecast(
   from: string,
   to: string,
 ): SalesProfitForecast {
-  const validSales = sales.filter(sale => isRevenueBearingSale(sale) && dateKey(sale.date));
+  const validSales = sales.filter(sale => isRevenueBearingSale(sale) && saleBusinessDateKey(sale));
   const earliestSale = validSales.reduce((earliest, sale) => {
-    const day = dateKey(sale.date);
+    const day = saleBusinessDateKey(sale);
     return !earliest || day < earliest ? day : earliest;
   }, '');
   const today = dateKey(new Date().toISOString());
@@ -53,7 +53,7 @@ export function buildSalesProfitForecast(
     : 0;
   const selected = historyDays > 0
     ? validSales.filter(sale => {
-      const day = dateKey(sale.date);
+      const day = saleBusinessDateKey(sale);
       return day >= start && day <= end;
     })
     : [];
@@ -64,7 +64,7 @@ export function buildSalesProfitForecast(
   }, 0));
   const actualRecordedProfit = money(selected.reduce((sum, sale) =>
     sum + (Number.isFinite(sale.profit) ? sale.profit : 0), 0));
-  const sellingDays = new Set(selected.map(sale => dateKey(sale.date))).size;
+  const sellingDays = new Set(selected.map(sale => saleBusinessDateKey(sale))).size;
   const billCount = selected.length;
   const averageDailySalesExTax = historyDays ? actualSalesExTax / historyDays : 0;
   const averageDailyRecordedProfit = historyDays ? actualRecordedProfit / historyDays : 0;

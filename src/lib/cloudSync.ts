@@ -822,6 +822,8 @@ export interface CommittedCloudSale {
 export async function completeSaleAtomic(input: {
   shopId: string; branchId?: string; deviceId?: string; saleId: string; customerId?: string; shipping?: number; discount?: number; taxPct?: number;
   pointsRedeemed?: number; note?: string; salesmanId?: string;
+  clientCreatedAt?: string; clientTimezone?: string; clientBillNo?: string;
+  timeSource?: 'server_confirmed' | 'offline_device_unverified'; clockAnomalyDetected?: boolean;
   lines: Array<{ product_id: string; qty: number; discount?: number; price?: number; unit_ids?: string[] }>;
   payments: Array<{ method: string; amount: number }>;
 }): Promise<{ ok: boolean; alreadyCommitted?: boolean; saleId?: string; billNo?: string; total?: number; error?: string; committed?: CommittedCloudSale }> {
@@ -833,7 +835,15 @@ export async function completeSaleAtomic(input: {
   if (!input.shopId) return { ok: false, error: 'Cloud shop is not configured' };
   const branch = await resolveCloudBranchId(input.shopId, input.branchId);
   if (!branch.ok || !branch.branchId) return { ok: false, error: branch.error || 'Branch is required' };
-  const { data, error } = await supabase.rpc('complete_sale_atomic_for_device_branch', { p_shop_id: input.shopId, p_branch_id: branch.branchId, p_device_id: input.deviceId || deviceId(), p_sale_id: input.saleId, p_customer_id: input.customerId || null, p_shipping: input.shipping ?? 0, p_discount: input.discount ?? 0, p_tax_pct: input.taxPct ?? 0, p_points_redeemed: input.pointsRedeemed ?? 0, p_note: input.note || null, p_salesman_id: input.salesmanId || null, p_lines: input.lines, p_payments: input.payments });
+  const { data, error } = await supabase.rpc('complete_sale_atomic_for_device_branch_with_time', {
+    p_shop_id: input.shopId, p_branch_id: branch.branchId, p_device_id: input.deviceId || deviceId(),
+    p_sale_id: input.saleId, p_customer_id: input.customerId || null, p_shipping: input.shipping ?? 0,
+    p_discount: input.discount ?? 0, p_tax_pct: input.taxPct ?? 0, p_points_redeemed: input.pointsRedeemed ?? 0,
+    p_note: input.note || null, p_salesman_id: input.salesmanId || null, p_lines: input.lines, p_payments: input.payments,
+    p_client_created_at: input.clientCreatedAt || null, p_client_timezone: input.clientTimezone || null,
+    p_client_bill_no: input.clientBillNo || null, p_time_source: input.timeSource || 'server_confirmed',
+    p_clock_anomaly_detected: input.clockAnomalyDetected === true,
+  });
   if (error) return { ok: false, error: error.message };
   const row = Array.isArray(data) ? data[0] : data;
   if (!row?.ok || !row.sale) return { ok: false, error: String(row?.error || row?.message || 'Cloud sale was not committed') };

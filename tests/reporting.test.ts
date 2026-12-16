@@ -3,7 +3,7 @@ import test from 'node:test';
 import { buildDailySalesSummary, buildPaymentMethodSummary, isRevenueBearingSale } from '../src/lib/reporting.ts';
 import { buildProfitLossReport } from '../src/lib/profitLossReport.ts';
 import { buildSalesProfitForecast } from '../src/lib/salesProfitForecast.ts';
-import { dkey, PAYMENT_LABEL } from '../src/lib/utils.ts';
+import { dkey, fmtDateTime, periodRange, PAYMENT_LABEL } from '../src/lib/utils.ts';
 import type { Exchange, Expense, Sale, SaleRefund } from '../src/lib/types.ts';
 
 const makeSale = (overrides: Partial<Sale> = {}): Sale => ({
@@ -118,8 +118,12 @@ test('date-only report keys preserve their calendar day across timezones', () =>
   process.env.TZ = 'America/Los_Angeles';
   try {
     assert.equal(dkey('2026-12-01'), '2026-12-01');
-    // Timestamp values remain instants and are still converted to the local calendar day.
-    assert.equal(dkey('2026-12-01T00:30:00.000Z'), '2026-11-30');
+    // Timestamp values are converted using the fixed shop timezone, not Windows timezone.
+    assert.equal(dkey('2026-12-01T00:30:00.000Z'), '2026-12-01');
+    assert.equal(fmtDateTime('2026-12-01T00:30:00.000Z'), '01 Dec 2026 · 06:00');
+    const [todayStart, todayEnd] = periodRange('today');
+    assert.equal(dkey(todayStart), dkey(new Date()));
+    assert.equal(dkey(todayEnd), dkey(new Date()));
     assert.equal(dkey('2026-02-30'), '');
   } finally {
     if (previousTimezone === undefined) delete process.env.TZ;
@@ -127,6 +131,19 @@ test('date-only report keys preserve their calendar day across timezones', () =>
   }
 });
 
+
+test('persisted shop business date takes precedence in daily report summaries', () => {
+  const sale = makeSale({
+    date: '2026-12-01T18:30:00.000Z',
+    businessDate: '2026-12-02',
+    businessTimezone: 'Asia/Colombo',
+    timeSource: 'offline_device_unverified',
+  });
+  const rows = buildDailySalesSummary([sale], [], '2026-12-02', '2026-12-02');
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].day, '2026-12-02');
+  assert.equal(rows[0].bills, 1);
+});
 
 test('sales-profit forecast preserves date-only sales on the selected calendar day across timezones', () => {
   const previousTimezone = process.env.TZ;

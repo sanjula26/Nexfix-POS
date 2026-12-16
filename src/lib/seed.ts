@@ -305,6 +305,7 @@ export const buildSeed = (): POSState => {
 
   const settings: Settings = {
     branchId: 'local-main',
+    businessTimezone: 'Asia/Colombo',
     systemStartDate: iso(daysAgo(400)).slice(0, 10),
     shopName: 'NEXFIX Solution', tagline: 'POS & Inventory Management System', address: 'No 45, Galle Road, Colombo 04, Sri Lanka',
     phone: '+94 74 109 7350', email: 'info@nexfixsolution.com', receiptFooter: 'Thank you for shopping with us! 3-day exchange policy applies.',

@@ -6,7 +6,7 @@ import {
 } from './types';
 import { buildSeed, DEFAULT_CATEGORIES, DEFAULT_BRANDS, DEFAULT_ROLE_PERMISSIONS, PERMISSION_KEYS } from './seed';
 import { deriveSystemStartDate, isValidDateKey } from './systemStart';
-import { dkey, uid, POINT_VALUE, hashPin, hashPassword, verifyPassword, isHashed, isPasswordHash, normalizeWhatsAppPhone, salePayments } from './utils';
+import { dkey, uid, POINT_VALUE, hashPin, hashPassword, verifyPassword, isHashed, isPasswordHash, normalizeWhatsAppPhone, salePayments, businessDateKey, getClientTimeZone, DEFAULT_BUSINESS_TIMEZONE, saleBusinessDateKey } from './utils';
 import { hashPasswordAsync, verifyPasswordAsync } from './passwordAsync';
 import { idbLoadState, idbSaveState, idbAvailable, idbGetMeta, idbSetMeta, idbListQueue, type BackupMeta } from './db';
 import { downloadBackup, startAutoBackup, scheduleGoogleBackup } from './backup';
@@ -254,6 +254,11 @@ function migrate(s: POSState): POSState {
     users,
     suppliers,
     units: s.units || [],
+    sales: (s.sales || []).map(sale => ({
+      ...sale,
+      businessDate: sale.businessDate || businessDateKey(sale.date, s.settings?.businessTimezone || DEFAULT_BUSINESS_TIMEZONE),
+      businessTimezone: sale.businessTimezone || s.settings?.businessTimezone || DEFAULT_BUSINESS_TIMEZONE,
+    })),
     repairs: s.repairs || [],
     counters: {
       bill: s.counters?.bill ?? 0,
@@ -275,6 +280,7 @@ function migrate(s: POSState): POSState {
     settings: {
       ...s.settings,
       systemStartDate,
+      businessTimezone: s.settings?.businessTimezone || DEFAULT_BUSINESS_TIMEZONE,
       adminPinHash,
       whatsappReceipts: s.settings?.whatsappReceipts ?? false,
       categories: s.settings?.categories?.length ? s.settings.categories : [...DEFAULT_CATEGORIES],
@@ -402,6 +408,7 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
   }, [state.customerCreditPayments]);
   const expenseLockRef = useRef(false);
   const roleSwitchLockRef = useRef(false);
+  const clockAnomalyDetectedRef = useRef(false);
 
   // Boot: prefer IndexedDB, migrate from localStorage if needed
   useEffect(() => {
@@ -588,6 +595,34 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
       ].slice(0, 500),
     }));
   }, [user?.email]);
+
+  // Compare wall-clock progression with the monotonic performance clock while
+  // the POS is open. This detects substantial clock jumps during the session;
+  // it cannot prove offline time after the app/device has been closed.
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof performance === 'undefined') return;
+    let lastWall = Date.now();
+    let lastMonotonic = performance.now();
+    let lastTimezone = getClientTimeZone();
+    const timer = window.setInterval(() => {
+      const wall = Date.now();
+      const monotonic = performance.now();
+      const elapsedMonotonic = monotonic - lastMonotonic;
+      const drift = (wall - lastWall) - elapsedMonotonic;
+      const currentTimezone = getClientTimeZone();
+      if (currentTimezone !== lastTimezone) {
+        pushAudit('TIMEZONE-CHANGE', 'System Time', `Device timezone changed from ${lastTimezone} to ${currentTimezone}. POS business dates remain fixed to the shop timezone.`);
+        lastTimezone = currentTimezone;
+      }
+      if (elapsedMonotonic <= 30000 && Math.abs(drift) > 15000 && !clockAnomalyDetectedRef.current) {
+        clockAnomalyDetectedRef.current = true;
+        pushAudit('CLOCK-ANOMALY', 'System Time', `Detected a local clock jump of approximately ${Math.round(drift / 1000)} seconds while NexFix POS was running. Offline sale timestamps will be marked for review.`);
+      }
+      lastWall = wall;
+      lastMonotonic = monotonic;
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [pushAudit]);
 
   const verifyAdminPin = useCallback((pin: string, reason?: string): boolean => {
     if (!user) return false;
@@ -1719,8 +1754,14 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
     // PHASE1_MACHINE_TRACKING_V1
     const machine = getMachineIdentity();
     const tradeInUnitId = tradeIn?.addToInventory ? uid() : undefined;
+    const saleEventTime = new Date();
+    const saleEventIso = saleEventTime.toISOString();
+    const businessTimezone = s.settings.businessTimezone || DEFAULT_BUSINESS_TIMEZONE;
     const sale: Sale = {
-      id: input._saleId || uid(), branchId: getPOSBranchId(getCloudShopId(), stateRef.current.settings.branchId), billNo, date: new Date().toISOString(),
+      id: input._saleId || uid(), branchId: getPOSBranchId(getCloudShopId(), stateRef.current.settings.branchId), billNo, date: saleEventIso,
+      businessDate: businessDateKey(saleEventTime, businessTimezone), businessTimezone,
+      clientCreatedAt: saleEventIso, clientTimezone: getClientTimeZone(),
+      timeSource: 'offline_device_unverified', clockAnomalyDetected: clockAnomalyDetectedRef.current,
       cashierId: byUser.id, cashierName: byUser.name,
       salesmanId: input.salesmanId || undefined,
       machineId: machine.id, machineName: machine.name,
@@ -1823,6 +1864,9 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
     if ((input.creditDue || 0) > 0.009 && !input.customerId) {
       throw new Error('Select a customer before selling on credit.');
     }
+    const clientCreatedAt = new Date().toISOString();
+    const clientTimezone = getClientTimeZone();
+    const clockAnomalyDetected = clockAnomalyDetectedRef.current;
 
     const assertOpenSessionForBranch = (branchId: string) => {
       const sessionState = stateRef.current;
@@ -2101,6 +2145,7 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
       shopId: shop.shopId, branchId: saleBranchId, deviceId: getMachineIdentity().id, saleId, customerId: cloudCustomerId, shipping: input.shipping,
       discount: (input.discount || 0) + tradeInValue, taxPct: input.taxPct, pointsRedeemed: input.pointsRedeemed,
       note: input.note, salesmanId: cloudSalesmanId,
+      clientCreatedAt, clientTimezone, timeSource: 'server_confirmed', clockAnomalyDetected,
       lines: saleLines.map(l => ({ product_id: l.productId, qty: l.qty, discount: l.discount, price: l.price, unit_ids: l.unitIds })),
       payments,
       });
@@ -2141,8 +2186,20 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
       };
     });
     const paymentRows: PaymentLeg[] = committed.payments.map(p => ({ method: String(p.method) as PaymentMethod, amount: n(p.amount) }));
+    const timeSource = String(row.time_source || 'server_confirmed') as NonNullable<Sale['timeSource']>;
+    const clientEventTime = row.client_created_at ? String(row.client_created_at) : undefined;
+    const businessTimezone = String(row.business_timezone || stateRef.current.settings.businessTimezone || DEFAULT_BUSINESS_TIMEZONE);
+    const eventDate = timeSource === 'offline_device_unverified' && clientEventTime
+      ? clientEventTime
+      : String(row.created_at ?? new Date().toISOString());
     const sale: Sale = {
-      id: String(row.id), branchId: String(row.branch_id || getPOSBranchId(getCloudShopId(), stateRef.current.settings.branchId)), billNo: String(row.bill_no ?? cloud.billNo), date: String(row.created_at ?? new Date().toISOString()),
+      id: String(row.id), branchId: String(row.branch_id || getPOSBranchId(getCloudShopId(), stateRef.current.settings.branchId)), billNo: String(row.bill_no ?? cloud.billNo), date: eventDate,
+      businessDate: row.business_date ? String(row.business_date) : businessDateKey(eventDate, businessTimezone),
+      businessTimezone, clientCreatedAt: clientEventTime,
+      clientTimezone: row.client_timezone ? String(row.client_timezone) : undefined,
+      clientBillNo: row.client_bill_no ? String(row.client_bill_no) : undefined,
+      timeSource, serverReceivedAt: row.server_received_at ? String(row.server_received_at) : undefined,
+      clockAnomalyDetected: row.clock_anomaly_detected === true,
       cashierId: String(row.cashier_id ?? user.id), cashierName: String(row.cashier_name ?? user.name),
       machineId: getMachineIdentity().id, machineName: getMachineIdentity().name,
       // Preserve the selected local customer ID in local history when phone
@@ -3994,7 +4051,7 @@ const deletePurchase = useCallback((id: string) => {
           };
         }
         if (existing.opening === normalizedOpening && existing.openingConfirmed === true) return s;
-        const hasSales = s.sales.some(sale => dkey(sale.date) === today && sale.cashierId === cashierId && effectiveBranch(sale.branchId) === effectiveBranch(selectedBranchId));
+        const hasSales = s.sales.some(sale => saleBusinessDateKey(sale) === today && sale.cashierId === cashierId && effectiveBranch(sale.branchId) === effectiveBranch(selectedBranchId));
         const hasCashExpenses = s.expenses.some(exp => dkey(exp.date) === today && (exp.paymentMethod || 'cash') === 'cash' && exp.by === u.name && effectiveBranch(exp.branchId) === effectiveBranch(selectedBranchId));
         if ((hasSales || hasCashExpenses) && existing.openingConfirmed === true && existing.opening !== normalizedOpening) {
           pushAudit('DENIED', 'Session', `Blocked opening-float change after activity for ${u.name}`);

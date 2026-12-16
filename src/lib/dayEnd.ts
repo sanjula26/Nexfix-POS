@@ -1,6 +1,6 @@
 import type { DaySession, PaymentLeg, POSState, Sale, PaymentMethod } from './types';
 import type { CustomerCreditPayment } from './customerCredit';
-import { dkey } from './utils';
+import { dkey, saleBusinessDateKey } from './utils';
 import { getCloudShopId } from './cloudSync';
 import { getDefaultBranchId } from './branchStock';
 import { getEffectiveOpeningFloat, sumEffectiveOpeningFloats } from './openingFloat';
@@ -94,7 +94,7 @@ export function calculateDayEndTotals(
   session?: DaySession,
 ): DayEndTotals {
   const billedSales = state.sales.filter(sale =>
-    dkey(sale.date) === date &&
+    saleBusinessDateKey(sale) === date &&
     belongsToSession(sale, session) &&
     (sale.status === 'completed' || sale.status === 'exchanged' || sale.status === 'refunded'),
   );
@@ -126,7 +126,7 @@ export function calculateDayEndTotals(
     .map(refund => ({ amount: Math.max(0, Number(refund.amount) || 0), cashAmount: refund.cashAmount == null ? undefined : Math.max(0, Number(refund.cashAmount) || 0), method: refund.method || 'cash' })));
   // Compatibility for pre-upgrade records, which had no refund timestamp/event.
   for (const sale of state.sales) {
-    if (sale.status !== 'refunded' || (sale.refunds || []).length || dkey(sale.date) !== date) continue;
+    if (sale.status !== 'refunded' || (sale.refunds || []).length || saleBusinessDateKey(sale) !== date) continue;
     if (session && !belongsToSession(sale, session)) continue;
     allRefundEvents.push({ amount: Math.max(0, Number(sale.total) || 0), cashAmount: Math.max(0, Number(sale.total) || 0), method: 'cash' });
   }

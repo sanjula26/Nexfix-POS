@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { Download, FileSpreadsheet, Users } from 'lucide-react';
 import { usePOS } from '../lib/store';
 import { Badge, EmptyState, PageHeading } from '../components/ui';
-import { dkey, downloadFile, fmtRs, fmtDate } from '../lib/utils';
+import { dkey, downloadFile, fmtRs, fmtDate, saleBusinessDateKey } from '../lib/utils';
 import { paginateReportRows } from '../lib/reportPagination';
 import { useReportLanguage, tReport } from '../lib/reportLanguage';
 import { createReportWorkbookBlob } from '../lib/reportWorkbook';
@@ -27,7 +27,7 @@ export default function SalesmanCommission() {
     // Fully exchanged original bills are returned items, not a commissionable sale.
     // Any replacement transaction is recorded as its own completed bill.
     .filter(s => s.status === 'completed')
-    .filter(s => dkey(s.date) >= from && dkey(s.date) <= to)
+    .filter(s => saleBusinessDateKey(s) >= from && saleBusinessDateKey(s) <= to)
     .filter(s => salesman === 'all' ? Boolean(s.salesmanId || s.cashierId) : (s.salesmanId || s.cashierId) === salesman)
     .sort((a,b)=>b.date.localeCompare(a.date)), [state.sales, from, to, salesman]);
   const pageData = useMemo(() => paginateReportRows(rows, page, pageSize), [rows, page, pageSize]);
@@ -57,7 +57,7 @@ export default function SalesmanCommission() {
           const staffer = staffById.get(s.salesmanId || s.cashierId || '');
           const pct = num(staffer?.commissionPct);
           return [
-            s.billNo, new Date(s.date), staffer?.name || 'Unassigned',
+            s.billNo, new Date(saleBusinessDateKey(s) + 'T00:00:00.000Z'), staffer?.name || 'Unassigned',
             num(s.subtotal), discountForSale(s), num(s.total), num(s.profit),
             Math.max(0, num(s.total) - num(s.amountPaid)),
             Math.min(Math.max(0, num(s.total)), num(s.amountPaid)),
