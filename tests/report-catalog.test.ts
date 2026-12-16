@@ -92,7 +92,8 @@ test('each detailed report exports all filtered rows to a real XLSX workbook', (
   assert.ok(view.includes("import { createReportWorkbookBlob } from '../lib/reportWorkbook'"), 'detail reports must use the shared XLSX workbook writer');
   assert.ok(view.includes("import { downloadXlsx } from 'excel-bridge'"), 'detail reports must download a real XLSX file');
   assert.ok(view.includes('const exportExcel = () =>'));
-  assert.ok(view.includes('rows,\n          moneyColumns,\n          numberColumns'), 'XLSX must contain every filtered row, not only the current page');
+  assert.ok(view.includes('const translateRowsForExport = () => filtered.map('), 'XLSX must read all filtered rows, not only the current page');
+  assert.match(view, /name: 'Report',\\s*headers,\\s*rows,\\s*moneyColumns,\\s*numberColumns,/);
   assert.ok(view.includes("name: 'About'"), 'XLSX must include report date/filter metadata');
   assert.ok(view.includes('onClick={exportExcel} disabled={!filtered.length || isResultsStale}'));
   assert.ok(view.includes('setXlsxError'), 'XLSX failures must be shown to the user instead of silently failing');
