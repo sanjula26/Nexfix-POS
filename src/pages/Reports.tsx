@@ -20,7 +20,7 @@ import { getEffectiveSystemStartDate } from '../lib/systemStart';
 import { buildFuturePlanning } from '../lib/futurePlanning';
 import { buildDailyReportSeries } from '../lib/dailyReportSeries';
 import { buildSalesProfitForecast } from '../lib/salesProfitForecast';
-import { isRevenueBearingSale } from '../lib/reporting';
+import { buildPaymentMethodSummary, isRevenueBearingSale } from '../lib/reporting';
 import { toCsv } from '../lib/csvExport';
 import { createReportWorkbookBlob } from '../lib/reportWorkbook';
 import { downloadXlsx } from 'excel-bridge';
@@ -263,13 +263,7 @@ export default function Reports() {
       const profitLossReport = buildProfitLossReport(state.sales || [], state.expenses || [], dkey(from), dkey(to));
       const recordedTaxReport = buildRecordedTaxSummary(state.sales || [], dkey(from), dkey(to));
       const profitLossRows=[['TOTAL','Selected period',profitLossReport.bills,profitLossReport.sales,profitLossReport.grossProfit,profitLossReport.expenses,profitLossReport.netOperatingResult,profitLossReport.grossMarginPct===null?null:profitLossReport.grossMarginPct/100,profitLossReport.netMarginPct===null?null:profitLossReport.netMarginPct/100],...profitLossReport.daily.map(row=>['DAILY',excelDate(row.day),row.bills,row.sales,row.grossProfit,row.expenses,row.netOperatingResult,row.grossMarginPct===null?null:row.grossMarginPct/100,row.netMarginPct===null?null:row.netMarginPct/100])];
-      const paymentTotals = new Map<string, number>();
-      salesA.forEach(sale => {
-        const legs = sale.payments && sale.payments.length > 1
-          ? sale.payments
-          : [{ method: sale.payment, amount: sale.total }];
-        legs.forEach(leg => paymentTotals.set(leg.method, (paymentTotals.get(leg.method) || 0) + safeNumber(leg.amount)));
-      });
+      const paymentSummary = buildPaymentMethodSummary(salesA);
 
       const productTotals = new Map<string, { name: string; qty: number; revenue: number }>();
       salesA.forEach(sale => sale.items.forEach(item => {
@@ -467,7 +461,7 @@ export default function Reports() {
         {
           name: 'Payment Breakdown',
           headers: ['Payment Method', 'Amount (LKR)'],
-          rows: [...paymentTotals.entries()].map(([method, amount]) => [method.toUpperCase(), amount]),
+          rows: paymentSummary.map(row => [row.method.toUpperCase(), safeNumber(row.amount)]),
           moneyColumns: [1],
         },
         {
