@@ -49,10 +49,10 @@ export function buildDailyReportSeries(
   const currentByDay = aggregate(sales);
   const compareByDay = aggregate(compareSales);
   const out: DailyReportSeriesRow[] = [];
+  const asOfDay = new Date(asOf.getFullYear(), asOf.getMonth(), asOf.getDate());
 
   for (let index = 0; index < safeDayCount; index++) {
     const day = new Date(from.getFullYear(), from.getMonth(), from.getDate() + index);
-    const asOfDay = new Date(asOf.getFullYear(), asOf.getMonth(), asOf.getDate());
     if (day > asOfDay) break;
     const current = currentByDay.get(reportDayKey(day));
     let compareRevenue: number | null = null;
