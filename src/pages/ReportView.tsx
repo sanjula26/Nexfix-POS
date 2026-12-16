@@ -900,7 +900,7 @@ export default function ReportView() {
         </div>
 
       </div>}
-      <div className="card p-3 mb-5 text-sm text-sub">{isCurrentSnapshot ? 'Current snapshot — date range filtering is not available for this report.' : 'Search the currently filtered report rows.'}</div>
+      <div className="card p-3 mb-5 text-sm text-sub">{isCurrentSnapshot ? tReport('Current snapshot — date range filtering is not available for this report.', language) : tReport('Search the currently filtered report rows.', language)}</div>
       <div className="mb-5 no-print"><SearchInput value={search} onChange={setSearch} placeholder={tReport("Search this report...",language)}/></div>
       {displayDataset.note && <div className="card p-4 mb-5 border-amber-400/40 text-sm text-amber-800">{displayDataset.note}</div>}
       {displayGlossary.length > 0 && <details className="card p-4 mb-5 no-print">
