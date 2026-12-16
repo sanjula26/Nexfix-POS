@@ -773,17 +773,20 @@ export default function ReportView() {
     setXlsxError('');
     try {
       const headers = displayDataset.columns;
+      // Keep the visible headings bilingual, but classify column formats from the
+      // stable English source labels so Sinhala exports retain numeric/currency formats.
+      const formatHeaders = dataset.columns;
       const rows = translateRowsForExport().map(row => row.map(value =>
         typeof value === 'number' && !Number.isFinite(value) ? '' : value,
       ));
-      const moneyColumns = headers
+      const moneyColumns = formatHeaders
         .map((header, index) => ({ header: header.toLowerCase(), index }))
         .filter(({ header }) =>
           /amount|sales value|gross sales|net sales|profit|unit cost|stock cost|stock retail|price|refund|discount|tax|outstanding|payment|cash|balance|payable|receivable|commission|labour|labor|bill total|invoice total|purchase value/.test(header)
           && !/qty|quantity|units|days|count|bills|hours|percent|%/.test(header),
         )
         .map(({ index }) => index);
-      const numberColumns = headers
+      const numberColumns = formatHeaders
         .map((header, index) => ({ header: header.toLowerCase(), index }))
         .filter(({ header }) => /qty|quantity|units|bills|count|days|hours|lines|items|lead/.test(header))
         .map(({ index }) => index);
