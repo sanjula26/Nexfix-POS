@@ -63,7 +63,9 @@ export function buildFuturePlanning(
   const endMs = end.getTime();
 
   const returnedByLine = new Map<string, number>();
-  const legacyReturnedByBillProduct = new Map<string, number>();
+  // Legacy returns have no item index, so index them by bill and product once.
+  // This avoids scanning every legacy return for every sale during long history reports.
+  const legacyReturnsByBill = new Map<string, Map<string, number>>();
   for (const exchange of exchanges) {
     const returnedAt = Date.parse(exchange.date);
     if (!Number.isFinite(returnedAt) || returnedAt < startMs || returnedAt > endMs) continue;
@@ -73,8 +75,12 @@ export function buildFuturePlanning(
         const lineKey = exchange.billNo + ':i:' + item.itemIdx;
         returnedByLine.set(lineKey, (returnedByLine.get(lineKey) || 0) + qty);
       } else {
-        const productKey = exchange.billNo + ':p:' + item.productId;
-        legacyReturnedByBillProduct.set(productKey, (legacyReturnedByBillProduct.get(productKey) || 0) + qty);
+        let byProduct = legacyReturnsByBill.get(exchange.billNo);
+        if (!byProduct) {
+          byProduct = new Map<string, number>();
+          legacyReturnsByBill.set(exchange.billNo, byProduct);
+        }
+        byProduct.set(item.productId, (byProduct.get(item.productId) || 0) + qty);
       }
     }
   }
@@ -85,19 +91,15 @@ export function buildFuturePlanning(
     const soldAt = Date.parse(sale.date);
     if (!Number.isFinite(soldAt) || soldAt < startMs || soldAt > endMs) continue;
     const day = new Date(soldAt).toISOString().slice(0, 10);
-    const remainingLegacyReturns = new Map<string, number>();
-    for (const [key, qty] of legacyReturnedByBillProduct) {
-      if (key.startsWith(sale.billNo + ':p:')) remainingLegacyReturns.set(key, qty);
-    }
+    const remainingLegacyReturns = new Map(legacyReturnsByBill.get(sale.billNo) || []);
     for (let index = 0; index < sale.items.length; index++) {
       const item = sale.items[index];
       if (!item.productId || !Number.isFinite(item.qty) || item.qty <= 0) continue;
       const lineKey = sale.billNo + ':i:' + index;
-      const productKey = sale.billNo + ':p:' + item.productId;
       const exactReturned = returnedByLine.get(lineKey) || 0;
-      const legacyRemaining = remainingLegacyReturns.get(productKey) || 0;
+      const legacyRemaining = remainingLegacyReturns.get(item.productId) || 0;
       const legacyReturned = Math.min(Math.max(0, item.qty - exactReturned), legacyRemaining);
-      if (legacyReturned > 0) remainingLegacyReturns.set(productKey, legacyRemaining - legacyReturned);
+      if (legacyReturned > 0) remainingLegacyReturns.set(item.productId, legacyRemaining - legacyReturned);
       const netQty = Math.max(0, item.qty - exactReturned - legacyReturned);
       if (netQty <= 0) continue;
       const row = totals.get(item.productId) || { units: 0, revenue: 0, sellingDays: new Set<string>() };
