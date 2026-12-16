@@ -6,7 +6,7 @@ import { usePOS } from '../lib/store';
  * In the browser choose "Save as PDF"; in Windows desktop choose
  * "Microsoft Print to PDF" (or another installed PDF printer).
  */
-export default function ReportPrintButton({ label = 'Print / Save PDF' }: { label?: string } = {}) {
+export default function ReportPrintButton({ label = 'Print / Save PDF', onClick }: { label?: string; onClick?: () => void } = {}) {
   const { state } = usePOS();
   const printedAt = new Date().toLocaleString();
 
@@ -15,7 +15,7 @@ export default function ReportPrintButton({ label = 'Print / Save PDF' }: { labe
       <button
         type="button"
         className="btn btn-outline no-print"
-        onClick={() => window.print()}
+        onClick={onClick || (() => window.print())}
         title={label}
       >
         <FileDown size={14} /> {label}
