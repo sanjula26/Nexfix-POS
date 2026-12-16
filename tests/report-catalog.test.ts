@@ -45,6 +45,16 @@ test('daily analytics chart is windowed while the workbook retains the full dail
   assert.ok(!series.includes('sales.filter('), 'daily aggregation must not rescan all sales for every day');
 });
 
+test('report detail lookups use indexed product and supplier maps instead of repeated full-array searches', () => {
+  const view = read('../src/pages/ReportView.tsx');
+  assert.ok(view.includes('const getProduct = (id: string)'));
+  assert.ok(view.includes('const getSupplier = (id: string)'));
+  assert.ok(view.includes('getProduct(item.productId)?.category'));
+  assert.ok(view.includes('getSupplier(product?.supplierId||\'\')?.name'));
+  assert.ok(!view.includes('state.products.find('), 'detail reports must not linearly scan products for every transaction row');
+  assert.ok(!view.includes('state.suppliers.find('), 'detail reports must not linearly scan suppliers for every transaction row');
+});
+
 test('commission and future-planning screens are discoverable and keep pagination', () => {
   const catalog = read('../src/pages/Reports.tsx');
   const app = read('../src/App.tsx');
