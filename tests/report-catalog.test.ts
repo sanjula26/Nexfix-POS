@@ -25,6 +25,7 @@ test('Report Center keeps all seven categories and every shortcut path is unique
   assert.ok(read('../src/pages/ReportView.tsx').includes("case 'exchange-register':"));
   assert.ok(catalog.includes("path: '/reports/view/held-sales-register'"));
   assert.ok(read('../src/pages/ReportView.tsx').includes("case 'held-sales-register':"));
+  assert.ok(read('../src/pages/ReportView.tsx').includes("'audit-history', 'held-sales-register'"), 'held carts should default to all recorded dates so older active holds are not hidden');
 });
 
 test('every detailed Report Center route maps to a ReportView case, with no orphan detail cases', () => {
