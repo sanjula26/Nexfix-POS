@@ -48,10 +48,10 @@ test('daily analytics chart is windowed while the workbook retains the full dail
 test('commission and future-planning screens are discoverable and keep pagination', () => {
   const catalog = read('../src/pages/Reports.tsx');
   const app = read('../src/App.tsx');
-  const commission = read('../src/pages/SalesmanCommission.tsx');
+  const commissionPage = read('../src/pages/SalesmanCommission.tsx');
   assert.ok(catalog.includes("path: '/salesman-commission'"));
   assert.ok(app.includes('path="/salesman-commission"'));
-  assert.ok(commission.includes('paginateReportRows'));
+  assert.ok(commissionPage.includes('paginateReportRows'));
   assert.ok(commission.includes('pageData.rows.map'));
   assert.ok(commission.includes('useReportLanguage'));
   assert.ok(commission.includes('...rows.map(s=>[s.billNo'), 'CSV must export all filtered bills, not only the visible page');
