@@ -109,6 +109,8 @@ test('quotation and exchange reports keep Sinhala translations for titles and su
     'Additional Amount (LKR)',
     'Line Value Before Cart Adjustments (LKR)',
     'Shipping (LKR)',
+    'Salesman Commission',
+    'Credit Due',
   ]) {
     assert.ok(language.includes(term), 'Sinhala report dictionary must include: ' + term);
   }
@@ -156,6 +158,7 @@ test('commission and future-planning screens are discoverable and keep paginatio
   assert.ok(commissionPage.includes('...rows.map(s=>[s.billNo'), 'CSV must export all filtered bills, not only the visible page');
   assert.ok(commissionPage.includes(".filter(s => s.status === 'completed')"), 'fully exchanged original bills must not be counted as commissionable sales');
   assert.ok(commissionPage.includes('const exportExcel = () =>'));
+  assert.ok(commissionPage.includes("name: tReport('Salesman Commission', language)"));
   assert.ok(commissionPage.includes('rows: rows.map(s => {'), 'commission XLSX must export all filtered rows, not only the current page');
   assert.ok(commissionPage.includes("import { createReportWorkbookBlob } from '../lib/reportWorkbook'"));
   assert.ok(commissionPage.includes("import { downloadXlsx } from 'excel-bridge'"));
