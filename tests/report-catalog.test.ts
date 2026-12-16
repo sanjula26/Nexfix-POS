@@ -33,7 +33,7 @@ test('Report Center keeps all seven categories and every shortcut path is unique
   assert.ok(mainWorkbook.includes('buildQuotationConversionRows('));
   assert.ok(mainWorkbook.includes('buildExchangeRegisterRows('));
   assert.ok(mainWorkbook.includes('buildHeldSalesRows('));
-  assert.ok(mainWorkbook.includes("tReport(row.cartDiscountMode === 'pct' ? 'Percent' : 'LKR', language)"), 'held sales discount mode should follow the selected report language');
+  assert.ok(mainWorkbook.includes("row.cartDiscountMode === 'pct' ? tReport('Percent', language) : tReport('LKR', language)"), 'held sales discount mode should follow the selected report language');
 });
 
 test('every detailed Report Center route maps to a ReportView case, with no orphan detail cases', () => {
