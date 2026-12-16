@@ -2,6 +2,9 @@ import type { Exchange, Product, Sale } from './types';
 
 export type ForecastConfidence = 'high' | 'medium' | 'low' | 'insufficient-history';
 
+const localDateKey = (date: Date): string =>
+  date.getFullYear() + '-' + String(date.getMonth() + 1).padStart(2, '0') + '-' + String(date.getDate()).padStart(2, '0');
+
 export interface ProductDemandPlan {
   productId: string;
   name: string;
@@ -92,7 +95,7 @@ export function buildFuturePlanning(
     if (sale.status !== 'completed') continue;
     const soldAt = Date.parse(sale.date);
     if (!Number.isFinite(soldAt) || soldAt < startMs || soldAt > endMs) continue;
-    const day = new Date(soldAt).toISOString().slice(0, 10);
+    const day = localDateKey(new Date(soldAt));
     const remainingLegacyReturns = new Map(legacyReturnsByBill.get(sale.billNo) || []);
     for (let index = 0; index < sale.items.length; index++) {
       const item = sale.items[index];
@@ -155,7 +158,7 @@ export function buildFuturePlanning(
   const inDays = (row: ProductDemandPlan, days: number) =>
     row.daysOfStockCover !== null && row.daysOfStockCover <= days && row.averageUnitsPerDay > 0;
   return {
-    from: start.toISOString(), to: end.toISOString(), historyDays: safeDays, rows,
+    from: localDateKey(start), to: localDateKey(end), historyDays: safeDays, rows,
     likelyStockouts30Days: rows.filter(row => inDays(row, 30)),
     likelyStockouts60Days: rows.filter(row => inDays(row, 60)),
     noRecentSales: rows.filter(row => row.unitsSold === 0),
