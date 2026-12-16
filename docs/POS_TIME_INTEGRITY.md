@@ -72,17 +72,17 @@ This is a backward-compatible, additive migration in PR #320, approved for code 
 
 The first migration-only database-test run stopped before database startup because `supabase/setup-cli@v1` attempted to resolve `version: latest` and GitHub returned `rate limit exceeded`. The workflow was updated to `supabase/setup-cli@v3` with `version: v2.stable`. The updated action successfully installed the CLI and the local migration replay/pgTAP run passed.
 
-Exact-head verification for `e70748500124f9cc2bfa8c4511a18ad7be22bf37` (PR #320):
+Exact-head verification for `edd66ad8ce0608d829e3fd3c7227809b51d014e1` (PR #320):
 
 | Workflow | Run | Result |
 | --- | ---: | --- |
-| POS Security Audit | 49913149852 | Passed |
-| Owner Web CI | 49913149881 | Passed |
-| Supabase Local Database Tests | 49913150022 | Passed |
-| Nexfix POS CI | 49913150067 | Passed |
-| Windows Desktop Build (No Publish) | 49913149990 | Passed |
-| Windows Desktop QA (No Publish) | 49913149947 | Passed |
+| POS Security Audit | 49914602636 | Passed |
+| Owner Web CI | 49914602500 | Passed |
+| Supabase Local Database Tests | 49914602567 | Passed |
+| Nexfix POS CI | 49914602512 | Passed |
+| Windows Desktop Build (No Publish) | 49914602560 | Passed |
+| Windows Desktop QA (No Publish) | 49914602518 | Passed |
 
-All six workflow jobs completed successfully; no failed or cancelled steps were reported. The Supabase job rebuilt the local schema, replayed the migration and completed pgTAP tests. The Windows build and QA generated and verified installer/portable EXE artifacts without publishing them.
+All six workflow jobs completed successfully; no failed or cancelled steps were reported. The Supabase job rebuilt the local schema, replayed the migration and completed pgTAP tests. The Windows build and QA generated and verified installer/portable EXE artifacts without publishing them. The final follow-up also exposes the clock-anomaly flag in POS and Owner Web sales exports.
 
 References: [Supabase CLI v3 migration guidance](https://supabase.com/docs/guides/local-development/cli/migrating-to-v3) and [Supabase setup-cli action](https://github.com/supabase/setup-cli).
