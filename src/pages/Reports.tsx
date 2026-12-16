@@ -693,7 +693,7 @@ export default function Reports() {
       { label: 'Payment Breakdown', detail: 'Cash, card, bank, mobile and credit payment totals', path: '/reports/view/payment-breakdown', permission: 'page:reports', icon: Wallet },
       { label: 'Sales by Hour', detail: 'Find the busiest hours using completed bills', path: '/reports/view/sales-by-hour', permission: 'page:reports', icon: CalendarDays },
       { label: 'Quotation Conversion & Status', detail: 'Track quote values, validity, status and converted invoice references by quote date', path: '/reports/view/quotation-conversion', permission: 'page:reports', icon: FileSpreadsheet },
-      { label: 'Exchange & Return Register', detail: 'Review exchange events, returned quantities, refunds and additional collections by event date', path: '/reports/view/exchange-register', permission: 'page:reports', icon: RotateCcw },
+      { label: 'Exchange & Return Register', detail: 'Review exchange events, returned quantities, refunds and any recorded additional amounts by event date', path: '/reports/view/exchange-register', permission: 'page:reports', icon: RotateCcw },
       { label: 'Invoice Wise Sales', detail: 'Search bills, view invoices and reprint receipts', path: '/sales', permission: 'page:sales', icon: ReceiptText },
       { label: 'Returns', detail: 'Review customer exchanges and return history', path: '/exchanges', permission: 'page:exchanges', icon: RotateCcw },
     ]},
