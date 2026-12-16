@@ -121,9 +121,10 @@ test('quotation and exchange reports keep Sinhala translations for titles and su
 
 test('each detailed report exports all filtered rows to a real XLSX workbook', () => {
   const view = read('../src/pages/ReportView.tsx');
-  assert.ok(view.includes("import { createReportWorkbookBlob } from '../lib/reportWorkbook'"), 'detail reports must use the shared XLSX workbook writer');
+  assert.ok(view.includes("import { createReportWorkbookBlob, normalizeReportRowsForExcel } from '../lib/reportWorkbook'"), 'detail reports must use the shared XLSX writer and normalize formatted numeric cells');
   assert.ok(view.includes("import { downloadXlsx } from 'excel-bridge'"), 'detail reports must download a real XLSX file');
   assert.ok(view.includes('const exportExcel = () =>'));
+  assert.ok(view.includes('normalizeReportRowsForExcel(translateRowsForExport(), moneyColumns, numberColumns)'), 'detail XLSX must export formatted currency and grouped numeric strings as numbers');
   assert.ok(view.includes('const translateRowsForExport = () => filtered.map('), 'XLSX must read all filtered rows, not only the current page');
   const normalized = view.replace(/\s+/g, ' ');
   assert.ok(normalized.includes("name: 'Report', headers, rows, moneyColumns, numberColumns,"), 'XLSX sheet must receive the full row array and its column formats');
