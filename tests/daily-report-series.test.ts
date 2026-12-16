@@ -46,9 +46,12 @@ test('keeps the full All Time daily series so the chart can select its latest 62
   assert.equal(result.slice(-62).length, 62);
 });
 
-test('does not create daily rows after the report as-of date', () => {
+test('does not create daily rows after the report as-of date or count invalid transaction dates', () => {
   const result = buildDailyReportSeries(
-    [{ date: isoAt(2026, 11, 20), total: 100, profit: 20 }],
+    [
+      { date: isoAt(2026, 11, 20), total: 100, profit: 20 },
+      { date: 'not-a-date', total: 999, profit: 999 },
+    ],
     [],
     localDay(2026, 11, 19),
     7,
