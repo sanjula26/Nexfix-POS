@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { ExcelReader } from 'excel-bridge';
-import { createReportWorkbookBlob } from '../src/lib/reportWorkbook.ts';
+import { createReportWorkbookBlob, normalizeReportRowsForExcel } from '../src/lib/reportWorkbook.ts';
 
 test('report workbook contains formatted, filterable multi-sheet XLSX data', async () => {
   const blob = createReportWorkbookBlob([
@@ -71,4 +71,15 @@ test('invalid workbook dimensions and non-finite numbers fail clearly', () => {
     headers: ['Amount'],
     rows: [[Number.NaN]],
   }]), /NaN/);
+});
+
+
+test('detail report XLSX normalization stores formatted money and grouped quantities as numeric cells', () => {
+  const rows = normalizeReportRowsForExcel(
+    [['Rs. 1,234.50', '-Rs. 50.00', '1,200', 'Not priced', '12.50%', Number.POSITIVE_INFINITY]],
+    [0, 1],
+    [2],
+  );
+
+  assert.deepEqual(rows, [[1234.5, '-Rs. 50.00', 1200, 'Not priced', '12.50%', '']]);
 });
