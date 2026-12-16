@@ -690,6 +690,8 @@ const translations: Record<string, string> = Object.fromEntries([
   ["Loading selected report data...","තෝරාගත් වාර්තාවේ දත්ත පූරණය කරමින්..."],
 
   ["LKR", "ශ්‍රී ලංකා රුපියල්"],
+  ["Print all filtered rows / Save PDF", "පෙරාගත් සියලුම පේළි මුද්‍රණය / PDF ලෙස සුරකින්න"],
+  ["Exports and Print / Save PDF include all filtered rows; the on-screen table shows the current page.", "Export සහ Print / Save PDF මඟින් පෙරාගත් සියලුම පේළි ඇතුළත් වේ; තිරයේ වගුවේ වත්මන් පිටුව පෙන්වයි."],
 ]) as Record<string, string>;
 
 export const tReport = (value: string, language: ReportLanguage): string =>
