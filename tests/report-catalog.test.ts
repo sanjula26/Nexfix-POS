@@ -76,14 +76,12 @@ test('quotation and exchange reports keep Sinhala translations for titles and su
     'REJECTED',
     'EXPIRED',
     'CONVERTED',
+  ]) {
+    assert.ok(language.includes(term), 'Sinhala report dictionary must include: ' + term);
   }
   const view = read('../src/pages/ReportView.tsx');
   assert.ok(view.includes('state.quotations,today'), 'quotation changes must invalidate the memoized detail dataset');
   assert.ok(view.includes('state.exchanges,state.expenses'), 'exchange report must track the saved exchange data');
-  for (const term of [
-  ]) {
-    assert.ok(language.includes(term), 'Sinhala report dictionary must include: ' + term);
-  }
 });
 
 test('commission and future-planning screens are discoverable and keep pagination', () => {
