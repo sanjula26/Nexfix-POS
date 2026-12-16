@@ -1139,4 +1139,4 @@ export function buildExchangeRegisterRows(
     }))
     .sort((a, b) => b.date.localeCompare(a.date) || b.exchangeNo.localeCompare(a.exchangeNo));
 }
-\n
+
