@@ -33,6 +33,7 @@ test('Report Center keeps all seven categories and every shortcut path is unique
   assert.ok(mainWorkbook.includes('buildQuotationConversionRows('));
   assert.ok(mainWorkbook.includes('buildExchangeRegisterRows('));
   assert.ok(mainWorkbook.includes('buildHeldSalesRows('));
+  assert.ok(mainWorkbook.includes("tReport(row.cartDiscountMode === 'pct' ? 'Percent' : 'LKR', language)"), 'held sales discount mode should follow the selected report language');
 });
 
 test('every detailed Report Center route maps to a ReportView case, with no orphan detail cases', () => {
@@ -101,6 +102,13 @@ test('quotation and exchange reports keep Sinhala translations for titles and su
     'REJECTED',
     'EXPIRED',
     'CONVERTED',
+    'Subtotal (LKR)',
+    'Discount (LKR)',
+    'Tax (LKR)',
+    'Cash Refund (LKR)',
+    'Additional Amount (LKR)',
+    'Line Value Before Cart Adjustments (LKR)',
+    'Shipping (LKR)',
   ]) {
     assert.ok(language.includes(term), 'Sinhala report dictionary must include: ' + term);
   }
