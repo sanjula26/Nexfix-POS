@@ -492,6 +492,15 @@ export function buildRefundReversalRows(
   to: string,
 ): RefundReversalReportRow[] {
   const rows: RefundReversalReportRow[] = [];
+  // Index reversal requests once; repeatedly filtering the complete request list
+  // for every sale made this audit report O(sales × requests) on long histories.
+  const requestsBySaleId = new Map<string, ReverseRequest[]>();
+  for (const request of requests) {
+    const saleRequests = requestsBySaleId.get(request.saleId) || [];
+    saleRequests.push(request);
+    requestsBySaleId.set(request.saleId, saleRequests);
+  }
+
   for (const sale of sales) {
     for (const refund of sale.refunds || []) {
       if (!inRange(refund.date, from, to)) continue;
@@ -525,7 +534,7 @@ export function buildRefundReversalRows(
       });
     }
 
-    for (const request of requests.filter(item => item.saleId === sale.id)) {
+    for (const request of requestsBySaleId.get(sale.id) || []) {
       const eventDate = request.status === 'pending'
         ? request.requestedAt
         : request.reviewedAt || request.requestedAt;
