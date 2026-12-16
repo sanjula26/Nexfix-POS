@@ -636,6 +636,12 @@ const translations: Record<string, string> = Object.fromEntries([
   ["Allocated Settlements","වෙන් කළ ගෙවීම්"],
   ["Last Collection","අවසාන අයකිරීම"],
 
+  ["Selected Period ({range})","තෝරාගත් කාලය ({range})"],
+  ["Previous Period ({range})","පෙර කාලය ({range})"],
+  ["Same Period Last Year ({range})","පසුගිය වසරේ එම කාලය ({range})"],
+  ["YoY Change","වසරින් වසර වෙනස"],
+  ["YoY Change %","වසරින් වසර වෙනස %"],
+
 ]) as Record<string, string>;
 
 export const tReport = (value: string, language: ReportLanguage): string =>
