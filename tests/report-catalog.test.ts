@@ -68,6 +68,14 @@ test('quotation and exchange reports keep Sinhala translations for titles and su
     'Exchange & Return Register',
     'Returned Items',
     'Additional Collected',
+    'Created',
+    'Tax',
+    'DRAFT',
+    'SENT',
+    'ACCEPTED',
+    'REJECTED',
+    'EXPIRED',
+    'CONVERTED',
   ]) {
     assert.ok(language.includes(term), 'Sinhala report dictionary must include: ' + term);
   }
