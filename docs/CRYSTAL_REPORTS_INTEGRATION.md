@@ -54,11 +54,12 @@ Do not uninstall an existing Crystal runtime or install a different support pack
 
 SAP's published licensing guidance distinguishes:
 - Runtime embedded in an externally distributed desktop client application with local processing: runtime redistribution is listed as free.
-- If end users directly view .rpt files without editing or refreshing, SAP's guidance says each end user needs an appropriate SAP Crystal Reports Viewer licence.
-- If end users edit or refresh .rpt files in self-service, each named user needs an SAP Crystal Reports licence.
-- Developers who create/edit/refresh report templates need their own named-user licence.
+- For an externally distributed **desktop client application** where the Crystal runtime is installed on each user's PC and report processing is local, SAP lists runtime embedding/redistribution as free (category C), including commercial desktop applications.
+- The separate viewer-license requirement applies to SAP's **server-application** category when third parties directly view .rpt files without editing/refreshing (category E). SAP explicitly classifies applications accessed through Windows Terminal Services, Citrix or Microsoft Remote Desktop as server applications.
+- For server applications where third parties edit or refresh .rpt files in self-service, each named user needs an SAP Crystal Reports licence (category F).
+- Developers still need their own named-user licence for their own report creation/edit/refresh activities. The developer is responsible for ensuring the chosen deployment is properly licensed.
 
-Therefore, before choosing an embedded .rpt viewer UX or distributing report templates, confirm the intended user workflow and licensing. A safer initial milestone is application-generated report output (PDF/XLSX/CSV/HTML) from owner-authored, allowlisted templates, but even that must follow SAP's current terms.
+For NexFix's intended per-PC, local-processing desktop installation, the published category C is the relevant starting point; do not incorrectly impose the server-viewer category E on that architecture. Reassess licensing if reports are later processed centrally, exposed through remote desktop/terminal services, or offered as a multi-user server feature. Confirm the exact use case and current SAP terms before redistributing the runtime or templates.
 
 SAP also documents a maximum of three simultaneous requests for the embedded Crystal Reports for Visual Studio report engine. Keep report execution bounded and sequential per POS instance unless a supported architecture and licence are separately confirmed.
 
@@ -94,6 +95,12 @@ SAP also documents a maximum of three simultaneous requests for the embedded Cry
 - Package only approved redistributable runtime components; never bundle the developer installer.
 - Add Windows CI tests for helper protocol, path traversal rejection, timeouts, process cleanup, runtime-missing behavior, and artifact integrity.
 - Perform manual acceptance on a non-production Windows test shop before release. Verify installer upgrade/uninstall behavior and confirm no report data is uploaded.
+
+## Licensing clarification — official SAP table checked 2026-12-16
+
+The SAP licensing table distinguishes client and server applications. NexFix's planned architecture is a Windows desktop client with the x64 runtime installed locally and all report processing on that PC; this maps to the external desktop client category (C), which SAP lists as free runtime redistribution, including commercial desktop applications. The viewer licence category (E) is explicitly under server applications. SAP defines apps accessed through Citrix or Microsoft Remote Desktop as server applications. If NexFix changes to centrally hosted or remote-session reporting, licensing must be reviewed again before enabling direct .rpt viewing. Developer report-authoring/editing/refresh activities still require the developer's own named-user licence.
+
+This clarification is based on the currently published SAP licensing table and is not a substitute for written confirmation from SAP for a materially different deployment model.
 
 ## Official SAP references
 
