@@ -72,7 +72,27 @@ export default function Reports() {
   const [planningLeadDays, setPlanningLeadDays] = useState(14);
   const [planningCoverDays, setPlanningCoverDays] = useState(30);
 
-  const [from, to] = useMemo(() => periodRange(period, custom, getEffectiveSystemStartDate(state, state.settings.systemStartDate)), [period, custom, state]);
+  const reportSystemStartDate = useMemo(() => getEffectiveSystemStartDate({
+    sales: state.sales,
+    purchases: state.purchases,
+    expenses: state.expenses,
+    products: state.products,
+    customers: state.customers,
+    suppliers: state.suppliers,
+    units: state.units,
+    repairs: state.repairs,
+    warrantyClaims: state.warrantyClaims,
+    purchaseReturns: state.purchaseReturns,
+    grns: state.grns,
+  }, state.settings.systemStartDate), [
+    state.sales, state.purchases, state.expenses, state.products, state.customers,
+    state.suppliers, state.units, state.repairs, state.warrantyClaims,
+    state.purchaseReturns, state.grns, state.settings.systemStartDate,
+  ]);
+  const [from, to] = useMemo(
+    () => periodRange(period, custom, reportSystemStartDate),
+    [period, custom, reportSystemStartDate],
+  );
   const inventoryInsights = useMemo(() => buildInventoryIntelligence(state.products, state.sales, state.exchanges || [], new Date(), state.inventoryTransactions || []), [state.products, state.sales, state.exchanges, state.inventoryTransactions]);
   const futurePlanning = useMemo(() => buildFuturePlanning(
     state.products, state.sales, state.exchanges || [], reportNow,
