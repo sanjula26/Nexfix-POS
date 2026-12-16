@@ -64,6 +64,8 @@ export default function POSPaymentMethodSelector({
             return (
               <button
                 key={method.key}
+                aria-label={method.label}
+                title={method.label}
                 disabled={disabled}
                 onClick={() => onPaymentSelect(method.key)}
                 className={`flex flex-col items-center gap-1 rounded-xl py-2 border text-[9.5px] font-bold transition-all ${
