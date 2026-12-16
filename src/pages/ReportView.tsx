@@ -35,7 +35,7 @@ const money = (value: number) => fmtRs(Number.isFinite(value) ? value : 0);
 const dateText = (value: string) => value ? fmtDate(value) : '—';
 const getReportDateDefaults = (reportType: string, now: Date) => {
   const today = dkey(now);
-  const allHistory = ['warranty-claims', 'warranty-expiry', 'imei-serial-trace', 'customer-credit-outstanding', 'customer-credit-collections', 'customer-credit-ageing', 'customer-statement', 'supplier-payable-ageing', 'supplier-account-statement', 'audit-history'].includes(reportType);
+  const allHistory = ['warranty-claims', 'warranty-expiry', 'imei-serial-trace', 'customer-credit-outstanding', 'customer-credit-collections', 'customer-credit-ageing', 'customer-statement', 'supplier-payable-ageing', 'supplier-account-statement', 'audit-history', 'held-sales-register'].includes(reportType);
   const extendedHistory = reportType === 'sales-profit-forecast';
   const planningHistory = reportType === 'future-planning';
   const futureWindow = reportType === 'warranty-expiry';
