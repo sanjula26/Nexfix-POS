@@ -74,3 +74,22 @@ This was a static source review of the PR branch. It did not impersonate a secon
 ## Release gate
 
 Issue #259 remains open. Keep detailed reports Admin-only and do not enable branch-only manager/cashier/technician cloud access until the staging negative tests pass and the owner-approved sharing matrix is implemented. No production schema/data change is authorized by this source audit.
+
+
+## External security guidance cross-check — 2026-12-16
+
+Reviewed current official documentation:
+
+- Supabase Row Level Security: https://supabase.com/docs/guides/database/postgres/row-level-security
+  - Enable RLS and align table grants for every exposed table.
+  - Write explicit policies for each operation and name the target role (for example, `TO authenticated`).
+  - For authorization that reads another table, use a narrowly scoped helper where appropriate; Supabase recommends `SECURITY DEFINER` with `SET search_path = ''` and schema-qualified references, and warns about recursive policy evaluation.
+  - Add pgTAP tests under `supabase/tests/` and run `supabase test db`.
+  - Test denied SELECT by asserting zero rows (a SELECT policy filters rows rather than necessarily raising an exception); test denied writes with the appropriate error/unchanged-row assertions. An allowed write test must assert the returned row, not merely that the statement raised no error.
+  - Wrap stable helper calls such as `auth.uid()` in `(select ...)` where appropriate so the planner can evaluate them once per statement; index columns used by policies.
+- Supabase API security: https://supabase.com/docs/guides/api/securing-your-api
+  - RLS does not automatically protect RPC execution. Review function EXECUTE grants and every SECURITY DEFINER function separately.
+- PostgreSQL CREATE FUNCTION security guidance: https://www.postgresql.org/docs/current/sql-createfunction.html
+  - SECURITY DEFINER functions must not resolve object names through schemas writable by untrusted users; pin a safe search_path and schema-qualify references.
+
+These sources support the staging test approach only. They do not prove NexFix production policy state and do not authorize a production migration. No SQL or grants were changed.
