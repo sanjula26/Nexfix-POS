@@ -1155,7 +1155,7 @@ export function buildHeldSalesRows(
         ).join(', '),
         lineValueBeforeCartAdjustments: lineValue === null ? null : Math.round(lineValue * 100) / 100,
         cartDiscount: safeMoney(held.discount),
-        cartDiscountMode: held.discountMode === 'pct' ? 'pct' : 'rs',
+        cartDiscountMode: (held.discountMode === 'pct' ? 'pct' : 'rs') as 'rs' | 'pct',
         taxPct: safeMoney(held.taxPct),
         shipping: safeMoney(held.shipping),
         ageHours,
