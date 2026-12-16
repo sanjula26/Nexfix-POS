@@ -1,9 +1,33 @@
-import type { Exchange, Sale } from './types';
+import type { Exchange, PaymentMethod, Sale } from './types';
 import { dkey } from './utils.ts';
 
 /** True only for bill statuses that contribute to recognized sales revenue. */
 export function isRevenueBearingSale(sale: Pick<Sale, 'status'>): boolean {
   return sale.status === 'completed';
+}
+
+export interface PaymentMethodSummary {
+  method: PaymentMethod;
+  transactions: number;
+  amount: number;
+}
+
+/** Aggregate the actual tender legs; legacy bills without legs fall back to the saved bill payment. */
+export function buildPaymentMethodSummary(sales: readonly Sale[]): PaymentMethodSummary[] {
+  const totals = new Map<PaymentMethod, PaymentMethodSummary>();
+  for (const sale of sales) {
+    const legs = sale.payments?.length
+      ? sale.payments
+      : [{ method: sale.payment, amount: sale.total }];
+    for (const leg of legs) {
+      const current = totals.get(leg.method) ?? { method: leg.method, transactions: 0, amount: 0 };
+      const value = Number(leg.amount);
+      current.transactions += 1;
+      if (Number.isFinite(value)) current.amount += value;
+      totals.set(leg.method, current);
+    }
+  }
+  return [...totals.values()].sort((a, b) => b.amount - a.amount || a.method.localeCompare(b.method));
 }
 
 export interface DailySalesSummary {
