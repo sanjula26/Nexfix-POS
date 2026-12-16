@@ -430,12 +430,12 @@ export default function ReportView() {
         const rows = buildExchangeRegisterRows(state.exchanges || [], from, to);
         return {
           title: 'Exchange & Return Register',
-          description: 'A date-filtered register of recorded customer exchange/return events, returned item quantities, refunds and additional collections.',
-          note: 'Amounts are shown separately from the original bill value. This register does not infer replacement-item cost, profit or a cash refund where the source exchange record does not contain one.',
-          columns: ['Exchange No','Event Date','Original Bill','Customer','Reason','Returned Items','Returned Units','Cash Refund','Additional Collected','Recorded By','Cashier ID','Branch ID'],
+          description: 'A date-filtered register of recorded customer exchange/return events, returned item quantities, refunds and any recorded additional amount.',
+          note: 'Refund and additional amount are displayed as separately stored exchange fields; the additional amount is not evidence that a payment was settled. This register does not infer replacement-item cost or profit.',
+          columns: ['Exchange No','Event Date','Original Bill','Customer','Reason','Returned Items','Returned Units','Cash Refund','Additional Amount','Recorded By','Cashier ID','Branch ID'],
           rows: rows.map(row => ({ id: row.id, values: [
             row.exchangeNo, dateText(row.date), row.billNo, row.customerName, row.reason || '—',
-            row.returnedItems || '—', row.returnedUnits, money(row.cashRefund), money(row.additionalCollected),
+            row.returnedItems || '—', row.returnedUnits, money(row.cashRefund), money(row.additionalAmount),
             row.recordedBy || '—', row.cashierId || '—', row.branchId || '—',
           ] })),
         };
