@@ -188,12 +188,8 @@ export default function Reports() {
       .map(x => ({ ...x, name: x.name.length > 18 ? x.name.slice(0, 17) + '…' : x.name }));
   }, [salesA]);
 
-  const paySplit = useMemo(() => {
-    const m = new Map<string, number>();
-    salesA.forEach(s => (s.payments && s.payments.length > 1 ? s.payments : [{ method: s.payment, amount: s.total }])
-      .forEach(l => m.set(l.method, (m.get(l.method) || 0) + l.amount)));
-    return [...m.entries()].map(([k, v]) => ({ name: k.toUpperCase(), value: Math.round(v) }));
-  }, [salesA]);
+  const paySplit = useMemo(() => buildPaymentMethodSummary(salesA)
+    .map(row => ({ name: row.method.toUpperCase(), value: Math.round(row.amount) })), [salesA]);
 
   // PHASE1_MACHINE_REPORTS_V1
   const machineRows = useMemo(() => {
