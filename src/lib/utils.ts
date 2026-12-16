@@ -4,7 +4,7 @@ export const uid = (): string => {
 };
 export const fmtRs=(n:number,withCents=true)=>'Rs. '+(n||0).toLocaleString('en-US',{minimumFractionDigits:withCents?2:0,maximumFractionDigits:withCents?2:0});
 export const fmtNum=(n:number)=>(n||0).toLocaleString('en-US');
-export const dkey=(d:Date|string)=>{const dt=typeof d==='string'?new Date(d):d;if(!Number.isFinite(dt.getTime()))return'';return`${dt.getFullYear()}-${String(dt.getMonth()+1).padStart(2,'0')}-${String(dt.getDate()).padStart(2,'0')}`;};
+export const dkey=(d:Date|string)=>{let dt:Date;if(typeof d==='string'){const dateOnly=/^(\\d{4})-(\\d{2})-(\\d{2})$/.exec(d);if(dateOnly){const year=Number(dateOnly[1]),month=Number(dateOnly[2]),day=Number(dateOnly[3]);if(month<1||month>12||day<1||day>31)return'';dt=new Date(0);dt.setFullYear(year,month-1,day);dt.setHours(0,0,0,0);if(dt.getFullYear()!==year||dt.getMonth()!==month-1||dt.getDate()!==day)return'';}else dt=new Date(d);}else dt=d;if(!Number.isFinite(dt.getTime()))return'';return`${dt.getFullYear()}-${String(dt.getMonth()+1).padStart(2,'0')}-${String(dt.getDate()).padStart(2,'0')}`;};
 export const fmtDate=(iso:string)=>new Date(iso).toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'});
 export const fmtTime=(iso:string)=>new Date(iso).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'});
 export const fmtDateTime=(iso:string)=>`${fmtDate(iso)} · ${fmtTime(iso)}`;
