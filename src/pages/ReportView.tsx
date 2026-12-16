@@ -8,7 +8,7 @@ import { useReportLanguage, tReport } from '../lib/reportLanguage';
 import { paginateReportRows } from '../lib/reportPagination';
 import ReportPrintButton from '../components/ReportPrintButton';
 import { toCsv } from '../lib/csvExport';
-import { createReportWorkbookBlob } from '../lib/reportWorkbook';
+import { createReportWorkbookBlob, normalizeReportRowsForExcel } from '../lib/reportWorkbook';
 import { downloadXlsx } from 'excel-bridge';
 import { buildDailySalesSummary, isRevenueBearingSale } from '../lib/reporting';
 import { buildSalesProfitForecast } from '../lib/salesProfitForecast';
@@ -776,9 +776,6 @@ export default function ReportView() {
       // Keep the visible headings bilingual, but classify column formats from the
       // stable English source labels so Sinhala exports retain numeric/currency formats.
       const formatHeaders = dataset.columns;
-      const rows = translateRowsForExport().map(row => row.map(value =>
-        typeof value === 'number' && !Number.isFinite(value) ? '' : value,
-      ));
       const moneyColumns = formatHeaders
         .map((header, index) => ({ header: header.toLowerCase(), index }))
         .filter(({ header }) =>
@@ -790,6 +787,7 @@ export default function ReportView() {
         .map((header, index) => ({ header: header.toLowerCase(), index }))
         .filter(({ header }) => /qty|quantity|units|bills|count|days|hours|lines|items|lead/.test(header))
         .map(({ index }) => index);
+      const rows = normalizeReportRowsForExcel(translateRowsForExport(), moneyColumns, numberColumns);
       const dateRange = isCurrentSnapshot
         ? 'Current snapshot'
         : (from || 'All recorded dates') + ' to ' + (to || 'No end date');
