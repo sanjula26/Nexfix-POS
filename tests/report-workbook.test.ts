@@ -74,7 +74,7 @@ test('invalid workbook dimensions and non-finite numbers fail clearly', () => {
 });
 
 
-test('detail report XLSX normalization stores formatted money and grouped quantities as numeric cells', () => {
+test('detail report XLSX normalization stores formatted money and grouped quantities as numeric cells', async () => {
   const rows = normalizeReportRowsForExcel(
     [['Rs. 1,234.50', 'Rs. -50.00', '1,200', 'Not priced', '12.50%', Number.POSITIVE_INFINITY]],
     [0, 1],
@@ -82,4 +82,24 @@ test('detail report XLSX normalization stores formatted money and grouped quanti
   );
 
   assert.deepEqual(rows, [[1234.5, -50, 1200, 'Not priced', '12.50%', '']]);
+
+  // Verify the final XLSX cells, not only the intermediate normalization helper.
+  const blob = createReportWorkbookBlob([{
+    name: 'Report',
+    headers: ['Total (LKR)', 'Refund (LKR)', 'Quantity', 'Status', 'Margin'],
+    rows,
+    moneyColumns: [0, 1],
+    numberColumns: [2],
+  }]);
+  const workbook = new ExcelReader().parseFromBuffer(new Uint8Array(await blob.arrayBuffer()));
+  const sheet = workbook.sheets[0];
+  assert.equal(typeof sheet.data[1][0].value, 'number');
+  assert.equal(sheet.data[1][0].value, 1234.5);
+  assert.equal(typeof sheet.data[1][1].value, 'number');
+  assert.equal(sheet.data[1][1].value, -50);
+  assert.equal(typeof sheet.data[1][2].value, 'number');
+  assert.equal(sheet.data[1][2].value, 1200);
+  assert.equal(sheet.data[1][3].value, 'Not priced');
+  assert.equal(sheet.data[1][4].value, '12.50%');
+  assert.equal(sheet.styles['1-0']?.numberFormat, '#,##0.00;[Red](#,##0.00)');
 });
