@@ -718,7 +718,7 @@ export default function ReportView() {
       default:
         return {title:'Report not found',description:'Choose a report from the Report Center.',columns:['Status'],rows:[]};
     }
-  }, [deferredFrom,deferredTo,deferredReportType,state.customers,state.customerCreditPayments,state.exchanges,state.expenses,state.inventoryTransactions,state.products,state.purchaseReturns,state.purchases,state.repairs,state.reverseRequests,state.audit,state.sales,state.sessions,state.supplierPayments,state.suppliers,state.units,state.warrantyClaims,today]);
+  }, [deferredFrom,deferredTo,deferredReportType,state.customers,state.customerCreditPayments,state.exchanges,state.expenses,state.inventoryTransactions,state.products,state.purchaseReturns,state.purchases,state.repairs,state.reverseRequests,state.audit,state.sales,state.sessions,state.supplierPayments,state.suppliers,state.units,state.warrantyClaims,state.quotations,today]);
 
   const displayDataset = useMemo<Dataset>(() => ({
     ...dataset,
