@@ -371,6 +371,14 @@ const translations: Record<string, string> = Object.fromEntries([
   ["Additional Collected", "අමතරව අය කළ මුදල"],
   ["Cashier ID", "කැෂියර් ID"],
   ["Branch ID", "ශාඛා ID"],
+  ["Created", "සෑදූ දිනය"],
+  ["Tax", "බදු"],
+  ["DRAFT", "කෙටුම්පත"],
+  ["SENT", "යවා ඇත"],
+  ["ACCEPTED", "පිළිගෙන ඇත"],
+  ["REJECTED", "ප්‍රතික්ෂේප කර ඇත"],
+  ["EXPIRED", "කල් ඉකුත් වී ඇත"],
+  ["CONVERTED", "පරිවර්තනය කර ඇත"],
   ["History from", "ඉතිහාසය ආරම්භ වන දිනය"],
   ["This is a calendar-day run-rate estimate, not an AI/seasonal forecast. The history window ends today; only the selected History From date changes the lookback length. Stock quantities are the current on-hand snapshot, not historical stock on the selected start date. The report uses retained completed-sale quantities and recorded exchanges, and does not infer demand while an item was out of stock. Stock cover and reorder quantity are estimates using the current on-hand quantity, a 14-day lead-time assumption and a 30-day target cover. Confidence must be reviewed before buying. Products with no recent sales are shown separately as insufficient history rather than assigned invented demand.", "මෙය දින දර්ශන දින අනුව සාමාන්‍ය විකුණුම් වේගය මත කළ ඇස්තමේන්තුවකි; AI හෝ කාලානුරූප පුරෝකථනයක් නොවේ. ඉතිහාස කාලය අද දිනයෙන් අවසන් වේ; තෝරාගත් ඉතිහාස ආරම්භක දිනයෙන් පමණක් පසුගිය කාලය වෙනස් වේ. තොග ප්‍රමාණ වත්මන් තොග snapshot එකයි; තෝරාගත් ආරම්භක දිනයේ පැරණි තොගය නොවේ. සුරක්ෂිත සම්පූර්ණ කළ විකුණුම් සහ හුවමාරු භාවිතා කරයි; තොග නොතිබූ කාලයේ ඉල්ලුම අනුමාන නොකරයි. තොග ආවරණය සහ නැවත ඇණවුම් ප්‍රමාණය වත්මන් තොගය, දින 14ක සැපයුම් කාල උපකල්පනය සහ දින 30ක ඉලක්ක ආවරණය මත ඇස්තමේන්තු කරයි. මිලදී ගැනීමට පෙර විශ්වාස මට්ටම පරීක්ෂා කරන්න. මෑත විකුණුම් නොමැති භාණ්ඩ සඳහා කල්පිත ඉල්ලුමක් නොදමා ප්‍රමාණවත් ඉතිහාසයක් නැති බව පෙන්වයි."]
 ]) as Record<string, string>;
