@@ -52,7 +52,7 @@ The following additive implementation is now present in the feature branch:
 - New clients call `complete_sale_atomic_for_device_branch_with_time`. It delegates the actual sale to the existing device/branch-bound RPC, retaining the existing membership and branch checks, then saves the time metadata in the same transaction.
 - The offline queue now carries the original local sale timestamp and bill number. If the local sale record is missing its timestamp, the queue is left pending rather than syncing an invented timestamp.
 - POS date keys, date formatting, period presets and inclusive report filters now use the fixed shop timezone (`Asia/Colombo`) rather than the Windows PC timezone. Sales History, Dashboard, cashier/day-end totals, Report Center, P&L, recorded-tax, daily series, forecast and operations report calculations use the stored business date where available.
-- Report Center CSV/XLSX Sales sheets include business date, event time, server-received time, time-source and original local bill number. Local legacy sales without provenance are labelled `legacy_time_source_unknown` rather than incorrectly claiming a server-confirmed timestamp. Phone Sales reads/filter by `business_date` and returns the offline event time when available.
+- Report Center CSV/XLSX Sales sheets include business date, event time, server-received time, time-source, clock-anomaly flag and original local bill number. Local legacy sales without provenance are labelled `legacy_time_source_unknown` rather than incorrectly claiming a server-confirmed timestamp. Phone Sales reads/filter by `business_date` and returns the offline event time when available.
 - SQL regression coverage is added in `supabase/tests/sale-time-integrity.test.sql`; UI/date regression coverage is added in `tests/reporting.test.ts`.
 
 ## Known limits and remaining work
@@ -68,8 +68,21 @@ The following additive implementation is now present in the feature branch:
 This is a backward-compatible, additive migration in PR #320, approved for code preparation and automated tests only. Do not apply it to staging or production, merge the PR, or publish a release without separate explicit approval. Normal offline sales remain available, but offline timestamps are clearly marked unverified.
 
 
-## CI verification note — 2026-12-17
+## CI verification — 2026-12-17
 
-The first PR #320 database-test run for the migration-only commit stopped before database startup: `supabase/setup-cli@v1` attempted to resolve `version: latest` and GitHub returned `rate limit exceeded`. This was an installer/setup failure, not a SQL test result. The workflow is updated to `supabase/setup-cli@v3` with `version: v2.stable`, following the official Supabase CLI v3 migration guidance. The next PR synchronize run must confirm the CLI install, local database migration replay and pgTAP tests.
+The first migration-only database-test run stopped before database startup because `supabase/setup-cli@v1` attempted to resolve `version: latest` and GitHub returned `rate limit exceeded`. The workflow was updated to `supabase/setup-cli@v3` with `version: v2.stable`. The updated action successfully installed the CLI and the local migration replay/pgTAP run passed.
+
+Exact-head verification for `e70748500124f9cc2bfa8c4511a18ad7be22bf37` (PR #320):
+
+| Workflow | Run | Result |
+| --- | ---: | --- |
+| POS Security Audit | 49913149852 | Passed |
+| Owner Web CI | 49913149881 | Passed |
+| Supabase Local Database Tests | 49913150022 | Passed |
+| Nexfix POS CI | 49913150067 | Passed |
+| Windows Desktop Build (No Publish) | 49913149990 | Passed |
+| Windows Desktop QA (No Publish) | 49913149947 | Passed |
+
+All six workflow jobs completed successfully; no failed or cancelled steps were reported. The Supabase job rebuilt the local schema, replayed the migration and completed pgTAP tests. The Windows build and QA generated and verified installer/portable EXE artifacts without publishing them.
 
 References: [Supabase CLI v3 migration guidance](https://supabase.com/docs/guides/local-development/cli/migrating-to-v3) and [Supabase setup-cli action](https://github.com/supabase/setup-cli).
