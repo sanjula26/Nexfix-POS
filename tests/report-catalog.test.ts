@@ -123,6 +123,12 @@ test('detail report Print / Save PDF includes every filtered row while the scree
   const view = read('../src/pages/ReportView.tsx');
   const styles = read('../src/index.css');
   assert.ok(view.includes('report-print-all-rows'));
+  assert.ok(view.includes('const [isPrintReady, setIsPrintReady] = useState(false);'));
+  assert.ok(view.includes('window.requestAnimationFrame(() => window.print())'));
+  assert.ok(view.includes('{isPrintReady && <div className="report-print-all-rows">'));
+  assert.ok(view.includes('onClick={() => setIsPrintReady(true)}'));
+  const printButton = read('../src/components/ReportPrintButton.tsx');
+  assert.ok(printButton.includes('onClick={onClick || (() => window.print())}'));
   assert.ok(view.includes('{filtered.map(row=>'));
   assert.ok(view.includes('Print all filtered rows / Save PDF'));
   assert.ok(view.includes('Exports and Print / Save PDF include all filtered rows'));
