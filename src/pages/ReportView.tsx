@@ -811,7 +811,10 @@ export default function ReportView() {
         .map(({ index }) => index);
       const percentColumns = formatHeaders
         .map((header, index) => ({ header: header.toLowerCase(), index }))
-        .filter(({ header }) => /percent|%|margin|rate/.test(header))
+        .filter(({ header, index }) =>
+          /percent|%|margin|rate/.test(header)
+          && dataset.rows.some(row => typeof row.values[index] === 'string' && /^-?(?:\\d{1,3}(?:,\\d{3})+|\\d+)(?:\\.\\d+)?%$/.test(row.values[index].trim())),
+        )
         .map(({ index }) => index);
       const rows = normalizeReportRowsForExcel(translateRowsForExport(), moneyColumns, numberColumns, percentColumns);
       const dateRange = isCurrentSnapshot
