@@ -11,7 +11,7 @@ import ReportPrintButton from '../components/ReportPrintButton';
 import { toCsv } from '../lib/csvExport';
 import { createReportWorkbookBlob, normalizeReportRowsForExcel } from '../lib/reportWorkbook';
 import { downloadXlsx } from 'excel-bridge';
-import { buildDailySalesSummary, isRevenueBearingSale } from '../lib/reporting';
+import { buildDailySalesSummary, buildPaymentMethodSummary, isRevenueBearingSale } from '../lib/reporting';
 import { buildSalesProfitForecast } from '../lib/salesProfitForecast';
 import { buildFuturePlanning } from '../lib/futurePlanning';
 import { buildProfitLossReport } from '../lib/profitLossReport';
@@ -364,17 +364,8 @@ export default function ReportView() {
         return { title: 'Cashier Performance Report', description: 'Completed sales grouped by the cashier recorded on each bill.', columns: ['Cashier', 'Bills', 'Units Sold', 'Sales Value', 'Recorded Profit'], rows: [...map.entries()].sort((a,b)=>b[1].sales-a[1].sales).map(([id,v])=>({id,values:[v.name,v.bills,v.units,money(v.sales),money(v.profit)]})) };
       }
       case 'payment-breakdown': {
-        const map = new Map<string, { transactions: number; amount: number }>();
-        sales.forEach(sale => {
-          const legs = sale.payments?.length ? sale.payments : [{ method: sale.payment, amount: sale.total }];
-          legs.forEach(leg => {
-            const row = map.get(leg.method) || { transactions: 0, amount: 0 };
-            row.transactions += 1;
-            row.amount += Number(leg.amount) || 0;
-            map.set(leg.method, row);
-          });
-        });
-        return { title: 'Payment Method Breakdown', description: 'Recorded tender amounts from completed bills. Fully exchanged original bills are excluded; replacement sales are separate transactions. Split payments are separated by payment leg.', columns: ['Payment Method', 'Payment Legs', 'Recorded Amount'], rows: [...map.entries()].sort((a,b)=>b[1].amount-a[1].amount).map(([method,v])=>({id:method,values:[method.toUpperCase(),v.transactions,money(v.amount)]})) };
+        const rows = buildPaymentMethodSummary(sales);
+        return { title: 'Payment Method Breakdown', description: 'Recorded tender amounts from completed bills. Fully exchanged original bills are excluded; replacement sales are separate transactions. Split payments are separated by payment leg.', columns: ['Payment Method', 'Payment Legs', 'Recorded Amount'], rows: rows.map(row => ({ id: row.method, values: [row.method.toUpperCase(), row.transactions, money(row.amount)] })) };
       }
       case 'sales-by-hour': {
         const map = new Map<number, { bills: number; sales: number; units: number }>();
