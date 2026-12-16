@@ -31,6 +31,7 @@ import {
   buildDiscountOverrideRows, buildDaySessionRows, buildExpenseRows,
   buildCustomerCreditCollectionRows, buildCustomerCreditOutstandingRows, buildCustomerStatementRows, buildSupplierPayableAgeingRows, getCustomerCreditAgeingBand,
   buildCustomerSalesReturnRows, buildRefundReversalRows, buildStockAdjustmentRows, buildSupplierAccountStatementRows, buildSalesPeriodComparison, buildCashierPeriodComparison,
+  buildQuotationConversionRows, buildExchangeRegisterRows, buildHeldSalesRows,
 } from '../lib/operationsReports';
 import { buildSupplierPurchasingSummary } from '../lib/supplierPurchasingReport';
 import { useReportLanguage, tReport } from '../lib/reportLanguage';
@@ -314,6 +315,14 @@ export default function Reports() {
         ]);
       const reportFrom = dkey(from);
       const reportTo = dkey(to);
+      const quotationRows = buildQuotationConversionRows(
+        state.quotations || [], state.sales || [], reportFrom, reportTo, reportNow,
+      );
+      const exchangeRegisterRows = buildExchangeRegisterRows(state.exchanges || [], reportFrom, reportTo);
+      const heldSalesRows = buildHeldSalesRows(
+        state.held || [], state.products || [], state.customers || [], state.users || [],
+        reportFrom, reportTo, reportNow,
+      );
       const discountRows = buildDiscountOverrideRows(state.sales || [], reportFrom, reportTo);
       const sessionRows = buildDaySessionRows(state.sessions || [], reportFrom, reportTo);
       const expenseRows = buildExpenseRows(state.expenses || [], reportFrom, reportTo);
@@ -683,6 +692,40 @@ export default function Reports() {
           headers: ['Supplier', 'Purchases', 'Received GRNs', 'Pending POs', 'Returns', 'Payments', 'Received Value (LKR)', 'Pending Value (LKR)', 'Return Value (LKR)', 'Payments (LKR)', 'Net Payable Movement (LKR)'],
           rows: supplierSummaryRows.map(row => [row.supplierName, row.purchaseCount, row.receivedCount, row.pendingCount, row.returnCount, row.paymentCount, row.receivedValue, row.pendingValue, row.returnValue, row.paymentValue, row.netPayableMovement]),
           numberColumns: [1, 2, 3, 4, 5], moneyColumns: [6, 7, 8, 9, 10],
+        },
+        {
+          name: 'Quotation Conversion & Status',
+          headers: ['Quote No', 'Created', 'Valid Until', 'Customer', 'Phone', 'Status', 'Lines', 'Units Quoted', 'Subtotal (LKR)', 'Discount (LKR)', 'Tax (LKR)', 'Total (LKR)', 'Converted Bill', 'Converted Sale Date', 'Created By'],
+          rows: quotationRows.map(row => [
+            row.quoteNo, excelDate(row.createdAt), excelDate(row.validUntil), row.customerName,
+            row.customerPhone || '', tReport(row.status.toUpperCase(), language), row.lineCount, row.unitsQuoted,
+            safeNumber(row.subtotal), safeNumber(row.discount), safeNumber(row.tax), safeNumber(row.total),
+            row.convertedBillNo || '', excelDate(row.convertedAt), row.createdBy || '',
+          ]),
+          dateColumns: [1, 2, 13], numberColumns: [6, 7], moneyColumns: [8, 9, 10, 11],
+        },
+        {
+          name: 'Exchange & Return Register',
+          headers: ['Exchange No', 'Event Date', 'Original Bill', 'Customer', 'Reason', 'Returned Items', 'Returned Units', 'Cash Refund (LKR)', 'Additional Amount (LKR)', 'Recorded By', 'Cashier ID', 'Branch ID'],
+          rows: exchangeRegisterRows.map(row => [
+            row.exchangeNo, excelDate(row.date), row.billNo, row.customerName, row.reason,
+            row.returnedItems, row.returnedUnits, safeNumber(row.cashRefund), safeNumber(row.additionalAmount),
+            row.recordedBy, row.cashierId, row.branchId,
+          ]),
+          dateColumns: [1], numberColumns: [6], moneyColumns: [7, 8],
+        },
+        {
+          name: 'Held Sales Register',
+          headers: ['Held At', 'Hold Label', 'Customer', 'Salesman', 'Items', 'Units Held', 'Item Lines', 'Line Value Before Cart Adjustments (LKR)', 'Cart Discount', 'Discount Mode', 'Tax %', 'Shipping (LKR)', 'Hold Age (Hours)'],
+          rows: heldSalesRows.map(row => [
+            excelDate(row.heldAt), row.holdLabel, row.customerName, row.salesmanName,
+            row.itemCount, row.unitsHeld, row.linesDescription || '',
+            row.lineValueBeforeCartAdjustments === null ? null : safeNumber(row.lineValueBeforeCartAdjustments),
+            row.cartDiscountMode === 'pct' ? row.cartDiscount + '%' : safeNumber(row.cartDiscount),
+            row.cartDiscountMode === 'pct' ? 'Percent' : 'LKR',
+            safeNumber(row.taxPct), safeNumber(row.shipping), row.ageHours,
+          ]),
+          dateColumns: [0], numberColumns: [4, 5, 10, 12], moneyColumns: [7, 8, 11],
         },
         {
           name: 'Future Planning Alerts',
