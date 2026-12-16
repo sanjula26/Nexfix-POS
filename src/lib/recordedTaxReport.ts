@@ -25,7 +25,7 @@ export interface RecordedTaxSummary {
   rows: RecordedTaxBill[];
 }
 const finite = (value: number) => Number.isFinite(value) ? value : 0;
-const inRange = (date: string, from: string, to: string) => (!from || date >= from) && (!to || date <= to);
+const inRange = (date: string, from: string, to: string) => Boolean(date) && (!from || date >= from) && (!to || date <= to);
 
 /** Summarizes only the tax amounts saved on recognized POS sales; it is not a VAT return. */
 export function buildRecordedTaxSummary(sales: Sale[], from: string, to: string): RecordedTaxSummary {
