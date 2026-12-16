@@ -245,3 +245,22 @@ test('all report titles, descriptions, shortcut labels and column headings have 
   const missing = [...required].filter(value => !translationKeys.has(value));
   assert.deepEqual(missing, [], 'every Report Center title, description, note, glossary entry, shortcut and static column label must have a Sinhala translation');
 });
+
+
+test('detailed report all-time ranges begin at the effective shop system start date', () => {
+  const view = read('../src/pages/ReportView.tsx');
+  assert.ok(view.includes("import { getEffectiveSystemStartDate } from '../lib/systemStart'"));
+  assert.ok(view.includes('const reportSystemStartDate = useMemo(() => getEffectiveSystemStartDate({'));
+  assert.ok(view.includes('state.settings.systemStartDate'));
+  assert.ok(view.includes('getReportDateDefaults(reportType, reportNow, reportSystemStartDate)'));
+  assert.ok(view.includes('from: allHistory ? systemStartDate :'));
+  assert.ok(view.includes("? reportSystemStartDate"));
+  for (const dependency of [
+    'state.sales', 'state.purchases', 'state.expenses', 'state.products',
+    'state.customers', 'state.suppliers', 'state.units', 'state.repairs',
+    'state.warrantyClaims', 'state.purchaseReturns', 'state.grns',
+    'state.settings.systemStartDate',
+  ]) {
+    assert.ok(view.includes(dependency), 'detail report system start must refresh when ' + dependency + ' changes');
+  }
+});
