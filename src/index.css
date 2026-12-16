@@ -251,7 +251,9 @@ h1,h2,h3,.font-display { font-family:var(--font-display); }
 }
 
 
-/* Report PDF / print layout. Only the active report page is printed. */
+.report-print-all-rows { display: none; }
+
+/* Report PDF / print layout: print every filtered row, not just the visible page. */
 @media print {
   .report-print { page: report-print-page; }
   @page report-print-page { size: A4 portrait; margin: 12mm; }
@@ -259,9 +261,9 @@ h1,h2,h3,.font-display { font-family:var(--font-display); }
   body * { visibility: hidden !important; }
   .report-print, .report-print * { visibility: visible !important; }
   .report-print {
-    position: fixed !important;
-    inset: 0 !important;
-    z-index: 2147483000 !important;
+    position: static !important;
+    inset: auto !important;
+    z-index: auto !important;
     width: 100% !important;
     height: auto !important;
     max-height: none !important;
@@ -273,6 +275,9 @@ h1,h2,h3,.font-display { font-family:var(--font-display); }
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
   }
+  .report-print-current-page { display: none !important; }
+  .report-print-all-rows { display: block !important; }
+  .report-print thead { display: table-header-group; }
   .report-print button,
   .report-print input,
   .report-print select,
