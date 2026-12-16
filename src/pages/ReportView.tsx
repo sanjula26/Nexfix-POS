@@ -8,6 +8,8 @@ import { useReportLanguage, tReport } from '../lib/reportLanguage';
 import { paginateReportRows } from '../lib/reportPagination';
 import ReportPrintButton from '../components/ReportPrintButton';
 import { toCsv } from '../lib/csvExport';
+import { createReportWorkbookBlob } from '../lib/reportWorkbook';
+import { downloadXlsx } from 'excel-bridge';
 import { buildDailySalesSummary, isRevenueBearingSale } from '../lib/reporting';
 import { buildSalesProfitForecast } from '../lib/salesProfitForecast';
 import { buildFuturePlanning } from '../lib/futurePlanning';
@@ -81,6 +83,7 @@ export default function ReportView() {
   const [reportNow] = useState(() => new Date());
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(50);
+  const [xlsxError, setXlsxError] = useState('');
   const today = dkey(reportNow);
   const isPlanningHistory = reportType === 'future-planning';
   const isCurrentSnapshot = ['item-wise-stock', 'expired-items', 'balance-overview'].includes(reportType);
@@ -746,6 +749,57 @@ export default function ReportView() {
   const glossary = buildReportGlossary(dataset);
   const headingTitle = isChangingReport ? tReport('Preparing report...', language) : displayDataset.title;
   const headingDescription = isChangingReport ? tReport('Loading selected report data...', language) : displayDataset.description;
+  const exportExcel = () => {
+    setXlsxError('');
+    try {
+      const headers = displayDataset.columns;
+      const rows = translateRowsForExport().map(row => row.map(value =>
+        typeof value === 'number' && !Number.isFinite(value) ? '' : value,
+      ));
+      const moneyColumns = headers
+        .map((header, index) => ({ header: header.toLowerCase(), index }))
+        .filter(({ header }) =>
+          /amount|sales value|gross sales|net sales|profit|unit cost|stock cost|stock retail|price|refund|discount|tax|outstanding|payment|cash|balance|payable|receivable|commission|labour|labor|bill total|invoice total|purchase value/.test(header)
+          && !/qty|quantity|units|days|count|bills|hours|percent|%/.test(header),
+        )
+        .map(({ index }) => index);
+      const numberColumns = headers
+        .map((header, index) => ({ header: header.toLowerCase(), index }))
+        .filter(({ header }) => /qty|quantity|units|bills|count|days|hours|lines|items|lead/.test(header))
+        .map(({ index }) => index);
+      const dateRange = isCurrentSnapshot
+        ? 'Current snapshot'
+        : (from || 'All recorded dates') + ' to ' + (to || 'No end date');
+      const workbook = createReportWorkbookBlob([
+        {
+          name: 'Report',
+          headers,
+          rows,
+          moneyColumns,
+          numberColumns,
+        },
+        {
+          name: 'About',
+          headers: ['Field', 'Value'],
+          rows: [
+            ['Report', displayDataset.title],
+            ['Description', displayDataset.description],
+            ['Date range', dateRange],
+            ['Search filter', deferredSearch.trim() || 'All rows'],
+            ['Exported rows', filtered.length],
+            ['Generated at', new Date().toISOString()],
+            ['Important note', displayDataset.note || ''],
+          ],
+        },
+      ]);
+      downloadXlsx(workbook, 'NexFix-' + reportType + '-' + exportPeriod + '.xlsx');
+    } catch (error) {
+      setXlsxError(error instanceof Error
+        ? 'Excel export failed: ' + error.message
+        : 'Excel export could not be completed. Please use CSV or Print / Save PDF for now.');
+    }
+  };
+
   const exportCsv=()=>{
     const exportRows = translateRowsForExport();
     downloadFile('NexFix-'+reportType+'-'+exportPeriod+'.csv',toCsv([displayDataset.columns,...exportRows]),'text/csv;charset=utf-8');
@@ -771,7 +825,8 @@ export default function ReportView() {
 
   return (
     <div className="report-print">
-      <PageHeading chip={tReport("Reports",language)} chipTone="violet" title={headingTitle} sub={headingDescription} actions={<div className="flex flex-wrap gap-2"><div className="inline-flex rounded-lg border border-line p-1" aria-label="Report language"><button type="button" className={"px-2 py-1 text-xs rounded "+(language==="en"?"bg-violet-600 text-white":"text-sub")} onClick={()=>setLanguage("en")}>English</button><button type="button" className={"px-2 py-1 text-xs rounded "+(language==="si"?"bg-violet-600 text-white":"text-sub")} onClick={()=>setLanguage("si")}>සිංහල</button></div>{!isResultsStale ? <ReportPrintButton label={tReport("Print current page / Save PDF",language)}/> : <span className="px-2 py-2 text-xs text-sub" aria-live="polite">{tReport("Updating results...",language)}</span>}<button className="btn btn-outline" onClick={exportCsv} disabled={!filtered.length || isResultsStale}><Download size={14}/> {tReport("CSV (opens in Excel)",language)}</button><button className="btn btn-outline" onClick={exportJson} disabled={!filtered.length || isResultsStale}><Download size={14}/> JSON</button><button className="btn btn-outline" onClick={exportHtml} disabled={!filtered.length || isResultsStale}><Download size={14}/> HTML</button></div>}/>
+      <PageHeading chip={tReport("Reports",language)} chipTone="violet" title={headingTitle} sub={headingDescription} actions={<div className="flex flex-wrap gap-2"><div className="inline-flex rounded-lg border border-line p-1" aria-label="Report language"><button type="button" className={"px-2 py-1 text-xs rounded "+(language==="en"?"bg-violet-600 text-white":"text-sub")} onClick={()=>setLanguage("en")}>English</button><button type="button" className={"px-2 py-1 text-xs rounded "+(language==="si"?"bg-violet-600 text-white":"text-sub")} onClick={()=>setLanguage("si")}>සිංහල</button></div>{!isResultsStale ? <ReportPrintButton label={tReport("Print current page / Save PDF",language)}/> : <span className="px-2 py-2 text-xs text-sub" aria-live="polite">{tReport("Updating results...",language)}</span>}<button className="btn btn-outline" onClick={exportExcel} disabled={!filtered.length || isResultsStale}><Download size={14}/> {tReport("Excel (.xlsx)",language)}</button><button className="btn btn-outline" onClick={exportCsv} disabled={!filtered.length || isResultsStale}><Download size={14}/> {tReport("CSV (opens in Excel)",language)}</button><button className="btn btn-outline" onClick={exportJson} disabled={!filtered.length || isResultsStale}><Download size={14}/> JSON</button><button className="btn btn-outline" onClick={exportHtml} disabled={!filtered.length || isResultsStale}><Download size={14}/> HTML</button></div>}/>
+      {xlsxError && <div className="mb-4 rounded-lg border border-rose-500/30 bg-rose-500/5 px-3 py-2 text-sm text-rose-600" role="alert">{xlsxError}</div>}
       {!isCurrentSnapshot && <div className="card p-4 mb-5 flex flex-wrap items-end gap-3 no-print">
         <label className="text-xs font-semibold text-sub">{tReport(isPlanningHistory ? "History from" : "From date",language)}<input type="date" className="input mt-1" value={from} max={to} onChange={event=>setFrom(event.target.value)}/></label>
         {!isPlanningHistory && <label className="text-xs font-semibold text-sub">{tReport("To date",language)}<input type="date" className="input mt-1" value={to} min={from} onChange={event=>setTo(event.target.value)}/></label>}
