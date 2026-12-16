@@ -24,6 +24,34 @@ const DATE_FORMAT = 'yyyy-mm-dd hh:mm';
 const MONEY_FORMAT = '#,##0.00;[Red](#,##0.00)';
 const NUMBER_FORMAT = '#,##0.##';
 const PERCENT_FORMAT = '0.00%';
+
+const REPORT_MONTHS: Record<string, number> = {
+  jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5,
+  jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11,
+};
+
+/** Parse the en-GB date strings rendered by ReportView without guessing arbitrary text. */
+function parseReportDateForExcel(value: string): Date | null {
+  const trimmed = value.trim();
+  const monthName = /^(\d{1,2}) ([A-Za-z]{3}) (\d{4})(?:,?\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?$/.exec(trimmed);
+  const numericDate = /^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:,?\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?$/.exec(trimmed);
+  const match = monthName || numericDate;
+  if (!match) return null;
+
+  const day = Number(match[1]);
+  const month = monthName ? REPORT_MONTHS[match[2].toLowerCase()] : Number(match[2]) - 1;
+  const year = Number(match[3]);
+  const hour = Number(match[4] || 0);
+  const minute = Number(match[5] || 0);
+  const second = Number(match[6] || 0);
+  if (month === undefined || month < 0 || month > 11 || day < 1 || day > 31
+    || hour > 23 || minute > 59 || second > 59) return null;
+
+  const date = new Date(year, month, day, hour, minute, second);
+  return date.getFullYear() === year && date.getMonth() === month && date.getDate() === day
+    ? date
+    : null;
+}
 const MAX_EXCEL_ROWS = 1_048_576;
 
 function excelColumnName(columnCount: number): string {
@@ -94,10 +122,12 @@ export function normalizeReportRowsForExcel(
   moneyColumns: readonly number[],
   numberColumns: readonly number[],
   percentColumns: readonly number[] = [],
+  dateColumns: readonly number[] = [],
 ): ReportCell[][] {
   const moneyIndexes = new Set(moneyColumns);
   const numberIndexes = new Set(numberColumns);
   const percentIndexes = new Set(percentColumns);
+  const dateIndexes = new Set(dateColumns);
   const groupedNumber = /^-?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?$/;
 
   return rows.map(row => row.map((value, index) => {
@@ -105,6 +135,7 @@ export function normalizeReportRowsForExcel(
     if (typeof value !== 'string') return value;
 
     const trimmed = value.trim();
+    if (dateIndexes.has(index)) return parseReportDateForExcel(trimmed) ?? value;
     if (moneyIndexes.has(index)) {
       const match = /^Rs\.\s*(-?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)$/i.exec(trimmed);
       if (match) return Number(match[1].replace(/,/g, ''));
