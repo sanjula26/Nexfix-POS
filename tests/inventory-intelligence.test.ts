@@ -139,6 +139,15 @@ test('reorder watch separates active out-of-stock and below-minimum products', (
   assert.equal(result.outOfStock.find(row => row.productId === 'negative')?.minimumReorderGap, 5);
   assert.equal(result.lowStock.find(row => row.productId === 'low')?.minimumReorderGap, 3);
   assert.equal(result.lowStock.find(row => row.productId === 'at-minimum')?.minimumReorderGap, 0);
+
+  // The export combines these categories directly, so they must remain disjoint.
+  assert.ok(result.rows.every(row => row.stock > 0));
+  assert.ok(result.outOfStock.every(row => row.stock <= 0));
+  assert.ok(result.lowStock.every(row => row.stock > 0));
+  const stockIds = [...result.rows, ...result.outOfStock].map(row => row.productId);
+  const reorderIds = [...result.outOfStock, ...result.lowStock].map(row => row.productId);
+  assert.equal(new Set(stockIds).size, stockIds.length);
+  assert.equal(new Set(reorderIds).size, reorderIds.length);
 });
 
 test('reorder watch ignores invalid reorder levels and inactive products', () => {
