@@ -119,6 +119,18 @@ test('quotation and exchange reports keep Sinhala translations for titles and su
   assert.ok(view.includes('state.exchanges,state.expenses'), 'exchange report must track the saved exchange data');
 });
 
+test('detail report Print / Save PDF includes every filtered row while the screen stays paginated', () => {
+  const view = read('../src/pages/ReportView.tsx');
+  const styles = read('../src/index.css');
+  assert.ok(view.includes('report-print-all-rows'));
+  assert.ok(view.includes('{filtered.map(row=>'));
+  assert.ok(view.includes('Print all filtered rows / Save PDF'));
+  assert.ok(view.includes('Exports and Print / Save PDF include all filtered rows'));
+  assert.ok(styles.includes('.report-print-current-page { display: none !important; }'));
+  assert.ok(styles.includes('.report-print-all-rows { display: block !important; }'));
+  assert.ok(styles.includes('.report-print thead { display: table-header-group; }'));
+});
+
 test('each detailed report exports all filtered rows to a real XLSX workbook', () => {
   const view = read('../src/pages/ReportView.tsx');
   assert.ok(view.includes("import { createReportWorkbookBlob, normalizeReportRowsForExcel } from '../lib/reportWorkbook'"), 'detail reports must use the shared XLSX writer and normalize formatted numeric cells');
