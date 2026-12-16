@@ -1,10 +1,12 @@
 import { useMemo, useState } from 'react';
-import { Download, Users } from 'lucide-react';
+import { Download, FileSpreadsheet, Users } from 'lucide-react';
 import { usePOS } from '../lib/store';
 import { Badge, EmptyState, PageHeading } from '../components/ui';
 import { dkey, downloadFile, fmtRs, fmtDate } from '../lib/utils';
 import { paginateReportRows } from '../lib/reportPagination';
 import { useReportLanguage, tReport } from '../lib/reportLanguage';
+import { createReportWorkbookBlob } from '../lib/reportWorkbook';
+import { downloadXlsx } from 'excel-bridge';
 
 type SalesmanSale = { id:string; billNo:string; date:string; status:string; salesmanId?:string; cashierId?:string; subtotal:number; discount:number; items?:Array<{ discount?:number }>; total:number; amountPaid:number; profit?:number; payment:string };
 const num = (n: unknown) => Number.isFinite(Number(n)) ? Number(n) : 0;
@@ -22,7 +24,9 @@ export default function SalesmanCommission() {
   const staff = useMemo(() => state.users.filter(u => u.active).slice().sort((a,b)=>a.name.localeCompare(b.name)), [state.users]);
   const staffById = useMemo(() => new Map(staff.map(person => [person.id, person])), [staff]);
   const rows = useMemo(() => (state.sales as SalesmanSale[])
-    .filter(s => s.status === 'completed' || s.status === 'exchanged')
+    // Fully exchanged original bills are returned items, not a commissionable sale.
+    // Any replacement transaction is recorded as its own completed bill.
+    .filter(s => s.status === 'completed')
     .filter(s => dkey(s.date) >= from && dkey(s.date) <= to)
     .filter(s => salesman === 'all' ? Boolean(s.salesmanId || s.cashierId) : (s.salesmanId || s.cashierId) === salesman)
     .sort((a,b)=>b.date.localeCompare(a.date)), [state.sales, from, to, salesman]);
@@ -42,8 +46,50 @@ export default function SalesmanCommission() {
     ];
     downloadFile(`nexfix-salesman-commission-${from}-to-${to}.csv`,data.map(row=>row.map(csv).join(',')).join('\n'),'text/csv;charset=utf-8');
   };
+  const exportExcel = () => {
+    const headers = ['Bill No','Date','Salesman','Gross','Discount','Net','Profit','Credit Due','Collected','Commission %','Commission']
+      .map(label => tReport(label, language));
+    const workbook = createReportWorkbookBlob([
+      {
+        name: 'Salesman Commission',
+        headers,
+        rows: rows.map(s => {
+          const staffer = staffById.get(s.salesmanId || s.cashierId || '');
+          const pct = num(staffer?.commissionPct);
+          return [
+            s.billNo, new Date(s.date), staffer?.name || 'Unassigned',
+            num(s.subtotal), discountForSale(s), num(s.total), num(s.profit),
+            Math.max(0, num(s.total) - num(s.amountPaid)),
+            Math.min(Math.max(0, num(s.total)), num(s.amountPaid)),
+            pct, num(s.total) * pct / 100,
+          ];
+        }),
+        dateColumns: [1],
+        moneyColumns: [3, 4, 5, 6, 7, 8, 10],
+        numberColumns: [9],
+      },
+      {
+        name: 'Summary',
+        headers: ['Metric','Value','Unit'].map(label => tReport(label, language)),
+        rows: [
+          [tReport('From date', language), from, ''],
+          [tReport('To date', language), to, ''],
+          [tReport('Salesman', language), salesman === 'all' ? tReport('All assigned salesmen', language) : selectedUser?.name || 'Unknown', ''],
+          [tReport('Bills', language), total.bills, 'Bills'],
+          [tReport('Gross sales', language), total.gross, 'LKR'],
+          [tReport('Discounts', language), total.discounts, 'LKR'],
+          [tReport('Net sales', language), total.net, 'LKR'],
+          [tReport('Profit (if recorded)', language), total.profit, 'LKR'],
+          [tReport('Credit due created', language), total.credit, 'LKR'],
+          [tReport('Paid at sale', language), total.collected, 'LKR'],
+          [tReport('Estimated commission', language), commission, 'LKR'],
+        ],
+      },
+    ]);
+    downloadXlsx(workbook, `nexfix-salesman-commission-${from}-to-${to}.xlsx`);
+  };
   return <div className="space-y-5">
-    <PageHeading chip={tReport("Reports",language)} chipTone="blue" title={tReport("Salesman Performance & Commission",language)} sub={tReport("Read-only sales analytics grouped by the salesman recorded on each bill.",language)} actions={<div className="flex flex-wrap items-center gap-2"><div className="inline-flex rounded-lg border border-line p-1" aria-label="Report language"><button type="button" className={"px-2 py-1 text-xs rounded "+(language==="en"?"bg-violet-600 text-white":"text-sub")} onClick={()=>setLanguage("en")}>English</button><button type="button" className={"px-2 py-1 text-xs rounded "+(language==="si"?"bg-violet-600 text-white":"text-sub")} onClick={()=>setLanguage("si")}>සිංහල</button></div><button className="btn btn-primary" onClick={exportCsv} disabled={!rows.length}><Download size={15}/> {tReport("Export CSV",language)}</button></div>}/>
+    <PageHeading chip={tReport("Reports",language)} chipTone="blue" title={tReport("Salesman Performance & Commission",language)} sub={tReport("Read-only sales analytics grouped by the salesman recorded on each bill.",language)} actions={<div className="flex flex-wrap items-center gap-2"><div className="inline-flex rounded-lg border border-line p-1" aria-label="Report language"><button type="button" className={"px-2 py-1 text-xs rounded "+(language==="en"?"bg-violet-600 text-white":"text-sub")} onClick={()=>setLanguage("en")}>English</button><button type="button" className={"px-2 py-1 text-xs rounded "+(language==="si"?"bg-violet-600 text-white":"text-sub")} onClick={()=>setLanguage("si")}>සිංහල</button></div><button className="btn btn-primary" onClick={exportCsv} disabled={!rows.length}><Download size={15}/> {tReport("Export CSV",language)}</button><button className="btn btn-outline" onClick={exportExcel} disabled={!rows.length}><FileSpreadsheet size={15}/> {tReport("Export Excel",language)}</button></div>}/>
     {user?.role !== 'admin' && <div className="rounded-xl border border-amber-400/40 bg-amber-400/10 p-3 text-sm">{tReport('Report access follows the existing Reports permission. Commission rates are read from user settings and are not payroll calculations.',language)}</div>}
     <div className="card p-4 grid grid-cols-1 sm:grid-cols-3 gap-3">
       <label className="text-sm font-semibold">{tReport('From date',language)}<input type="date" className="input mt-1" value={from} max={to} onChange={e=>{setFrom(e.target.value);setPage(1);}}/></label>
