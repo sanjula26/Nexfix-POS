@@ -10,7 +10,7 @@ import {
 } from '../src/lib/operationsReports.ts';
 import type { CustomerCreditPayment } from '../src/lib/customerCredit.ts';
 import type { InventoryTransaction } from '../src/lib/inventoryLedger.ts';
-import type { Customer, DaySession, Exchange, Expense, InventoryUnit, Product, Purchase, PurchaseReturn, RepairJob, ReverseRequest, Sale, Supplier, WarrantyClaim } from '../src/lib/types.ts';
+import type { Customer, DaySession, Exchange, Expense, InventoryUnit, Product, Purchase, PurchaseReturn, Quotation, RepairJob, ReverseRequest, Sale, Supplier, WarrantyClaim } from '../src/lib/types.ts';
 import type { SupplierPayment } from '../src/lib/supplierPayments.ts';
 import { buildSalesProfitForecast } from '../src/lib/salesProfitForecast.ts';
 
