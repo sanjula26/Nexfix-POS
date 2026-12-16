@@ -61,4 +61,10 @@ test('commission and future-planning screens are discoverable and keep paginatio
   assert.ok(view.includes('!isPlanningHistory && <button type="button"'), 'future planning must not expose a misleading All Time preset');
   assert.ok(view.includes('const isResultsStale = isDatasetUpdating || search !== deferredSearch'));
   assert.ok(view.includes('disabled={!filtered.length || isResultsStale}'), 'exports must not run against stale search results');
+  assert.ok(view.includes("useDeferredValue(reportType, '')"), 'new detail views must render a loading state before full row preparation');
+  assert.ok(view.includes('role="status"'), 'initial report data preparation must be announced accessibly');
+  const commission = read('../src/pages/SalesmanCommission.tsx');
+  assert.ok(commission.includes('const commission = useMemo('), 'commission totals must not recalculate on every page change');
+  const reports = read('../src/pages/Reports.tsx');
+  assert.ok(reports.includes('dailyDayCount'), 'daily charts and exports must use calendar-day counts');
 });
