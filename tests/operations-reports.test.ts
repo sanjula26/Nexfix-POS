@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  buildRepairOperationsRows, buildWarrantyClaimRows, buildWarrantyExpiryRows, getCustomerCreditAgeingBand,
+  buildQuotationConversionRows, buildExchangeRegisterRows,\n  buildRepairOperationsRows, buildWarrantyClaimRows, buildWarrantyExpiryRows, getCustomerCreditAgeingBand,
   buildImeiTraceRows, buildDaySessionRows, buildExpenseRows,
   buildCustomerCreditOutstandingRows, buildCustomerCreditCollectionRows, buildCustomerSalesReturnRows, buildCustomerStatementRows, buildSupplierPayableAgeingRows, getSupplierPayableAgeingBand, buildDiscountOverrideRows,
   buildRefundReversalRows,
@@ -738,4 +738,64 @@ test('cashier period comparison resolves unique name-only refund actors and vali
   assert.equal(result.rows[0].current.refundsRecorded, 10);
   assert.equal(buildCashierPeriodComparison([sale], [], '2026-05-01', '2026-04-01'), null);
   assert.deepEqual(buildCashierPeriodComparison([], [], '2026-04-01', '2026-04-30')?.rows, []);
+});
+
+
+test('quotation conversion report filters by quote creation date and recognizes later saved sale conversion', () => {
+  const quotations = [
+    {
+      id:'q1', quoteNo:'QT-0001', customerName:'Customer One', customerPhone:'0770000000',
+      status:'sent', items:[{name:'Phone',qty:2,price:100}], subtotal:200, discount:10, tax:0,
+      total:190, validUntil:'2026-12-31', createdAt:'2026-12-01T09:00:00.000Z', by:'Admin',
+    },
+    {
+      id:'q2', quoteNo:'QT-0002', customerName:'Customer Two', status:'draft',
+      items:[{name:'Cable',qty:3,price:50}], subtotal:150, discount:0, tax:0, total:150,
+      validUntil:'2026-12-10', createdAt:'2026-12-02T09:00:00.000Z', by:'Cashier',
+    },
+    {
+      id:'q3', quoteNo:'QT-0003', customerName:'Outside Range', status:'accepted',
+      items:[], subtotal:0, discount:0, tax:0, total:0,
+      createdAt:'2026-11-30T09:00:00.000Z', by:'Admin',
+    },
+  ] as Quotation[];
+  const sales = [
+    {id:'s1',billNo:'NFX-0001',date:'2026-12-05T10:00:00.000Z',status:'completed',note:'From quote QT-0001'} as Sale,
+    {id:'s2',billNo:'NFX-0002',date:'2026-12-06T10:00:00.000Z',status:'refunded',note:'From quote QT-0002'} as Sale,
+  ];
+  const rows = buildQuotationConversionRows(
+    quotations, sales, '2026-12-01', '2026-12-02', new Date('2026-12-15T12:00:00.000Z'),
+  );
+  assert.equal(rows.length, 2);
+  assert.deepEqual(rows.map(row => row.quoteNo), ['QT-0002','QT-0001']);
+  assert.equal(rows[1].status, 'converted');
+  assert.equal(rows[1].convertedBillNo, 'NFX-0001');
+  assert.equal(rows[1].convertedAt, '2026-12-05T10:00:00.000Z');
+  assert.equal(rows[1].unitsQuoted, 2);
+  assert.equal(rows[1].total, 190);
+  assert.equal(rows[0].status, 'expired');
+  assert.equal(rows[0].convertedBillNo, '');
+});
+
+test('exchange register filters by exchange event date and keeps refund separate from additional collection', () => {
+  const exchanges = [
+    {
+      id:'ex1', exNo:'EX-0001', date:'2026-12-02T10:00:00.000Z', billNo:'NFX-0100',
+      customerName:'Customer A', reason:'Wrong model',
+      items:[{productId:'p1',name:'Phone',qty:1,amount:1000},{productId:'p2',name:'Case',qty:2,amount:100}],
+      refund:250, additional:500, by:'Admin', cashierId:'c1', branchId:'b1',
+    },
+    {
+      id:'ex2', exNo:'EX-0002', date:'2026-11-30T10:00:00.000Z', billNo:'NFX-0099',
+      customerName:'Customer B', reason:'', items:[], refund:0, additional:0, by:'Cashier',
+    },
+  ] as Exchange[];
+  const rows = buildExchangeRegisterRows(exchanges, '2026-12-01', '2026-12-03');
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].exchangeNo, 'EX-0001');
+  assert.equal(rows[0].returnedUnits, 3);
+  assert.equal(rows[0].returnedItems, 'Phone × 1, Case × 2');
+  assert.equal(rows[0].cashRefund, 250);
+  assert.equal(rows[0].additionalCollected, 500);
+  assert.equal(rows[0].branchId, 'b1');
 });
