@@ -211,3 +211,33 @@ Crystal Reports remains a separate Windows x64/.NET Framework helper integration
 - This matches the available data: demand can be calculated over a selected historical lookback, but on-hand stock is only a current snapshot. Stock cover, estimated stockout date and reorder suggestion therefore refer to current stock as of the report date, not stock at a past `To` date.
 - The detail excludes inactive products and service items. Its note states the current-stock limitation, 14-day lead-time assumption and 30-day target stock cover.
 - Added a catalogue regression assertion to prevent reintroducing a misleading historical end-date control while using current stock.
+
+## Report responsiveness and final validation follow-up — 2026-12-16
+
+### Report discovery and loading
+
+- The Report Center contains seven practical groups and 54 unique shortcuts. There are 42 detail routes, each with one matching ReportView case. Salesman Performance & Commission is an additional shortcut to its existing permission-protected page.
+- Detail views use 25/50/100/250-row pagination and deferred search. The initial detail route defers its heavy dataset preparation and announces a loading state; stale search/date results disable CSV/JSON/HTML export and hide Print/PDF until the displayed results match the current filters.
+- The Salesman Commission page is also paginated. Staff lookup is indexed by ID and its estimated commission total is memoized so changing pages does not recalculate every bill.
+- The favourite/pinned-report list is local to the current POS installation; it is not synced across devices.
+
+### Large-history calculations
+
+- Daily sales analytics now aggregates selected-period and comparison-period bill values once into calendar-day maps. It no longer filters the complete sales array separately for every chart day.
+- The daily chart displays the most recent 62 days for readability and render efficiency; the XLSX Daily Summary retains every day in the selected date range, including All Time history.
+- Calendar-day counts and generated dates use local calendar-date arithmetic, avoiding daylight-saving shifts from fixed 86,400,000 ms date increments.
+- Future demand planning indexes legacy returns by bill and product once instead of scanning every legacy return for every sale. A regression test ensures a legacy return on one bill cannot reduce quantities sold on another bill.
+- Report pagination and catalogue integrity tests remain part of test:domain.
+
+### Performance evidence and remaining acceptance
+
+- React useDeferredValue is used to keep input and route transitions responsive; it is not treated as a replacement for optimizing the underlying aggregation. The current detail view renders a loading placeholder on initial route entry while its dataset is prepared.
+- Long report lists are bounded in the DOM by pagination. The main chart is bounded to the latest 62 calendar days; exports remain complete and are produced on demand.
+- These source changes have correctness/regression coverage, but no numeric Windows-shop-PC load-time or INP improvement is claimed. Measure report open time, typing latency, filter latency and memory with representative large sales/audit/IMEI histories before deciding whether Web Worker processing or virtualized table rows are needed.
+- The first current-turn CI attempt failed because Node's strip-types test runner could not resolve an extensionless runtime import from the new daily-series helper. The helper was made self-contained to remove that import. This fix must be verified by a new exact-head CI run; the earlier failure belongs to the previous commit only.
+
+### Safety and release boundary
+
+- The detailed reports continue to use Admin-only access until server-enforced branch isolation Issue #259 is implemented and negative-tested.
+- Crystal Reports runtime/helper integration, .rpt templates, licensing acceptance, physical Windows report-print acceptance, code signing, production R2 publication and shop-PC performance profiling remain incomplete.
+- No merge, R2 upload, release tag, production EXE publication, production Supabase change or production data write is part of this follow-up.
