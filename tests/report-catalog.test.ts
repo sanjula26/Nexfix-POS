@@ -59,6 +59,20 @@ test('report detail lookups use indexed product and supplier maps instead of rep
   assert.ok(!view.includes('state.suppliers.find('), 'detail reports must not linearly scan suppliers for every transaction row');
 });
 
+test('quotation and exchange reports keep Sinhala translations for titles and supporting labels', () => {
+  const language = read('../src/lib/reportLanguage.ts');
+  for (const term of [
+    'Quotation Conversion & Status',
+    'Quotation lifecycle grouped by quotation creation date, including converted bill references.',
+    'Quote No',
+    'Exchange & Return Register',
+    'Returned Items',
+    'Additional Collected',
+  ]) {
+    assert.ok(language.includes(term), 'Sinhala report dictionary must include: ' + term);
+  }
+});
+
 test('commission and future-planning screens are discoverable and keep pagination', () => {
   const catalog = read('../src/pages/Reports.tsx');
   const app = read('../src/App.tsx');
