@@ -19,7 +19,8 @@ import {
   buildCustomerCreditOutstandingRows, buildCustomerCreditCollectionRows, buildCustomerSalesReturnRows, buildCustomerStatementRows, buildDiscountOverrideRows,
   buildRefundReversalRows,
   buildStockAdjustmentRows,
-  buildQuotationConversionRows, buildExchangeRegisterRows,\n  buildRepairPartsConsumptionRows, getCustomerCreditAgeingBand, buildSupplierPayableAgeingRows, buildSupplierAccountStatementRows, buildSalesPeriodComparison, buildCashierPeriodComparison,
+  buildQuotationConversionRows, buildExchangeRegisterRows,
+  buildRepairPartsConsumptionRows, getCustomerCreditAgeingBand, buildSupplierPayableAgeingRows, buildSupplierAccountStatementRows, buildSalesPeriodComparison, buildCashierPeriodComparison,
 } from '../lib/operationsReports';
 
 type Cell = string | number;
