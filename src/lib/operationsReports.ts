@@ -1,4 +1,4 @@
-import type { Customer, DaySession, Exchange, Expense, InventoryUnit, Product, Purchase, PurchaseReturn, RepairJob, ReverseRequest, Sale, Supplier, WarrantyClaim } from './types';
+import type { Customer, DaySession, Exchange, Expense, Quotation, InventoryUnit, Product, Purchase, PurchaseReturn, RepairJob, ReverseRequest, Sale, Supplier, WarrantyClaim } from './types';
 import type { CustomerCreditPayment } from './customerCredit.ts';
 import type { SupplierPayment } from './supplierPayments.ts';
 import type { InventoryTransaction } from './inventoryLedger.ts';
@@ -1021,3 +1021,122 @@ export function buildCashierPeriodComparison(
     periodDays, rows: comparisonRows,
   };
 }
+
+export interface QuotationConversionReportRow {
+  id: string;
+  quoteNo: string;
+  createdAt: string;
+  validUntil: string;
+  customerName: string;
+  customerPhone: string;
+  status: string;
+  lineCount: number;
+  unitsQuoted: number;
+  subtotal: number;
+  discount: number;
+  tax: number;
+  total: number;
+  convertedBillNo: string;
+  convertedAt: string;
+  createdBy: string;
+}
+
+/**
+ * Quotation lifecycle by the quotation's creation date. Conversion follows the
+ * same saved sale-note marker used by Quotations.tsx, including conversions
+ * completed after the selected quotation-creation window.
+ */
+export function buildQuotationConversionRows(
+  quotations: readonly Quotation[],
+  sales: readonly Sale[],
+  from: string,
+  to: string,
+  asOf: Date = new Date(),
+): QuotationConversionReportRow[] {
+  const convertedSaleByQuoteNo = new Map<string, Sale>();
+  const marker = 'From quote ';
+  for (const sale of sales) {
+    if (sale.status === 'refunded' || typeof sale.note !== 'string') continue;
+    const note = sale.note.trim();
+    if (!note.startsWith(marker)) continue;
+    const quoteNo = note.slice(marker.length);
+    if (quoteNo && !convertedSaleByQuoteNo.has(quoteNo)) {
+      convertedSaleByQuoteNo.set(quoteNo, sale);
+    }
+  }
+
+  return quotations
+    .filter(quote => inRange(quote.createdAt, from, to))
+    .map(quote => {
+      const convertedSale = convertedSaleByQuoteNo.get(quote.quoteNo);
+      const validUntilTime = quote.validUntil ? Date.parse(quote.validUntil) : Number.NaN;
+      const expired = !convertedSale
+        && (quote.status === 'draft' || quote.status === 'sent')
+        && Number.isFinite(validUntilTime)
+        && validUntilTime < asOf.getTime();
+      return {
+        id: quote.id,
+        quoteNo: quote.quoteNo,
+        createdAt: quote.createdAt,
+        validUntil: quote.validUntil || '',
+        customerName: quote.customerName,
+        customerPhone: quote.customerPhone || '',
+        status: convertedSale ? 'converted' : expired ? 'expired' : quote.status,
+        lineCount: quote.items.length,
+        unitsQuoted: quote.items.reduce((sum, item) => sum + safeQty(item.qty), 0),
+        subtotal: safeMoney(quote.subtotal),
+        discount: safeMoney(quote.discount),
+        tax: safeMoney(quote.tax),
+        total: safeMoney(quote.total),
+        convertedBillNo: convertedSale?.billNo || '',
+        convertedAt: convertedSale?.date || '',
+        createdBy: quote.by,
+      };
+    })
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || a.quoteNo.localeCompare(b.quoteNo));
+}
+
+export interface ExchangeRegisterReportRow {
+  id: string;
+  exchangeNo: string;
+  date: string;
+  billNo: string;
+  customerName: string;
+  reason: string;
+  returnedItems: string;
+  returnedUnits: number;
+  cashRefund: number;
+  additionalCollected: number;
+  recordedBy: string;
+  cashierId: string;
+  branchId: string;
+}
+
+/** Event-date exchange register; refund and additional collection stay separate. */
+export function buildExchangeRegisterRows(
+  exchanges: readonly Exchange[],
+  from: string,
+  to: string,
+): ExchangeRegisterReportRow[] {
+  return exchanges
+    .filter(exchange => inRange(exchange.date, from, to))
+    .map(exchange => ({
+      id: exchange.id,
+      exchangeNo: exchange.exNo,
+      date: exchange.date,
+      billNo: exchange.billNo,
+      customerName: exchange.customerName || 'Walk-in customer',
+      reason: exchange.reason || '',
+      returnedItems: (exchange.items || [])
+        .map(item => item.name + ' × ' + safeQty(item.qty))
+        .join(', '),
+      returnedUnits: (exchange.items || []).reduce((sum, item) => sum + safeQty(item.qty), 0),
+      cashRefund: safeMoney(exchange.refund),
+      additionalCollected: safeMoney(exchange.additional),
+      recordedBy: exchange.by || '',
+      cashierId: exchange.cashierId || '',
+      branchId: exchange.branchId || '',
+    }))
+    .sort((a, b) => b.date.localeCompare(a.date) || b.exchangeNo.localeCompare(a.exchangeNo));
+}
+\n
