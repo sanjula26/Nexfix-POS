@@ -850,7 +850,7 @@ export default function ReportView() {
 
   return (
     <div className="report-print">
-      <PageHeading chip={tReport("Reports",language)} chipTone="violet" title={headingTitle} sub={headingDescription} actions={<div className="flex flex-wrap gap-2"><div className="inline-flex rounded-lg border border-line p-1" aria-label="Report language"><button type="button" className={"px-2 py-1 text-xs rounded "+(language==="en"?"bg-violet-600 text-white":"text-sub")} onClick={()=>setLanguage("en")}>English</button><button type="button" className={"px-2 py-1 text-xs rounded "+(language==="si"?"bg-violet-600 text-white":"text-sub")} onClick={()=>setLanguage("si")}>සිංහල</button></div>{!isResultsStale ? <ReportPrintButton label={tReport("Print current page / Save PDF",language)}/> : <span className="px-2 py-2 text-xs text-sub" aria-live="polite">{tReport("Updating results...",language)}</span>}<button className="btn btn-outline" onClick={exportExcel} disabled={!filtered.length || isResultsStale}><Download size={14}/> {tReport("Excel (.xlsx)",language)}</button><button className="btn btn-outline" onClick={exportCsv} disabled={!filtered.length || isResultsStale}><Download size={14}/> {tReport("CSV (opens in Excel)",language)}</button><button className="btn btn-outline" onClick={exportJson} disabled={!filtered.length || isResultsStale}><Download size={14}/> JSON</button><button className="btn btn-outline" onClick={exportHtml} disabled={!filtered.length || isResultsStale}><Download size={14}/> HTML</button></div>}/>
+      <PageHeading chip={tReport("Reports",language)} chipTone="violet" title={headingTitle} sub={headingDescription} actions={<div className="flex flex-wrap gap-2"><div className="inline-flex rounded-lg border border-line p-1" aria-label="Report language"><button type="button" className={"px-2 py-1 text-xs rounded "+(language==="en"?"bg-violet-600 text-white":"text-sub")} onClick={()=>setLanguage("en")}>English</button><button type="button" className={"px-2 py-1 text-xs rounded "+(language==="si"?"bg-violet-600 text-white":"text-sub")} onClick={()=>setLanguage("si")}>සිංහල</button></div>{!isResultsStale ? <ReportPrintButton label={tReport("Print all filtered rows / Save PDF",language)}/> : <span className="px-2 py-2 text-xs text-sub" aria-live="polite">{tReport("Updating results...",language)}</span>}<button className="btn btn-outline" onClick={exportExcel} disabled={!filtered.length || isResultsStale}><Download size={14}/> {tReport("Excel (.xlsx)",language)}</button><button className="btn btn-outline" onClick={exportCsv} disabled={!filtered.length || isResultsStale}><Download size={14}/> {tReport("CSV (opens in Excel)",language)}</button><button className="btn btn-outline" onClick={exportJson} disabled={!filtered.length || isResultsStale}><Download size={14}/> JSON</button><button className="btn btn-outline" onClick={exportHtml} disabled={!filtered.length || isResultsStale}><Download size={14}/> HTML</button></div>}/>
       {xlsxError && <div className="mb-4 rounded-lg border border-rose-500/30 bg-rose-500/5 px-3 py-2 text-sm text-rose-600" role="alert">{xlsxError}</div>}
       {!isCurrentSnapshot && <div className="card p-4 mb-5 flex flex-wrap items-end gap-3 no-print">
         <label className="text-xs font-semibold text-sub">{tReport(isPlanningHistory ? "History from" : "From date",language)}<input type="date" className="input mt-1" value={from} max={to} onChange={event=>setFrom(event.target.value)}/></label>
@@ -873,12 +873,18 @@ export default function ReportView() {
           {displayGlossary.map(item => <div key={item.term}><dt className="text-xs font-bold text-ink">{item.term}</dt><dd className="mt-1 text-xs text-sub">{item.meaning}</dd></div>)}
         </dl>
       </details>}
-      <div className={'card overflow-hidden transition-opacity ' + (isResultsStale ? 'opacity-60' : '')} aria-busy={isResultsStale}>
+      <div className={'card overflow-hidden transition-opacity report-print-current-page ' + (isResultsStale ? 'opacity-60' : '')} aria-busy={isResultsStale}>
         {isDatasetUpdating
           ? <div className="p-8 text-center text-sm text-sub" role="status" aria-live="polite">{tReport('Loading selected report data...',language)}</div>
           : filtered.length===0
             ? <div className="p-6"><EmptyState icon={<FileBarChart size={25}/>} title={tReport("No report rows found",language)} sub={tReport("Try another date range or search term.",language)}/></div>
             : <div className="overflow-x-auto"><table className="w-full min-w-[760px]"><thead><tr>{displayDataset.columns.map(column=><th className="th" key={column}>{column}</th>)}</tr></thead><tbody>{displayRows.map(row=><tr key={row.id}>{row.values.map((value,index)=><td className={index===0?'td font-semibold':'td'} key={index}>{value}</td>)}</tr>)}</tbody></table></div>}
+      </div>
+      <div className="report-print-all-rows">
+        <table className="w-full min-w-[760px]">
+          <thead><tr>{displayDataset.columns.map(column=><th className="th" key={column}>{column}</th>)}</tr></thead>
+          <tbody>{filtered.map(row=><tr key={row.id}>{row.values.map((value,index)=><td className={index===0?'td font-semibold':'td'} key={index}>{typeof value === 'string' ? tReport(value, language) : value}</td>)}</tr>)}</tbody>
+        </table>
       </div>
       <div className="mt-3 flex flex-wrap items-center justify-between gap-3 no-print">
         <div className="flex flex-wrap items-center gap-3 text-xs text-sub">
@@ -898,7 +904,7 @@ export default function ReportView() {
           <button type="button" className="btn btn-outline text-xs" onClick={()=>setPage(pageData.pageCount)} disabled={pageData.page>=pageData.pageCount}>{tReport('Last',language)}</button>
         </div>
       </div>
-      <p className="mt-2 text-xs text-sub">{tReport('Exports include all filtered rows; the table and PDF preview show the current page.',language)} · {tReport('Based on the currently stored POS records.',language)}</p>
+      <p className="mt-2 text-xs text-sub">{tReport('Exports and Print / Save PDF include all filtered rows; the on-screen table shows the current page.',language)} · {tReport('Based on the currently stored POS records.',language)}</p>
     </div>
   );
 }
