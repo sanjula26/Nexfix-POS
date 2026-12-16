@@ -38,7 +38,7 @@ export function buildProfitLossReport(sales: Sale[], expenses: Expense[], from: 
   };
   for (const sale of sales) {
     const day = dkey(sale.date);
-    if (!isRevenueBearingSale(sale) || !inRange(day, from, to)) continue;
+    if (!day || !isRevenueBearingSale(sale) || !inRange(day, from, to)) continue;
     const row = getDay(day);
     row.bills += 1;
     row.sales += finite(sale.total);
