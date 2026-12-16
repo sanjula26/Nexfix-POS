@@ -16,6 +16,7 @@ export interface DayEndTotals {
   cash: number;
   card: number;
   bank: number;
+  online_transfer: number;
   mobile: number;
   creditSales: number;
   creditSettled: TenderTotals;
@@ -29,8 +30,8 @@ export interface DayEndTotals {
 }
 
 const money = (value: number) => Math.round((Number(value) || 0) * 100) / 100;
-const emptyTenders = (): TenderTotals => ({ cash: 0, card: 0, bank: 0, mobile: 0 });
-const METHODS = ['cash', 'card', 'bank', 'mobile'] as const;
+const emptyTenders = (): TenderTotals => ({ cash: 0, card: 0, bank: 0, online_transfer: 0, mobile: 0 });
+const METHODS = ['cash', 'card', 'bank', 'online_transfer', 'mobile'] as const;
 
 function belongsToSession(
   item: { cashierId?: string; cashierName?: string; by?: string; branchId?: string },
@@ -174,12 +175,14 @@ export function calculateDayEndTotals(
     cash,
     card: money(tenders.card),
     bank: money(tenders.bank),
+    online_transfer: money(tenders.online_transfer),
     mobile: money(tenders.mobile),
     creditSales: money(creditSales),
     creditSettled: {
       cash: money(creditSettled.cash),
       card: money(creditSettled.card),
       bank: money(creditSettled.bank),
+      online_transfer: money(creditSettled.online_transfer),
       mobile: money(creditSettled.mobile),
     },
     creditSettledTotal: money(creditSettledTotal),
