@@ -141,7 +141,10 @@ test('each detailed report exports all filtered rows to a real XLSX workbook', (
   assert.ok(view.includes('percentColumns,') , 'percentage columns must receive Excel percentage formatting');
   assert.ok(view.includes('const dateColumns = formatHeaders'), 'date columns must be detected from untranslated source labels');
   assert.ok(view.includes('dateColumns,') , 'date columns must receive Excel date formatting');
-  assert.ok(view.includes('last purchase \\(range\\)'), 'range snapshot date headers must be recognized');
+  assert.ok(view.includes('estimated stockout date'), 'forecast stockout dates must be recognized');
+  assert.ok(view.includes('held at'), 'held-sale timestamps must be recognized');
+  assert.ok(view.includes('last purchase(?: \\(range\\))?'), 'supplier purchase dates must be recognized');
+  assert.ok(view.includes('last collection(?: \\(range\\))?'), 'customer collection dates must be recognized');
 
   assert.ok(view.includes('(?:' + String.fromCharCode(92) + 'd{1,3}'), 'percentage detection regex must match numeric digits, not a literal backslash');
   assert.ok(!view.includes(String.fromCharCode(92).repeat(2) + 'd{1,3}'), 'percentage detection must not double-escape digit classes');
