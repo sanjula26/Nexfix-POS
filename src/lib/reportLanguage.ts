@@ -344,6 +344,7 @@ const translations: Record<string, string> = Object.fromEntries([
   ["No salesman bills in this range", "මෙම දින පරාසයේ විකුණුම් නියෝජිත බිල්පත් නැත"],
   ["Check the date range or select another salesman. Older bills use their saved staff attribution as a fallback.", "දින පරාසය පරීක්ෂා කරන්න හෝ වෙනත් විකුණුම් නියෝජිතයෙකු තෝරන්න. පැරණි බිල්පත් සඳහා එහි සුරක්ෂිත සේවක තොරතුරු භාවිතා කරයි."],
   ["Commission is an estimate calculated as bill net total × the selected user’s commission percentage. A 0% or missing rate shows no per-bill commission. This report does not change sales or staff settings.", "කොමිස් මුදල බිල්පතේ ශුද්ධ එකතුව × තෝරාගත් පරිශීලකයාගේ කොමිස් ප්‍රතිශතය ලෙස ගණනය කළ ඇස්තමේන්තුවකි. 0% හෝ අනුපාතයක් නොමැති විට බිල්පතකට කොමිස් නොපෙන්වයි. මෙම වාර්තාව විකුණුම් හෝ සේවක සැකසුම් වෙනස් නොකරයි."],
+  ["Excel (.xlsx)", "Excel (.xlsx)"],
   ["Quotation Conversion & Status", "මිල ගණන් යෝජනා පරිවර්තන සහ තත්ත්වය"],
   ["Track quote values, validity, status and converted invoice references by quote date", "මිල ගණන් යෝජනාවල වටිනාකම්, වලංගුභාවය, තත්ත්වය සහ පරිවර්තනය කළ ඉන්වොයිසි යොමු දිනය අනුව නිරීක්ෂණය කරන්න"],
   ["Quotation lifecycle grouped by quotation creation date, including converted bill references.", "මිල ගණන් යෝජනාව සෑදූ දිනය අනුව එහි ජීවන චක්‍රය සහ පරිවර්තනය කළ බිල්පත් යොමු පෙන්වයි."],
