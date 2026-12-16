@@ -38,6 +38,7 @@ export function buildDailyReportSeries(
     const byDay = new Map<string, { revenue: number; profit: number }>();
     for (const sale of rows) {
       const key = reportDayKey(sale.date);
+      if (!key) continue;
       const current = byDay.get(key) || { revenue: 0, profit: 0 };
       current.revenue += Number.isFinite(sale.total) ? sale.total : 0;
       current.profit += Number.isFinite(sale.profit) ? sale.profit : 0;
@@ -51,7 +52,8 @@ export function buildDailyReportSeries(
 
   for (let index = 0; index < safeDayCount; index++) {
     const day = new Date(from.getFullYear(), from.getMonth(), from.getDate() + index);
-    if (day.getTime() > asOf.getTime() + 43200000) break;
+    const asOfDay = new Date(asOf.getFullYear(), asOf.getMonth(), asOf.getDate());
+    if (day > asOfDay) break;
     const current = currentByDay.get(reportDayKey(day));
     let compareRevenue: number | null = null;
     let compareProfit: number | null = null;
