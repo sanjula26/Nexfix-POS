@@ -93,9 +93,11 @@ export function normalizeReportRowsForExcel(
   rows: readonly ReportCell[][],
   moneyColumns: readonly number[],
   numberColumns: readonly number[],
+  percentColumns: readonly number[] = [],
 ): ReportCell[][] {
   const moneyIndexes = new Set(moneyColumns);
   const numberIndexes = new Set(numberColumns);
+  const percentIndexes = new Set(percentColumns);
   const groupedNumber = /^-?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?$/;
 
   return rows.map(row => row.map((value, index) => {
@@ -109,6 +111,10 @@ export function normalizeReportRowsForExcel(
     }
     if (numberIndexes.has(index) && groupedNumber.test(trimmed)) {
       return Number(trimmed.replace(/,/g, ''));
+    }
+    if (percentIndexes.has(index)) {
+      const match = /^(-?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)%$/.exec(trimmed);
+      if (match) return Number(match[1].replace(/,/g, '')) / 100;
     }
     return value;
   }));
