@@ -84,6 +84,17 @@ test('quotation and exchange reports keep Sinhala translations for titles and su
   assert.ok(view.includes('state.exchanges,state.expenses'), 'exchange report must track the saved exchange data');
 });
 
+test('each detailed report exports all filtered rows to a real XLSX workbook', () => {
+  const view = read('../src/pages/ReportView.tsx');
+  assert.ok(view.includes("import { createReportWorkbookBlob } from '../lib/reportWorkbook'"), 'detail reports must use the shared XLSX workbook writer');
+  assert.ok(view.includes("import { downloadXlsx } from 'excel-bridge'"), 'detail reports must download a real XLSX file');
+  assert.ok(view.includes('const exportExcel = () =>'));
+  assert.ok(view.includes('rows,\n          moneyColumns,\n          numberColumns'), 'XLSX must contain every filtered row, not only the current page');
+  assert.ok(view.includes("name: 'About'"), 'XLSX must include report date/filter metadata');
+  assert.ok(view.includes('onClick={exportExcel} disabled={!filtered.length || isResultsStale}'));
+  assert.ok(view.includes('setXlsxError'), 'XLSX failures must be shown to the user instead of silently failing');
+});
+
 test('commission and future-planning screens are discoverable and keep pagination', () => {
   const catalog = read('../src/pages/Reports.tsx');
   const app = read('../src/App.tsx');
