@@ -87,7 +87,7 @@ export default function Reports() {
   const cashierPeriodComparison = useMemo(() => buildCashierPeriodComparison(
     state.sales || [], state.exchanges || [], dkey(from), dkey(to),
   ), [state.sales, state.exchanges, from, to]);
-  const spanMs = to.getTime() - from.getTime();
+  const dailyDayCount = Math.max(1, Math.floor((Date.UTC(to.getFullYear(), to.getMonth(), to.getDate()) - Date.UTC(from.getFullYear(), from.getMonth(), from.getDate())) / 86400000) + 1);
 
   const shiftRange = (start: Date, end: Date, months = 0, years = 0): [Date, Date] => {
     const shift = (d: Date) => {
@@ -150,9 +150,9 @@ export default function Reports() {
   /* One-pass daily aggregation; workbook keeps the full period while the chart windows its latest 62 days. */
   const daily = useMemo(
     () => buildDailyReportSeries(
-      salesA, salesB, from, Math.max(1, Math.ceil(spanMs / 86400000)), compareRange, reportNow,
+      salesA, salesB, from, dailyDayCount, compareRange, reportNow,
     ),
-    [salesA, salesB, from, spanMs, compareRange, reportNow],
+    [salesA, salesB, from, dailyDayCount, compareRange, reportNow],
   );
   const dailyChart = useMemo(() => daily.slice(-62), [daily]);
 
