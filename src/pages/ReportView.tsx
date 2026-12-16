@@ -134,6 +134,18 @@ export default function ReportView() {
     const purchases = REPORT_TYPES_USING_RECEIVED_PURCHASES.has(reportType)
       ? state.purchases.filter(purchase => purchase.status === 'received' && inDateRange(purchase.processedAt || purchase.date, from, to))
       : [];
+    // Build lookup indexes lazily: item-level reports must not scan full arrays
+    // once for every sale, GRN, tracked unit, payment or movement row.
+    let productById: Map<string, (typeof state.products)[number]> | undefined;
+    let supplierById: Map<string, (typeof state.suppliers)[number]> | undefined;
+    const getProduct = (id: string) => {
+      productById ??= new Map(state.products.map(product => [product.id, product]));
+      return productById.get(id);
+    };
+    const getSupplier = (id: string) => {
+      supplierById ??= new Map(state.suppliers.map(supplier => [supplier.id, supplier]));
+      return supplierById.get(id);
+    };
     const groupedItems = () => {
       const map = new Map<string, { name: string; qty: number; revenue: number; cost: number; profit: number }>();
       sales.forEach(sale => sale.items.forEach(item => {
@@ -408,7 +420,7 @@ export default function ReportView() {
       }
       case 'category-wise-sales': {
         const map=new Map<string,{qty:number;sales:number;profit:number}>();
-        sales.forEach(sale=>sale.items.forEach(item=>{const category=state.products.find(p=>p.id===item.productId)?.category||'Uncategorised';const v=map.get(category)||{qty:0,sales:0,profit:0};v.qty+=item.qty;v.sales+=item.qty*item.price-(item.discount||0);v.profit+=item.qty*(item.price-item.cost)-(item.discount||0);map.set(category,v);}));
+        sales.forEach(sale=>sale.items.forEach(item=>{const category=getProduct(item.productId)?.category||'Uncategorised';const v=map.get(category)||{qty:0,sales:0,profit:0};v.qty+=item.qty;v.sales+=item.qty*item.price-(item.discount||0);v.profit+=item.qty*(item.price-item.cost)-(item.discount||0);map.set(category,v);}));
         return {title:'Category Wise Sales Report',description:'Completed sale lines grouped by the current product category. Fully exchanged original bills are excluded; replacement sales are separate.',note:'Sales Value and Line Gross Profit reflect item-line amounts after line discounts. They exclude bill-level discounts, loyalty value redeemed, trade-in value, shipping and tax; they are not the bill’s final net sales or the recorded sale.profit total.',columns:['Category','Units Sold','Sales Value','Line Gross Profit'],rows:[...map.entries()].sort((a,b)=>b[1].sales-a[1].sales).map(([id,v])=>({id,values:[id,v.qty,money(v.sales),money(v.profit)]}))};
       }
       case 'supplier-delivery-lead-time': {
@@ -466,7 +478,7 @@ export default function ReportView() {
       }
       case 'supplier-wise-sales': {
         const map=new Map<string,{qty:number;sales:number;profit:number}>();
-        sales.forEach(sale=>sale.items.forEach(item=>{const product=state.products.find(p=>p.id===item.productId);const supplier=state.suppliers.find(s=>s.id===product?.supplierId)?.name||'Unassigned supplier';const v=map.get(supplier)||{qty:0,sales:0,profit:0};v.qty+=item.qty;v.sales+=item.qty*item.price-(item.discount||0);v.profit+=item.qty*(item.price-item.cost)-(item.discount||0);map.set(supplier,v);}));
+        sales.forEach(sale=>sale.items.forEach(item=>{const product=getProduct(item.productId);const supplier=getSupplier(product?.supplierId||'')?.name||'Unassigned supplier';const v=map.get(supplier)||{qty:0,sales:0,profit:0};v.qty+=item.qty;v.sales+=item.qty*item.price-(item.discount||0);v.profit+=item.qty*(item.price-item.cost)-(item.discount||0);map.set(supplier,v);}));
         return {title:'Supplier Wise Sales Report',description:'Completed sales grouped by each product’s assigned supplier. Fully exchanged original bills are excluded; replacement sales are separate. This is sales value of those products, not supplier payment history.',note:'Sales Value and Line Gross Profit reflect item-line amounts after line discounts. They exclude bill-level discounts, loyalty value redeemed, trade-in value, shipping and tax; they are not the bill’s final net sales or the recorded sale.profit total.',columns:['Supplier','Units Sold','Sales Value','Line Gross Profit'],rows:[...map.entries()].sort((a,b)=>b[1].sales-a[1].sales).map(([id,v])=>({id,values:[id,v.qty,money(v.sales),money(v.profit)]}))};
       }
       case 'item-wise-stock': {
@@ -475,17 +487,17 @@ export default function ReportView() {
       }
       case 'expired-items': {
         const expired=(state.units||[]).filter(unit=>unit.status==='in_stock'&&unit.expiryDate&&dkey(unit.expiryDate)<today).sort((a,b)=>(a.expiryDate||'').localeCompare(b.expiryDate||''));
-        return {title:'Expired Items Report',description:'Tracked individual units currently in stock whose recorded expiry date has passed. Untracked batch expiry is not included.',note:'Current snapshot of tracked units in stock; the selected date range does not change current unit status.',columns:['Product','IMEI / Serial','Expiry Date','Current Status','Cost'],rows:expired.map(unit=>({id:unit.id,values:[state.products.find(p=>p.id===unit.productId)?.name||'Unknown product',[unit.imei,unit.serial].filter(Boolean).join(' / ')||unit.id,dateText(unit.expiryDate||''),unit.status,money(unit.cost||0)]}))};
+        return {title:'Expired Items Report',description:'Tracked individual units currently in stock whose recorded expiry date has passed. Untracked batch expiry is not included.',note:'Current snapshot of tracked units in stock; the selected date range does not change current unit status.',columns:['Product','IMEI / Serial','Expiry Date','Current Status','Cost'],rows:expired.map(unit=>({id:unit.id,values:[getProduct(unit.productId)?.name||'Unknown product',[unit.imei,unit.serial].filter(Boolean).join(' / ')||unit.id,dateText(unit.expiryDate||''),unit.status,money(unit.cost||0)]}))};
       }
       case 'grn-selling': {
         const map=new Map<string,{name:string;received:number;purchaseCost:number;sold:number;salesValue:number;stock:number}>();
-        purchases.forEach(purchase=>purchase.items.forEach(item=>{const v=map.get(item.productId)||{name:item.name,received:0,purchaseCost:0,sold:0,salesValue:0,stock:state.products.find(p=>p.id===item.productId)?.stock||0};v.received+=item.qty;v.purchaseCost+=item.qty*item.cost;map.set(item.productId,v);}));
-        sales.forEach(sale=>sale.items.forEach(item=>{const v=map.get(item.productId)||{name:item.name,received:0,purchaseCost:0,sold:0,salesValue:0,stock:state.products.find(p=>p.id===item.productId)?.stock||0};v.sold+=item.qty;v.salesValue+=item.qty*item.price-(item.discount||0);map.set(item.productId,v);}));
+        purchases.forEach(purchase=>purchase.items.forEach(item=>{const v=map.get(item.productId)||{name:item.name,received:0,purchaseCost:0,sold:0,salesValue:0,stock:getProduct(item.productId)?.stock||0};v.received+=item.qty;v.purchaseCost+=item.qty*item.cost;map.set(item.productId,v);}));
+        sales.forEach(sale=>sale.items.forEach(item=>{const v=map.get(item.productId)||{name:item.name,received:0,purchaseCost:0,sold:0,salesValue:0,stock:getProduct(item.productId)?.stock||0};v.sold+=item.qty;v.salesValue+=item.qty*item.price-(item.discount||0);map.set(item.productId,v);}));
         return {title:'GRN And Selling Report',description:'Compares received purchase quantities and completed sale quantities for the selected period, alongside current stock. Fully exchanged original bills are excluded; replacement sales are separate.',columns:['Item','Received Qty','Purchase Cost','Sold Qty','Sales Value','Current Stock'],rows:[...map.entries()].sort((a,b)=>a[1].name.localeCompare(b[1].name)).map(([id,v])=>({id,values:[v.name,v.received,money(v.purchaseCost),v.sold,money(v.salesValue),v.stock]}))};
       }
       case 'inventory-movements': {
         const movements = (state.inventoryTransactions || []).filter(tx => inDateRange(tx.occurredAt, from, to)).sort((a,b)=>b.occurredAt.localeCompare(a.occurredAt));
-        return { title: 'Inventory Movement History', description: 'Recorded stock receipts, sales, returns, adjustments and other inventory movements. Quantities are signed: positive adds stock and negative removes stock.', columns: ['Date & Time','Product','Movement','Quantity','Reference','Processed By','Reason'], rows: movements.map(tx=>({id:tx.id,values:[dateText(tx.occurredAt)+' '+new Date(tx.occurredAt).toLocaleTimeString(),state.products.find(p=>p.id===tx.productId)?.name||'Unknown product',tx.type,tx.quantity,tx.referenceNo||tx.referenceId||'—',tx.by||'—',tx.reason||'—']})) };
+        return { title: 'Inventory Movement History', description: 'Recorded stock receipts, sales, returns, adjustments and other inventory movements. Quantities are signed: positive adds stock and negative removes stock.', columns: ['Date & Time','Product','Movement','Quantity','Reference','Processed By','Reason'], rows: movements.map(tx=>({id:tx.id,values:[dateText(tx.occurredAt)+' '+new Date(tx.occurredAt).toLocaleTimeString(),getProduct(tx.productId)?.name||'Unknown product',tx.type,tx.quantity,tx.referenceNo||tx.referenceId||'—',tx.by||'—',tx.reason||'—']})) };
       }
       case 'stock-adjustment-register': {
         const rows = buildStockAdjustmentRows(state.inventoryTransactions || [], state.products || [], from, to);
@@ -514,7 +526,7 @@ export default function ReportView() {
           getRow(item.supplierId,item.supplierName).returns+=item.total;
         });
         (state.supplierPayments||[]).filter(payment=>inDateRange(payment.date,from,to)).forEach(payment=>{
-          const supplier=state.suppliers.find(item=>item.id===payment.supplierId);
+          const supplier=getSupplier(payment.supplierId);
           getRow(payment.supplierId,supplier?.name||'Unknown supplier').payments+=payment.amount;
         });
         return {
