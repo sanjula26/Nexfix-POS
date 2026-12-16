@@ -115,6 +115,16 @@ test('each detailed report exports all filtered rows to a real XLSX workbook', (
   assert.ok(view.includes('setXlsxError'), 'XLSX failures must be shown to the user instead of silently failing');
 });
 
+test('unit, credit collection and repair-parts reports use indexed joins for large histories', () => {
+  const helpers = read('../src/lib/operationsReports.ts');
+  assert.ok(helpers.includes('const productNames = new Map(products.map('), 'unit reports should index product names once');
+  assert.ok(helpers.includes('const customerNames = new Map(customers.map('), 'credit collections should index customer names once');
+  assert.ok(helpers.includes('const repairPartsByJob = new Map<string, Map<string, string>>()'), 'repair report should index parts by job and product');
+  assert.ok(!helpers.includes('products.find('), 'unit reports must not scan the products list for every tracked unit');
+  assert.ok(!helpers.includes('customers.find('), 'credit collections must not scan customers for every payment');
+  assert.ok(!helpers.includes('job?.parts.find('), 'repair reports must not scan job parts for every ledger transaction');
+});
+
 test('commission and future-planning screens are discoverable and keep pagination', () => {
   const catalog = read('../src/pages/Reports.tsx');
   const app = read('../src/App.tsx');
