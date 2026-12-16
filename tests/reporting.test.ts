@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { buildDailySalesSummary, isRevenueBearingSale } from '../src/lib/reporting.ts';
+import { buildDailySalesSummary, buildPaymentMethodSummary, isRevenueBearingSale } from '../src/lib/reporting.ts';
 import { buildProfitLossReport } from '../src/lib/profitLossReport.ts';
 import { buildSalesProfitForecast } from '../src/lib/salesProfitForecast.ts';
 import { dkey } from '../src/lib/utils.ts';
@@ -148,4 +148,24 @@ test('sales-profit forecast preserves date-only sales on the selected calendar d
     if (previousTimezone === undefined) delete process.env.TZ;
     else process.env.TZ = previousTimezone;
   }
+});
+
+
+test('payment method summary uses actual single and split tender legs, with legacy fallback only when legs are absent', () => {
+  const rows = buildPaymentMethodSummary([
+    makeSale({
+      id: 'partial-cash', total: 1000, amountPaid: 400, payment: 'cash',
+      payments: [{ method: 'cash', amount: 400 }],
+    }),
+    makeSale({
+      id: 'split-payment', total: 1000, amountPaid: 1000, payment: 'cash',
+      payments: [{ method: 'cash', amount: 600 }, { method: 'card', amount: 400 }],
+    }),
+    makeSale({ id: 'legacy-cash', total: 250, amountPaid: 250, payment: 'cash', payments: undefined }),
+  ]);
+
+  assert.deepEqual(rows, [
+    { method: 'cash', transactions: 3, amount: 1250 },
+    { method: 'card', transactions: 1, amount: 400 },
+  ]);
 });
