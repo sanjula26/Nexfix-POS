@@ -30,3 +30,14 @@ test('respects an empty date window and safely treats non-finite recorded tax as
   assert.equal(report.recordedTax,0);
   assert.equal(report.rows.length,0);
 });
+
+test('excludes invalid sale dates from all-history recorded tax totals',()=>{
+  const report=buildRecordedTaxSummary([
+    sale('VALID','2026-12-01T10:00:00.000Z',1120,120),
+    sale('INVALID','not-a-date',9999,999),
+  ],'','');
+  assert.equal(report.bills,1);
+  assert.equal(report.billTotal,1120);
+  assert.equal(report.recordedTax,120);
+  assert.deepEqual(report.rows.map(row=>row.billNo),['VALID']);
+});
