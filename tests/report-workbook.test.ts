@@ -103,3 +103,27 @@ test('detail report XLSX normalization stores formatted money and grouped quanti
   assert.equal(sheet.data[1][4].value, '12.50%');
   assert.equal(sheet.styles['1-0']?.numberFormat, '#,##0.00;[Red](#,##0.00)');
 });
+
+test('detail report percentage strings become numeric Excel percentages', async () => {
+  const rows = normalizeReportRowsForExcel(
+    [['12.50%', '-5%', 'N/A (base is zero)']],
+    [],
+    [],
+    [0, 1],
+  );
+  assert.deepEqual(rows, [[0.125, -0.05, 'N/A (base is zero)']]);
+
+  const blob = createReportWorkbookBlob([{
+    name: 'Margins',
+    headers: ['Gross Margin %', 'YoY Change %', 'Comparison'],
+    rows,
+    percentColumns: [0, 1],
+  }]);
+  const workbook = new ExcelReader().parseFromBuffer(new Uint8Array(await blob.arrayBuffer()));
+  const sheet = workbook.sheets[0];
+  assert.equal(sheet.data[1][0].value, 0.125);
+  assert.equal(sheet.data[1][1].value, -0.05);
+  assert.equal(sheet.data[1][2].value, 'N/A (base is zero)');
+  assert.equal(sheet.styles['1-0']?.numberFormat, '0.00%');
+  assert.equal(sheet.styles['1-1']?.numberFormat, '0.00%');
+});
