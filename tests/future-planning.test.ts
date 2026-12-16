@@ -136,6 +136,29 @@ test('legacy returns are isolated by bill when the same product appears in many 
   assert.equal(result.rows[0].revenue, 4500);
 });
 
+test('uses shop-local calendar dates for the history window and selling-day confidence', () => {
+  const previousTimeZone = process.env.TZ;
+  process.env.TZ = 'Asia/Colombo';
+  try {
+    const result = buildFuturePlanning(
+      [product()],
+      [
+        sale({ date: '2026-12-01T18:00:00.000Z' }),
+        sale({ id: 's2', billNo: 'B2', date: '2026-12-01T20:00:00.000Z' }),
+      ],
+      [],
+      new Date('2026-12-15T12:00:00.000Z'),
+      90,
+    );
+    assert.equal(result.from, '2026-09-17');
+    assert.equal(result.to, '2026-12-15');
+    assert.equal(result.rows[0].activeSellingDays, 2);
+  } finally {
+    if (previousTimeZone === undefined) delete process.env.TZ;
+    else process.env.TZ = previousTimeZone;
+  }
+});
+
 test('includes all sales on the first calendar day of the lookback window', () => {
   const asOf = new Date('2026-12-15T12:00:00.000Z');
   const result = buildFuturePlanning(
