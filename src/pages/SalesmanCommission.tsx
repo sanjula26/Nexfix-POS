@@ -51,7 +51,7 @@ export default function SalesmanCommission() {
       .map(label => tReport(label, language));
     const workbook = createReportWorkbookBlob([
       {
-        name: 'Salesman Commission',
+        name: tReport('Salesman Commission', language),
         headers,
         rows: rows.map(s => {
           const staffer = staffById.get(s.salesmanId || s.cashierId || '');
