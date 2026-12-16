@@ -686,6 +686,9 @@ const translations: Record<string, string> = Object.fromEntries([
   ["IMEI / serial","IMEI / අනුක්‍රමික අංකය"],
   ["A device identifier stored against an individual tracked unit. It helps trace that unit, but this view may not include every historical event.","තනිව නිරීක්ෂණය කරන ඒකකයකට සුරක්ෂිත කළ උපාංග හඳුනාගැනීමේ අංකයකි. එම ඒකකය සොයා බැලීමට උපකාරී වේ; නමුත් මෙම දසුනේ සියලු අතීත සිදුවීම් නොතිබිය හැක."],
 
+  ["Preparing report...","වාර්තාව සකස් කරමින්..."],
+  ["Loading selected report data...","තෝරාගත් වාර්තාවේ දත්ත පූරණය කරමින්..."],
+
 ]) as Record<string, string>;
 
 export const tReport = (value: string, language: ReportLanguage): string =>
