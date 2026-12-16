@@ -1,5 +1,6 @@
 import type { Sale } from './types';
 import { isRevenueBearingSale } from './reporting.ts';
+import { dkey } from './utils.ts';
 
 export type SalesProfitForecastConfidence = 'high' | 'medium' | 'low' | 'insufficient-history';
 
@@ -23,14 +24,7 @@ export interface SalesProfitForecast {
   confidenceReason: string;
 }
 
-const dateKey = (value: string): string => {
-  const date = new Date(value);
-  if (!Number.isFinite(date.getTime())) return '';
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, '0');
-  const day = String(date.getDate()).padStart(2, '0');
-  return year + '-' + month + '-' + day;
-};
+const dateKey = (value: string): string => dkey(value);
 
 const money = (value: number): number =>
   Number.isFinite(value) ? Math.round(value * 100) / 100 : 0;
