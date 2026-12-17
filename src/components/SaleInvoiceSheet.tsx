@@ -1,13 +1,13 @@
 import { usePOS } from '../lib/store';
 import { fmtDateTime, fmtRs, PAYMENT_LABEL, POINT_VALUE } from '../lib/utils';
 import type { Sale } from '../lib/types';
-import { isValidReceiptLogoDataUrl } from '../lib/receiptBranding';
+import { getReceiptItemTotals, isValidReceiptLogoDataUrl } from '../lib/receiptBranding';
 
 export default function SaleInvoiceSheet({ sale }: { sale: Sale }) {
   const { state } = usePOS();
   const settings = state.settings;
   const customer = sale.customerId ? state.customers.find(item => item.id === sale.customerId) : undefined;
-  const itemSubtotal = sale.items.reduce((sum, item) => sum + item.price * item.qty - (item.discount || 0), 0);
+  const itemSubtotal = getReceiptItemTotals(sale.items).subtotal;
   const payments = (sale.payments || []).filter(item => item.method !== 'credit' && item.amount > 0);
   const tenderRows = payments.length ? payments : sale.payment !== 'credit' && sale.amountPaid > 0 ? [{ method: sale.payment, amount: sale.amountPaid }] : [];
   const pointsValue = (sale.pointsRedeemed || 0) * Math.max(0, Number(settings.loyaltyPointValue ?? POINT_VALUE));
