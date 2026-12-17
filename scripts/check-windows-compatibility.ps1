@@ -93,7 +93,11 @@ if ($assessment.BasePosStatus -eq 'UNSUPPORTED') {
 }
 
 if ($assessment.BasePosStatus -eq 'BEST_EFFORT') {
-    Write-Host 'BASE POS PREFLIGHT: WINDOWS 11 ARM64 — BEST-EFFORT ONLY; x64 emulation needs real-device acceptance' -ForegroundColor Yellow
+    if ($cpuArchitecture -eq 12) {
+        Write-Host 'BASE POS PREFLIGHT: WINDOWS 11 ARM64 — BEST-EFFORT ONLY; x64 emulation needs real-device acceptance' -ForegroundColor Yellow
+    } else {
+        Write-Host 'BASE POS PREFLIGHT: LEGACY WINDOWS 10 (PRE-1809) — BEST-EFFORT; RUN REAL-DEVICE ACCEPTANCE' -ForegroundColor Yellow
+    }
 } else {
     Write-Host 'BASE POS PREFLIGHT: WINDOWS 10/11 x64 CANDIDATE — NO 22H2 OR PRO-EDITION REQUIREMENT' -ForegroundColor Green
 }
