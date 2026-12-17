@@ -48,3 +48,19 @@ test('Crystal generic templates are accepted by both preview and export IPC gate
   const genericAllowlistChecks = main.match(/!health\.availableReportIds\.includes\(reportId\) && !health\.availableReportIds\.includes\('\*'\)/g) || [];
   assert.equal(genericAllowlistChecks.length, 2, 'both Crystal export and viewer preview must accept a compatible generic template');
 });
+
+test('Crystal bridge advertises and resolves the generic default template with its runtime floor', () => {
+  const bridge = readFileSync(new URL('../crystal-helper/Program.cs', import.meta.url), 'utf8');
+  const availableStart = bridge.indexOf('private static List<string> GetAvailableTemplates');
+  const runtimeStart = bridge.indexOf('private static string GetRuntimeFileVersion');
+  const resolveStart = bridge.indexOf('private static string ResolveTemplate');
+  const datasetStart = bridge.indexOf('private static DataSet BuildDataSet');
+  assert.ok(availableStart >= 0 && runtimeStart > availableStart, 'template discovery implementation must exist');
+  assert.ok(resolveStart >= 0 && datasetStart > resolveStart, 'template resolution implementation must exist');
+  const discovery = bridge.slice(availableStart, runtimeStart);
+  const resolution = bridge.slice(resolveStart, datasetStart);
+  assert.match(discovery, /File\.Exists\(Path\.Combine\(templatesDirectory, defaultTemplate\)\)\) ids\.Add\("\*"\)/);
+  assert.match(resolution, /string defaultTemplate = GetString\(manifest, "defaultTemplate", 120\)/);
+  assert.match(resolution, /MeetsMinimumRuntimeVersion\(runtimeFileVersion: GetRuntimeFileVersion\(\), minimumRuntimeVersion: defaultMinimumVersion\)/);
+  assert.match(resolution, /File\.Exists\(defaultPath\)/);
+});
