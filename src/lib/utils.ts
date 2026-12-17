@@ -65,7 +65,7 @@ export const inRange=(value:string,[from,to]:[Date,Date])=>{const day=dkey(value
 export const PAYMENT_LABEL:Record<string,string>={cash:'CASH',card:'CARD',bank:'BANK',online_transfer:'ONLINE TRANSFER',mobile:'MOBILE',credit:'CREDIT'};
 export const POINT_VALUE=20;export const POINT_EARN_DIV=1000;export const pointsForRs=(rs:number)=>Math.floor(rs/POINT_EARN_DIV);
 import type { Sale, PaymentLeg } from './types';
-export const saleBusinessDateKey = (sale: Pick<Sale, 'date' | 'businessDate'>): string => validDateKey(sale.businessDate || '') ? sale.businessDate! : dkey(sale.date);
+export const saleBusinessDateKey = (sale: Pick<Sale, 'date' | 'businessDate' | 'businessTimezone'>, timezone = DEFAULT_BUSINESS_TIMEZONE): string => validDateKey(sale.businessDate || '') ? sale.businessDate! : businessDateKey(sale.date, sale.businessTimezone || timezone);
 export const salePayments=(s:Sale):PaymentLeg[]=>s.payments&&s.payments.length>0?s.payments:[{method:s.payment,amount:s.total}];
 export const salePaymentLabel=(s:Sale):string=>{
   const due = Math.max(0, Number(s.total || 0) - Number(s.amountPaid || 0));
