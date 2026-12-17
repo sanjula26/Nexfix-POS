@@ -11,7 +11,7 @@ on:
       - 'electron/**'
       - 'crystal-helper/**'
       - 'crystal-reports/**'
-      - 'docs/CRYSTAL_REPORT_TEMPLATE_SCHEMA.md'
+      - 'docs/CRYSTAL_REPORT_TEMPLATE_SCHEMA.md\n      - 'docs/WINDOWS_COMPATIBILITY.md'\n      - 'scripts/check-windows-compatibility.ps1''
       - 'public/**'
       - 'google-apps-script/**'
       - 'supabase/migrations/**'
@@ -91,11 +91,11 @@ jobs:
           }
           Write-Host 'Private R2 retention PowerShell syntax verified.'
 
-      - name: Run read-only Windows 10 compatibility preflight (CI host report-only)
+      - name: Run read-only Windows 10/11 compatibility preflight (CI host report-only)
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          & "$env:GITHUB_WORKSPACE/scripts/check-windows10-compatibility.ps1" -ReportOnly
+          & "$env:GITHUB_WORKSPACE/scripts/check-windows-compatibility.ps1" -ReportOnly
 
       - name: Typecheck
         run: npm run typecheck
