@@ -58,8 +58,10 @@ const REPORT_TYPES_USING_FILTERED_SALES = new Set([
 ]);
 const REPORT_TYPES_USING_RECEIVED_PURCHASES = new Set(['grn-selling', 'supplier-purchase-history']);
 
-const inDateRange = (day: string, from: string, to: string) =>
-  Boolean(day) && (!from || day >= from) && (!to || day <= to);
+const inDateRange = (value: string, from: string, to: string, timezone = DEFAULT_BUSINESS_TIMEZONE) => {
+  const day = businessDateKey(value, timezone);
+  return Boolean(day) && (!from || day >= from) && (!to || day <= to);
+};
 
 /** Plain-language definitions are shown only when a report contains the related metric. */
 const buildReportGlossary = (dataset: Dataset): { term: string; meaning: string }[] => {
@@ -344,7 +346,7 @@ export default function ReportView() {
       }
       case 'audit-history': {
         const rows = (state.audit || [])
-          .filter(entry => Number.isFinite(new Date(entry.time).getTime()) && inDateRange(entry.time, from, to))
+          .filter(entry => Number.isFinite(new Date(entry.time).getTime()) && inDateRange(entry.time, from, to, businessTimezone))
           .sort((a, b) => b.time.localeCompare(a.time) || b.id.localeCompare(a.id));
         return {
           title: 'Audit History',
@@ -377,7 +379,7 @@ export default function ReportView() {
       case 'sales-by-hour': {
         const map = new Map<number, { bills: number; sales: number; units: number }>();
         sales.forEach(sale => {
-          const hour = new Date(sale.date).getHours();
+          const hour = Number(new Intl.DateTimeFormat('en-GB', { timeZone: businessTimezone, hour: '2-digit', hourCycle: 'h23' }).format(new Date(sale.date)));
           const row = map.get(hour) || { bills: 0, sales: 0, units: 0 };
           row.bills += 1; row.sales += sale.total;
           row.units += sale.items.reduce((sum,item)=>sum+item.qty,0);
@@ -523,7 +525,7 @@ export default function ReportView() {
                 : -1,
             };
           })
-          .filter(row => row.leadDays >= 0 && inDateRange(row.receivedDay, from, to))
+          .filter(row => row.leadDays >= 0 && inDateRange(row.receivedDay, from, to, businessTimezone))
           .sort((a, b) => b.receivedDay.localeCompare(a.receivedDay) || a.purchase.poNo.localeCompare(b.purchase.poNo));
         const supplierStats = new Map<string, { totalDays: number; orders: number }>();
         received.forEach(row => {
@@ -579,7 +581,7 @@ export default function ReportView() {
         return {title:'GRN And Selling Report',description:'Compares received purchase quantities and completed sale quantities for the selected period, alongside current stock. Fully exchanged original bills are excluded; replacement sales are separate.',columns:['Item','Received Qty','Purchase Cost','Sold Qty','Sales Value','Current Stock'],rows:[...map.entries()].sort((a,b)=>a[1].name.localeCompare(b[1].name)).map(([id,v])=>({id,values:[v.name,v.received,money(v.purchaseCost),v.sold,money(v.salesValue),v.stock]}))};
       }
       case 'inventory-movements': {
-        const movements = (state.inventoryTransactions || []).filter(tx => inDateRange(tx.occurredAt, from, to)).sort((a,b)=>b.occurredAt.localeCompare(a.occurredAt));
+        const movements = (state.inventoryTransactions || []).filter(tx => inDateRange(tx.occurredAt, from, to, businessTimezone)).sort((a,b)=>b.occurredAt.localeCompare(a.occurredAt));
         return { title: 'Inventory Movement History', description: 'Recorded stock receipts, sales, returns, adjustments and other inventory movements. Quantities are signed: positive adds stock and negative removes stock.', columns: ['Date & Time','Product','Movement','Quantity','Reference','Processed By','Reason'], rows: movements.map(tx=>({id:tx.id,values:[dateText(tx.occurredAt)+' '+new Date(tx.occurredAt).toLocaleTimeString(),getProduct(tx.productId)?.name||'Unknown product',tx.type,tx.quantity,tx.referenceNo||tx.referenceId||'—',tx.by||'—',tx.reason||'—']})) };
       }
       case 'stock-adjustment-register': {
@@ -605,10 +607,10 @@ export default function ReportView() {
           row.units+=purchase.items.reduce((sum,item)=>sum+item.qty,0);
           row.value+=purchase.total;
         });
-        (state.purchaseReturns||[]).filter(item=>inDateRange(item.date,from,to)).forEach(item=>{
+        (state.purchaseReturns||[]).filter(item=>inDateRange(item.date,from,to,businessTimezone)).forEach(item=>{
           getRow(item.supplierId,item.supplierName).returns+=item.total;
         });
-        (state.supplierPayments||[]).filter(payment=>inDateRange(payment.date,from,to)).forEach(payment=>{
+        (state.supplierPayments||[]).filter(payment=>inDateRange(payment.date,from,to,businessTimezone)).forEach(payment=>{
           const supplier=getSupplier(payment.supplierId);
           getRow(payment.supplierId,supplier?.name||'Unknown supplier').payments+=payment.amount;
         });
