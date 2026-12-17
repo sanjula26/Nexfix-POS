@@ -221,7 +221,7 @@ export function buildCustomerCreditOutstandingRows(sales: readonly Sale[], payme
     const settledAmount=allocations.reduce((sum,allocation)=>sum+safeMoney(allocation.amount),0);
     const outstanding=getOpenCreditInvoiceBalance(sale,payments);
     return {
-      id:sale.id, billNo:sale.billNo, invoiceDate:saleBusinessDateKey(sale) || sale.date, customerName:sale.customerName,
+      id:sale.id, billNo:sale.billNo, invoiceDate:saleBusinessDateKey(sale, timezone) || sale.date, customerName:sale.customerName,
       invoiceTotal:safeMoney(sale.total), amountPaid:safeMoney(sale.amountPaid),
       settledAmount, outstanding,
       lastCollectionAt:allocations.map(item=>item.date).sort().slice(-1)[0]||'',
@@ -283,7 +283,7 @@ export function buildCustomerStatementRows(
       note: 'Completed POS invoice',
     });
     if (safeMoney(sale.amountPaid) > 0) rows.push({
-      id: sale.id + ':initial-payment', date: saleBusinessDateKey(sale) || sale.date, customerId: sale.customerId,
+      id: sale.id + ':initial-payment', date: saleBusinessDateKey(sale, timezone) || sale.date, customerId: sale.customerId,
       customerName: sale.customerName || 'Unknown customer', eventType: 'Initial payment',
       reference: sale.billNo, debit: 0, credit: safeMoney(sale.amountPaid),
       paymentMethod: (sale.payments || []).map(leg => PAYMENT_LABEL[leg.method] || leg.method).filter(Boolean).join(' + ') || PAYMENT_LABEL[sale.payment] || sale.payment || 'Unspecified',
@@ -436,7 +436,8 @@ export function buildCustomerSalesReturnRows(
         row.salesBills += 1;
         row.unitsSold += sale.items.reduce((sum, item) => sum + safeQty(item.qty), 0);
         row.grossSales += safeMoney(sale.total);
-        if (!row.lastPurchaseAt || sale.date > row.lastPurchaseAt) row.lastPurchaseAt = sale.date;
+        const saleDay = saleBusinessDateKey(sale, timezone) || sale.date;
+        if (!row.lastPurchaseAt || saleDay > row.lastPurchaseAt) row.lastPurchaseAt = saleDay;
       }
     }
     for (const refund of sale.refunds || []) {
@@ -450,7 +451,8 @@ export function buildCustomerSalesReturnRows(
     if (!payment.customerId || !inRange(payment.date, from, to, timezone)) continue;
     const row = getRow(payment.customerId, '');
     row.creditCollections += safeMoney(payment.amount);
-    if (!row.lastCollectionAt || payment.date > row.lastCollectionAt) row.lastCollectionAt = payment.date;
+    const paymentDay = businessDateKey(payment.date, timezone) || payment.date;
+    if (!row.lastCollectionAt || paymentDay > row.lastCollectionAt) row.lastCollectionAt = paymentDay;
   }
 
   for (const sale of sales) {
