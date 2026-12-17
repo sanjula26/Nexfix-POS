@@ -116,7 +116,7 @@ h1,h2,h3,.font-display { font-family:var(--font-display); }
 .invoice-total-box > div:last-child { border-bottom:0; }
 .invoice-grand-total { margin:2mm -4mm -3mm; padding:3.5mm 4mm !important; background:#086fc0; color:#fff; font-size:4.1mm !important; font-weight:800; }
 .invoice-bottom-grid { display:grid; grid-template-columns:1.2fr .8fr; gap:5mm; margin-top:5mm; }
-.invoice-terms > div:not(.invoice-section-title) { padding:1.5mm 4mm 0; font-size:2.65mm; line-height:1.4; }
+.invoice-terms > div:not(.invoice-section-title) { padding:1.5mm 4mm 0; font-size:2.65mm; line-height:1.4; white-space:pre-wrap; overflow-wrap:anywhere; }
 .invoice-terms > div:last-child { padding-bottom:4mm; }
 .invoice-status { padding-bottom:4mm; }
 .invoice-paid { margin:4mm; padding:3mm; border-radius:2mm; background:#e9f8ef; color:#15803d; font-size:4mm; font-weight:800; display:flex; align-items:center; gap:2mm; }
@@ -141,22 +141,24 @@ h1,h2,h3,.font-display { font-family:var(--font-display); }
   body.printing-invoice-a5 .invoice-logo { width:14mm; height:14mm; flex-basis:14mm; font-size:5mm; }
   body.printing-invoice-a5 .invoice-shop-name { font-size:6mm; }
   body.printing-invoice-a5 .invoice-shop-subtitle { font-size:3mm; }
-  body.printing-invoice-a5 .invoice-contact { font-size:2.3mm; gap:1mm; }
+  body.printing-invoice-a5 .invoice-contact { font-size:2.5mm; gap:1mm; }
   body.printing-invoice-a5 .invoice-title-row { gap:2.5mm; margin-top:3mm; }
   body.printing-invoice-a5 .invoice-detail-grid, body.printing-invoice-a5 .invoice-meta-grid { grid-template-columns:20mm 1fr; padding:2.5mm; font-size:2.5mm; }
   body.printing-invoice-a5 .invoice-title { font-size:5mm; padding:2.5mm; }
-  body.printing-invoice-a5 .invoice-table { margin-top:3mm; font-size:2.25mm; }
+  body.printing-invoice-a5 .invoice-table { margin-top:3mm; font-size:2.5mm; }
   body.printing-invoice-a5 .invoice-table th, body.printing-invoice-a5 .invoice-table td { padding:1.5mm 1mm; }
   body.printing-invoice-a5 .invoice-table th:nth-child(4) { width:22mm; }
   body.printing-invoice-a5 .invoice-table th:nth-child(5) { width:18mm; }
   body.printing-invoice-a5 .invoice-table th:last-child { width:25mm; }
   body.printing-invoice-a5 .invoice-summary-row, body.printing-invoice-a5 .invoice-bottom-grid { gap:2.5mm; margin-top:3mm; }
-  body.printing-invoice-a5 .invoice-total-box > div { font-size:2.35mm; padding:1.2mm 0; }
-  body.printing-invoice-a5 .invoice-terms > div:not(.invoice-section-title) { font-size:2.2mm; }
+  body.printing-invoice-a5 .invoice-total-box > div { font-size:2.5mm; padding:1.2mm 0; }
+  body.printing-invoice-a5 .invoice-table td small { font-size:2.5mm; }
+  body.printing-invoice-a5 .invoice-terms > div:not(.invoice-section-title) { font-size:2.5mm; }
   body.printing-invoice-a5 .invoice-signatures { margin-top:4mm; gap:8mm; }
   body.printing-invoice-a5 .signature-line { height:6mm; }
-  body.printing-invoice-a5 .invoice-footer { margin-top:4mm; min-height:12mm; padding:3mm; font-size:2.3mm; }
-  body.printing-invoice-a5 .invoice-footer strong { font-size:2.6mm; }
+  body.printing-invoice-a5 .invoice-footer { margin-top:4mm; min-height:12mm; padding:3mm; font-size:2.5mm; }
+  body.printing-invoice-a5 .invoice-footer strong { font-size:2.8mm; }
+  body.printing-invoice-a5 .invoice-signatures small { font-size:2.5mm; }
   @page invoice-a4 { size:A4 portrait; margin:0; }
   @page invoice-a5 { size:A5 portrait; margin:0; }
 }
