@@ -22,6 +22,7 @@ interface NavDef {
 
 const NAV: NavDef[] = [
   { to: '/dashboard', label: 'Dashboard', icon: LayoutGrid, perm: 'page:dashboard', group: 'Overview' },
+  { to: '/mobile-dashboard', label: 'Mobile Dashboard', icon: LayoutGrid, perm: 'page:dashboard', group: 'Overview' },
   { to: '/pos', label: 'POS / Sales', icon: ShoppingCart, perm: 'page:pos', group: 'Billing' },
   { to: '/today', label: 'Mobile Sales', icon: ShoppingCart, perm: 'page:sales', group: 'Billing' },
   { to: '/quotations', label: 'Quotations', icon: FileText, perm: 'page:pos', group: 'Billing' },
