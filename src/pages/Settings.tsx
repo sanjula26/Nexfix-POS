@@ -592,7 +592,7 @@ export default function Settings() {
       invoiceFooter: s.invoiceFooter || f.invoiceFooter, invoiceShowTax: s.invoiceShowTax !== false,
       taxRegistrationNo: s.taxRegistrationNo ?? f.taxRegistrationNo, invoicePlaceOfSupply: s.invoicePlaceOfSupply ?? f.invoicePlaceOfSupply, receiptLogoDataUrl: s.receiptLogoDataUrl || '', securityIdleMinutes: s.securityIdleMinutes ?? f.securityIdleMinutes,
     }));
-  }, [state.settings.shopName, state.settings.phone, state.settings.email, state.settings.invoiceTitle, state.settings.invoiceTerms]);
+  }, [state.settings.shopName, state.settings.phone, state.settings.email, state.settings.invoiceTitle, state.settings.invoiceTerms, state.settings.receiptLogoDataUrl]);
 
   const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
     setForm(f => ({ ...f, [k]: e.target.type === 'number' ? Number(e.target.value) || 0 : e.target.value }));
@@ -1117,6 +1117,14 @@ export default function Settings() {
               </div>
             </div>
             <Field label="Receipt footer"><textarea className="input min-h-[70px] resize-none" value={form.receiptFooter ?? ''} onChange={set('receiptFooter')} /></Field>
+            <div className="grid sm:grid-cols-2 gap-4">
+              <Field label="Invoice title"><input className="input" value={form.invoiceTitle ?? ''} onChange={set('invoiceTitle')} placeholder="SALES INVOICE" /></Field>
+              <Field label="Invoice subtitle"><input className="input" value={form.invoiceSubtitle ?? ''} onChange={set('invoiceSubtitle')} placeholder="COMPUTER & PHONE SHOP" /></Field>
+              <Field label="Tax registration number" hint="Enter only if registered; do not label ordinary receipts as tax invoices."><input className="input" value={form.taxRegistrationNo ?? ''} onChange={set('taxRegistrationNo')} /></Field>
+              <Field label="Invoice tax label"><input className="input" value={form.invoiceTaxLabel ?? ''} onChange={set('invoiceTaxLabel')} placeholder="VAT / Tax" /></Field>
+            </div>
+            <Field label="Invoice terms & conditions"><textarea className="input min-h-[64px] resize-y" value={form.invoiceTerms ?? ''} onChange={set('invoiceTerms')} placeholder="Warranty, exchange and service terms" /></Field>
+            <Field label="Invoice footer"><textarea className="input min-h-[64px] resize-y" value={form.invoiceFooter ?? ''} onChange={set('invoiceFooter')} placeholder="Thank you for your purchase!" /></Field>
           </div>
         </div>
 
