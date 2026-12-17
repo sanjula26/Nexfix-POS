@@ -38,8 +38,10 @@ test('group navigation exposes accessible expanded state and controlled panels',
 test('command palette is an accessible modal search dialog with keyboard focus handling', () => {
   assert.match(palette, /role="dialog"/);
   assert.match(palette, /aria-modal="true"/);
+  assert.match(palette, /role="combobox"/);
   assert.match(palette, /role="listbox"/);
   assert.match(palette, /role="option"/);
+  assert.match(palette, /aria-activedescendant=/);
   assert.match(palette, /aria-selected=\{i === active\}/);
   assert.match(palette, /previousFocusRef/);
   assert.match(palette, /onDialogKeyDown/);
