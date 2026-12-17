@@ -14,7 +14,7 @@ import { usePOS } from '../lib/store';
 import ReportPrintButton from '../components/ReportPrintButton';
 import { Badge, Avatar, EmptyState } from '../components/ui';
 import DatePicker from '../components/DatePicker';
-import { fmtRs, fmtNum, dkey, downloadFile, periodRange, inRange, PAYMENT_LABEL, PeriodKey, DEFAULT_BUSINESS_TIMEZONE } from '../lib/utils';
+import { fmtRs, fmtNum, dkey, downloadFile, periodRange, inRange, PAYMENT_LABEL, PeriodKey, DEFAULT_BUSINESS_TIMEZONE, saleBusinessDateKey } from '../lib/utils';
 import { buildInventoryIntelligence } from '../lib/inventoryIntelligence';
 import { getEffectiveSystemStartDate } from '../lib/systemStart';
 import { buildFuturePlanning } from '../lib/futurePlanning';
@@ -70,11 +70,15 @@ const safeIso = (value: string) => {
 
 export default function Reports() {
   const { state, user, can } = usePOS();
+  const businessTimezone = state.settings.businessTimezone || DEFAULT_BUSINESS_TIMEZONE;
+  const reportDayKey = (value: Date | string) => dkey(value, businessTimezone);
+  const rangeDayKey = (value: Date) => value.toISOString().slice(0, 10);
+  const inBusinessRange = (value: string, range: [Date, Date]) => inRange(value, range, businessTimezone);
   const { language, setLanguage } = useReportLanguage();
   const navigate = useNavigate();
   const [period, setPeriod] = useState<PeriodKey>('week');
   const [reportNow] = useState(() => new Date());
-  const [custom, setCustom] = useState({ from: dkey(new Date(reportNow.getTime() - 6 * 86400000)), to: dkey(reportNow) });
+  const [custom, setCustom] = useState({ from: shiftBusinessKey(reportDayKey(reportNow), -6), to: reportDayKey(reportNow) });
   const [compareMode, setCompareMode] = useState<CompareMode>('previous');
   const [compareFrom, setCompareFrom] = useState('');
   const [compareTo, setCompareTo] = useState('');
@@ -96,39 +100,39 @@ export default function Reports() {
     warrantyClaims: state.warrantyClaims,
     purchaseReturns: state.purchaseReturns,
     grns: state.grns,
-  }, state.settings.systemStartDate), [
+  }, state.settings.systemStartDate, undefined, businessTimezone), [
     state.sales, state.purchases, state.expenses, state.products, state.customers,
     state.suppliers, state.units, state.repairs, state.warrantyClaims,
-    state.purchaseReturns, state.grns, state.settings.systemStartDate,
+    state.purchaseReturns, state.grns, state.settings.systemStartDate, businessTimezone,
   ]);
   const [from, to] = useMemo(
-    () => periodRange(period, custom, reportSystemStartDate),
-    [period, custom, reportSystemStartDate],
+    () => periodRange(period, custom, reportSystemStartDate, businessTimezone),
+    [period, custom, reportSystemStartDate, businessTimezone],
   );
   const inventoryInsights = useMemo(() => buildInventoryIntelligence(state.products, state.sales, state.exchanges || [], new Date(), state.inventoryTransactions || []), [state.products, state.sales, state.exchanges, state.inventoryTransactions]);
   const futurePlanning = useMemo(() => buildFuturePlanning(
     state.products, state.sales, state.exchanges || [], reportNow,
-    planningHistoryDays, planningLeadDays, planningCoverDays,
-  ), [state.products, state.sales, state.exchanges, reportNow, planningHistoryDays, planningLeadDays, planningCoverDays]);
+    planningHistoryDays, planningLeadDays, planningCoverDays, businessTimezone,
+  ), [state.products, state.sales, state.exchanges, reportNow, planningHistoryDays, planningLeadDays, planningCoverDays, businessTimezone]);
   const salesProfitOutlook = useMemo(() => buildSalesProfitForecast(
-    state.sales || [], dkey(new Date(reportNow.getTime() - 179 * 86400000)), dkey(reportNow),
-  ), [state.sales, reportNow]);
+    state.sales || [], shiftBusinessKey(reportDayKey(reportNow), -179), reportDayKey(reportNow), businessTimezone,
+  ), [state.sales, reportNow, businessTimezone]);
   const salesPeriodComparison = useMemo(() => buildSalesPeriodComparison(
-    state.sales || [], state.exchanges || [], dkey(from), dkey(to),
-  ), [state.sales, state.exchanges, from, to]);
+    state.sales || [], state.exchanges || [], rangeDayKey(from), rangeDayKey(to), businessTimezone,
+  ), [state.sales, state.exchanges, from, to, businessTimezone]);
   const cashierPeriodComparison = useMemo(() => buildCashierPeriodComparison(
-    state.sales || [], state.exchanges || [], dkey(from), dkey(to),
-  ), [state.sales, state.exchanges, from, to]);
-  const dailyDayCount = Math.max(1, Math.floor((Date.UTC(to.getFullYear(), to.getMonth(), to.getDate()) - Date.UTC(from.getFullYear(), from.getMonth(), from.getDate())) / 86400000) + 1);
+    state.sales || [], state.exchanges || [], rangeDayKey(from), rangeDayKey(to), businessTimezone,
+  ), [state.sales, state.exchanges, from, to, businessTimezone]);
+  const dailyDayCount = Math.max(1, Math.floor((Date.UTC(to.getUTCFullYear(), to.getUTCMonth(), to.getUTCDate()) - Date.UTC(from.getUTCFullYear(), from.getUTCMonth(), from.getUTCDate())) / 86400000) + 1);
 
   const shiftRange = (start: Date, end: Date, months = 0, years = 0): [Date, Date] => [
-    dateFromBusinessKey(shiftBusinessKey(dkey(start), 0, months, years)),
-    dateFromBusinessKey(shiftBusinessKey(dkey(end), 0, months, years)),
+    dateFromBusinessKey(shiftBusinessKey(rangeDayKey(start), 0, months, years)),
+    dateFromBusinessKey(shiftBusinessKey(rangeDayKey(end), 0, months, years)),
   ];
   const compareRange = useMemo((): [Date, Date] | null => {
     if (period === 'all' || compareMode === 'none') return null;
     if (compareMode === 'previous') {
-      const fromKey = dkey(from), toKey = dkey(to);
+      const fromKey = rangeDayKey(from), toKey = rangeDayKey(to);
       const durationDays = Math.round((Date.parse(toKey + 'T00:00:00Z') - Date.parse(fromKey + 'T00:00:00Z')) / 86400000) + 1;
       const previousTo = shiftBusinessKey(fromKey, -1);
       const previousFrom = shiftBusinessKey(previousTo, -(durationDays - 1));
@@ -146,15 +150,15 @@ export default function Reports() {
 
   /* ---------- datasets ---------- */
   const salesA = useMemo(
-    () => state.sales.filter(s => isRevenueBearingSale(s) && inRange(s.businessDate || s.date, [from, to])),
-    [state.sales, from, to],
+    () => state.sales.filter(s => isRevenueBearingSale(s) && saleBusinessDateKey(s, businessTimezone) >= rangeDayKey(from) && saleBusinessDateKey(s, businessTimezone) <= rangeDayKey(to)),
+    [state.sales, from, to, businessTimezone],
   );
   const salesB = useMemo(
-    () => (compareRange ? state.sales.filter(s => isRevenueBearingSale(s) && inRange(s.businessDate || s.date, compareRange)) : []),
-    [state.sales, compareRange],
+    () => (compareRange ? state.sales.filter(s => isRevenueBearingSale(s) && saleBusinessDateKey(s, businessTimezone) >= rangeDayKey(compareRange[0]) && saleBusinessDateKey(s, businessTimezone) <= rangeDayKey(compareRange[1])) : []),
+    [state.sales, compareRange, businessTimezone],
   );
-  const expensesA = useMemo(() => state.expenses.filter(e => inRange(e.date, [from, to])), [state.expenses, from, to]);
-  const expensesB = useMemo(() => compareRange ? state.expenses.filter(e => inRange(e.date, compareRange)) : [], [state.expenses, compareRange]);
+  const expensesA = useMemo(() => state.expenses.filter(e => inBusinessRange(e.date, [from, to])), [state.expenses, from, to, businessTimezone]);
+  const expensesB = useMemo(() => compareRange ? state.expenses.filter(e => inBusinessRange(e.date, compareRange)) : [], [state.expenses, compareRange, businessTimezone]);
 
   const kpi = (rows: typeof salesA) => ({
     revenue: rows.reduce((a, s) => a + s.total, 0),
@@ -177,9 +181,9 @@ export default function Reports() {
   /* One-pass daily aggregation; workbook keeps the full period while the chart windows its latest 62 days. */
   const daily = useMemo(
     () => buildDailyReportSeries(
-      salesA, salesB, from, dailyDayCount, compareRange, reportNow,
+      salesA, salesB, from, dailyDayCount, compareRange, reportNow, businessTimezone,
     ),
-    [salesA, salesB, from, dailyDayCount, compareRange, reportNow],
+    [salesA, salesB, from, dailyDayCount, compareRange, reportNow, businessTimezone],
   );
   const dailyChart = useMemo(() => daily.slice(-62), [daily]);
 
@@ -224,13 +228,13 @@ export default function Reports() {
     const rows = [
       ['Bill No', 'Business Date', 'Sale Event Time (UTC)', 'Server Received At (UTC)', 'Time Source', 'Clock Anomaly Detected', 'Original Local Bill No', 'Customer', 'Cashier', 'Items', 'Payment', 'Status', 'Total', 'Profit'],
       ...salesA.map(s => [
-        s.billNo, s.businessDate || dkey(s.date), safeIso(s.date), s.serverReceivedAt || '',
+        s.billNo, saleBusinessDateKey(s, businessTimezone), safeIso(s.date), s.serverReceivedAt || '',
         s.timeSource || 'legacy_time_source_unknown', s.clockAnomalyDetected ? 'YES' : 'NO', s.clientBillNo || '', s.customerName, s.cashierName,
         s.items.reduce((a, i) => a + i.qty, 0), s.payments && s.payments.length > 1 ? 'SPLIT' : s.payment,
         s.status, s.total.toFixed(2), s.profit.toFixed(2),
       ]),
     ];
-    downloadFile(`nexfix-sales-${dkey(from)}_to_${dkey(to)}.csv`, toCsv(rows), 'text/csv;charset=utf-8');
+    downloadFile(`nexfix-sales-${rangeDayKey(from)}_to_${rangeDayKey(to)}.csv`, toCsv(rows), 'text/csv;charset=utf-8');
   };
 
   const tipStyle = {
@@ -248,9 +252,8 @@ export default function Reports() {
     { label: 'Average bill', a: A.bills ? A.revenue / A.bills : 0, b: B.bills ? B.revenue / B.bills : 0, icon: ReceiptText, tint: 'from-cyan-400 to-sky-500' },
   ];
 
-  const rangeText = `${dkey(from)} → ${dkey(to)}`;
-  const businessTimezone = state.settings.businessTimezone || DEFAULT_BUSINESS_TIMEZONE;
-  const compareText = compareRange ? `${dkey(compareRange[0])} → ${dkey(compareRange[1])}` : '';
+  const rangeText = `${rangeDayKey(from)} → ${rangeDayKey(to)}`;
+  const compareText = compareRange ? `${rangeDayKey(compareRange[0])} → ${rangeDayKey(compareRange[1])}` : '';
   const compareLabel = compareMode === 'previous' ? 'Previous period' : compareMode === 'lastmonth' ? 'Same period last month' : compareMode === 'lastyear' ? 'Same period last year' : 'Custom range';
   const customRangeError = period === 'custom' && custom.from > custom.to;
   const customCompareError = compareMode === 'custom' && compareFrom && compareTo && compareFrom > compareTo;
@@ -264,8 +267,8 @@ export default function Reports() {
         return Number.isFinite(parsed.getTime()) ? parsed : value;
       };
       const safeNumber = (value: number) => Number.isFinite(value) ? value : 0;
-      const profitLossReport = buildProfitLossReport(state.sales || [], state.expenses || [], dkey(from), dkey(to));
-      const recordedTaxReport = buildRecordedTaxSummary(state.sales || [], dkey(from), dkey(to));
+      const profitLossReport = buildProfitLossReport(state.sales || [], state.expenses || [], rangeDayKey(from), rangeDayKey(to), businessTimezone);
+      const recordedTaxReport = buildRecordedTaxSummary(state.sales || [], rangeDayKey(from), rangeDayKey(to), businessTimezone);
       const profitLossRows=[['TOTAL','Selected period',profitLossReport.bills,profitLossReport.sales,profitLossReport.grossProfit,profitLossReport.expenses,profitLossReport.netOperatingResult,profitLossReport.grossMarginPct===null?null:profitLossReport.grossMarginPct/100,profitLossReport.netMarginPct===null?null:profitLossReport.netMarginPct/100],...profitLossReport.daily.map(row=>['DAILY',excelDate(row.day),row.bills,row.sales,row.grossProfit,row.expenses,row.netOperatingResult,row.grossMarginPct===null?null:row.grossMarginPct/100,row.netMarginPct===null?null:row.netMarginPct/100])];
       const paymentSummary = buildPaymentMethodSummary(salesA);
 
@@ -278,21 +281,21 @@ export default function Reports() {
       }));
 
       const purchaseRows = state.purchases
-        .filter(purchase => inRange(getPurchaseReportDate(purchase), [from, to]))
+        .filter(purchase => inBusinessRange(getPurchaseReportDate(purchase), [from, to]))
         .flatMap(purchase => purchase.items.map(item => [
           purchase.poNo, excelDate(getPurchaseReportDate(purchase)), purchase.supplierName,
           purchase.supplierInvoiceNo || '', purchase.status, item.name, safeNumber(item.qty), safeNumber(item.cost),
           safeNumber(item.qty * item.cost), purchase.processedBy || '',
         ]));
       const purchaseCostRows = buildPurchaseCostHistoryRows(state.purchases, state.purchaseReturns || [])
-        .filter(row => inRange(row.date, [from, to]))
+        .filter(row => inBusinessRange(row.date, [from, to]))
         .map(row => [
           row.poNo, excelDate(row.date), row.supplierName, row.supplierInvoiceNo,
           row.productName, row.purchaseQty, row.returnedQty, row.netQty,
           row.unitCost, row.netValue,
         ]);
       const supplierReturnRows = buildSupplierReturnReportRows(state.purchaseReturns || [])
-        .filter(row => inRange(row.date, [from, to]))
+        .filter(row => inBusinessRange(row.date, [from, to]))
         .map(row => [
           row.dnNo, excelDate(row.date), row.supplierName, row.poNo, row.productName,
           row.qty, row.unitCost, row.total, row.reason, row.by,
@@ -311,50 +314,50 @@ export default function Reports() {
           row.name, row.sku, row.category, row.stock, row.reorderLevel,
           row.minimumReorderGap, row.unitCost ?? null, row.stockCostValue ?? null,
         ]);
-      const reportFrom = dkey(from);
-      const reportTo = dkey(to);
+      const reportFrom = rangeDayKey(from);
+      const reportTo = rangeDayKey(to);
       const quotationRows = buildQuotationConversionRows(
-        state.quotations || [], state.sales || [], reportFrom, reportTo, reportNow,
+        state.quotations || [], state.sales || [], reportFrom, reportTo, reportNow, businessTimezone,
       );
-      const exchangeRegisterRows = buildExchangeRegisterRows(state.exchanges || [], reportFrom, reportTo);
+      const exchangeRegisterRows = buildExchangeRegisterRows(state.exchanges || [], reportFrom, reportTo, businessTimezone);
       const heldSalesRows = buildHeldSalesRows(
         state.held || [], state.products || [], state.customers || [], state.users || [],
-        reportFrom, reportTo, reportNow,
+        reportFrom, reportTo, reportNow, businessTimezone,
       );
-      const discountRows = buildDiscountOverrideRows(state.sales || [], reportFrom, reportTo);
-      const sessionRows = buildDaySessionRows(state.sessions || [], reportFrom, reportTo);
-      const expenseRows = buildExpenseRows(state.expenses || [], reportFrom, reportTo);
-      const creditCollectionRows = buildCustomerCreditCollectionRows(state.customerCreditPayments || [], state.customers || [], reportFrom, reportTo);
-      const creditOutstandingRows = buildCustomerCreditOutstandingRows(state.sales || [], state.customerCreditPayments || [], reportFrom, reportTo, dkey(new Date()));
-      const customerStatementRows = buildCustomerStatementRows(state.sales || [], state.customerCreditPayments || [], reportFrom, reportTo, state.customers || []);
-      const supplierPayableAgeingRows = buildSupplierPayableAgeingRows(state.purchases || [], state.supplierPayments || [], state.purchaseReturns || [], reportFrom, reportTo, dkey(new Date()));
-      const supplierAccountStatementRows = buildSupplierAccountStatementRows(state.suppliers || [], state.purchases || [], state.supplierPayments || [], state.purchaseReturns || [], reportFrom, reportTo);
-      const customerProfileRows = buildCustomerSalesReturnRows(state.sales || [], state.customerCreditPayments || [], state.customers || [], reportFrom, reportTo);
-      const refundAuditRows = buildRefundReversalRows(state.sales || [], state.reverseRequests || [], reportFrom, reportTo);
+      const discountRows = buildDiscountOverrideRows(state.sales || [], reportFrom, reportTo, businessTimezone);
+      const sessionRows = buildDaySessionRows(state.sessions || [], reportFrom, reportTo, businessTimezone);
+      const expenseRows = buildExpenseRows(state.expenses || [], reportFrom, reportTo, businessTimezone);
+      const creditCollectionRows = buildCustomerCreditCollectionRows(state.customerCreditPayments || [], state.customers || [], reportFrom, reportTo, businessTimezone);
+      const creditOutstandingRows = buildCustomerCreditOutstandingRows(state.sales || [], state.customerCreditPayments || [], reportFrom, reportTo, reportDayKey(new Date()), businessTimezone);
+      const customerStatementRows = buildCustomerStatementRows(state.sales || [], state.customerCreditPayments || [], reportFrom, reportTo, state.customers || [], businessTimezone);
+      const supplierPayableAgeingRows = buildSupplierPayableAgeingRows(state.purchases || [], state.supplierPayments || [], state.purchaseReturns || [], reportFrom, reportTo, reportDayKey(new Date()), businessTimezone);
+      const supplierAccountStatementRows = buildSupplierAccountStatementRows(state.suppliers || [], state.purchases || [], state.supplierPayments || [], state.purchaseReturns || [], reportFrom, reportTo, businessTimezone);
+      const customerProfileRows = buildCustomerSalesReturnRows(state.sales || [], state.customerCreditPayments || [], state.customers || [], reportFrom, reportTo, businessTimezone);
+      const refundAuditRows = buildRefundReversalRows(state.sales || [], state.reverseRequests || [], reportFrom, reportTo, businessTimezone);
       const auditHistoryRows = (state.audit || [])
-        .filter(entry => Number.isFinite(new Date(entry.time).getTime()) && inRange(entry.time, [from, to]))
+        .filter(entry => Number.isFinite(new Date(entry.time).getTime()) && inBusinessRange(entry.time, [from, to]))
         .sort((a, b) => b.time.localeCompare(a.time) || b.id.localeCompare(a.id));
       const supplierDeliveryRows = (state.purchases || [])
         .filter(purchase => purchase.status === 'received' && purchase.processedAt)
         .map(purchase => {
-          const orderDate = dkey(purchase.date);
-          const receivedDate = dkey(purchase.processedAt || '');
+          const orderDate = reportDayKey(purchase.date);
+          const receivedDate = reportDayKey(purchase.processedAt || '');
           const orderTime = Date.parse(orderDate);
           const receivedTime = Date.parse(receivedDate);
           return { purchase, orderDate, receivedDate, leadDays: Number.isFinite(orderTime) && Number.isFinite(receivedTime) ? Math.round((receivedTime - orderTime) / 86400000) : -1 };
         })
-        .filter(row => row.leadDays >= 0 && inRange(row.receivedDate, [from, to]));
+        .filter(row => row.leadDays >= 0 && inBusinessRange(row.receivedDate, [from, to]));
       const supplierDeliveryStats = new Map<string, { totalDays: number; orders: number }>();
       supplierDeliveryRows.forEach(row => {
         const key = row.purchase.supplierId || row.purchase.supplierName || 'unknown';
         const current = supplierDeliveryStats.get(key) || { totalDays: 0, orders: 0 };
         current.totalDays += row.leadDays; current.orders += 1; supplierDeliveryStats.set(key, current);
       });
-      const stockAdjustmentRows = buildStockAdjustmentRows(state.inventoryTransactions || [], state.products || [], reportFrom, reportTo);
+      const stockAdjustmentRows = buildStockAdjustmentRows(state.inventoryTransactions || [], state.products || [], reportFrom, reportTo, businessTimezone);
       const supplierSummaryRows = buildSupplierPurchasingSummary(
-        state.purchases.filter(purchase => inRange(getPurchaseReportDate(purchase), [from, to])),
-        (state.purchaseReturns || []).filter(item => inRange(item.date, [from, to])),
-        (state.supplierPayments || []).filter(payment => inRange(payment.date, [from, to])),
+        state.purchases.filter(purchase => inBusinessRange(getPurchaseReportDate(purchase), [from, to])),
+        (state.purchaseReturns || []).filter(item => inBusinessRange(item.date, [from, to])),
+        (state.supplierPayments || []).filter(payment => inBusinessRange(payment.date, [from, to])),
         state.suppliers || [],
       );
       const planningAlertRows = [
@@ -406,7 +409,7 @@ export default function Reports() {
           name: 'Sales',
           headers: ['Bill No', 'Business Date', 'Sale Event Time (UTC)', 'Server Received At (UTC)', 'Time Source', 'Clock Anomaly Detected', 'Original Local Bill No', 'Customer', 'Cashier', 'Items', 'Payment', 'Status', 'Total (LKR)', 'Recorded Profit (LKR)'],
           rows: salesA.map(sale => [
-            sale.billNo, excelDate(sale.businessDate || dkey(sale.date)), safeIso(sale.date), sale.serverReceivedAt || '',
+            sale.billNo, excelDate(saleBusinessDateKey(sale, businessTimezone)), safeIso(sale.date), sale.serverReceivedAt || '',
             sale.timeSource || 'legacy_time_source_unknown', sale.clockAnomalyDetected ? 'YES' : 'NO', sale.clientBillNo || '', sale.customerName, sale.cashierName,
             sale.items.reduce((sum, item) => sum + safeNumber(item.qty), 0),
             sale.payments && sale.payments.length > 1 ? 'SPLIT' : sale.payment,
@@ -572,31 +575,31 @@ export default function Reports() {
         {
           name: 'Repair Operations',
           headers: ['Job No', 'Received', 'Customer', 'Device', 'IMEI / Serial', 'Technician', 'Status', 'Promised', 'Completed', 'Delivered', 'Elapsed Hours', 'Parts Cost (LKR)', 'Recorded Labour (LKR)'],
-          rows: buildRepairOperationsRows(state.repairs || [], dkey(from), dkey(to), new Date().toISOString()).map(row => [row.jobNo, excelDate(row.receivedAt), row.customerName, row.device, row.imeiOrSerial, row.technicianName, row.status, excelDate(row.promisedAt), excelDate(row.completedAt), excelDate(row.deliveredAt), row.elapsedHours, safeNumber(row.partsCost), safeNumber(row.labourAmount)]),
+          rows: buildRepairOperationsRows(state.repairs || [], rangeDayKey(from), rangeDayKey(to), new Date().toISOString(), businessTimezone).map(row => [row.jobNo, excelDate(row.receivedAt), row.customerName, row.device, row.imeiOrSerial, row.technicianName, row.status, excelDate(row.promisedAt), excelDate(row.completedAt), excelDate(row.deliveredAt), row.elapsedHours, safeNumber(row.partsCost), safeNumber(row.labourAmount)]),
           dateColumns: [1, 7, 8, 9], numberColumns: [10], moneyColumns: [11, 12],
         },
         {
           name: 'Repair Parts Consumption',
           headers: ['Deduction Date', 'Job No', 'Customer', 'Device', 'IMEI / Serial', 'Technician', 'Part', 'Product ID', 'Quantity Used', 'Deducted By', 'Stock Reference'],
-          rows: buildRepairPartsConsumptionRows(state.repairs || [], state.inventoryTransactions || [], state.products || [], dkey(from), dkey(to)).map(row => [excelDate(row.date), row.jobNo, row.customerName, row.device, row.imeiOrSerial, row.technicianName, row.partName, row.productId, row.quantityUsed, row.deductedBy, row.reference]),
+          rows: buildRepairPartsConsumptionRows(state.repairs || [], state.inventoryTransactions || [], state.products || [], rangeDayKey(from), rangeDayKey(to), businessTimezone).map(row => [excelDate(row.date), row.jobNo, row.customerName, row.device, row.imeiOrSerial, row.technicianName, row.partName, row.productId, row.quantityUsed, row.deductedBy, row.reference]),
           dateColumns: [0], numberColumns: [8],
         },
         {
           name: 'Warranty Claims',
           headers: ['Claim No', 'Created', 'Customer', 'Product', 'IMEI / Serial', 'Issue', 'Status', 'Closed', 'Days To Close', 'Resolution', 'Created By'],
-          rows: buildWarrantyClaimRows(state.warrantyClaims || [], dkey(from), dkey(to)).map(row => [row.claimNo, excelDate(row.createdAt), row.customerName, row.productName, row.imeiOrSerial, row.issue, row.status, excelDate(row.closedAt), row.daysToClose, row.resolution, row.by]),
+          rows: buildWarrantyClaimRows(state.warrantyClaims || [], rangeDayKey(from), rangeDayKey(to), businessTimezone).map(row => [row.claimNo, excelDate(row.createdAt), row.customerName, row.productName, row.imeiOrSerial, row.issue, row.status, excelDate(row.closedAt), row.daysToClose, row.resolution, row.by]),
           dateColumns: [1, 7], numberColumns: [8],
         },
         {
           name: 'Warranty Expiry',
           headers: ['Product', 'IMEI / Serial', 'Unit Status', 'Warranty Expires', 'Days To Expiry', 'Expiry Classification', 'Sale Bill', 'Recorded Unit Cost (LKR)'],
-          rows: buildWarrantyExpiryRows(state.units || [], state.products || [], dkey(from), dkey(to), dkey(new Date())).map(row => [row.productName, row.imeiOrSerial || row.id, row.status, excelDate(row.warrantyExpiresAt), row.daysToExpiry, row.daysToExpiry < 0 ? 'Expired' : row.daysToExpiry === 0 ? 'Expires today' : 'Upcoming', row.saleBillNo, safeNumber(row.cost)]),
+          rows: buildWarrantyExpiryRows(state.units || [], state.products || [], rangeDayKey(from), rangeDayKey(to), reportDayKey(new Date()), businessTimezone).map(row => [row.productName, row.imeiOrSerial || row.id, row.status, excelDate(row.warrantyExpiresAt), row.daysToExpiry, row.daysToExpiry < 0 ? 'Expired' : row.daysToExpiry === 0 ? 'Expires today' : 'Upcoming', row.saleBillNo, safeNumber(row.cost)]),
           dateColumns: [3], numberColumns: [4], moneyColumns: [7],
         },
         {
           name: 'IMEI Serial Trace',
           headers: ['Product', 'IMEI', 'Serial', 'Unit Status', 'Purchase Ref', 'Sale Bill', 'Added', 'Sold', 'Warranty Expires', 'Branch Ref'],
-          rows: buildImeiTraceRows(state.units || [], state.products || [], reportFrom, reportTo).map(row => [row.productName, row.imei, row.serial, row.status, row.purchaseId, row.saleBillNo, excelDate(row.createdAt), excelDate(row.soldAt), excelDate(row.warrantyExpiresAt), row.branchId]),
+          rows: buildImeiTraceRows(state.units || [], state.products || [], reportFrom, reportTo, businessTimezone).map(row => [row.productName, row.imei, row.serial, row.status, row.purchaseId, row.saleBillNo, excelDate(row.createdAt), excelDate(row.soldAt), excelDate(row.warrantyExpiresAt), row.branchId]),
           dateColumns: [6, 7, 8],
         },
         {
@@ -737,7 +740,7 @@ export default function Reports() {
 
       const outputSheets = language === 'si' ? sheets.map(sheet => ({ ...sheet, name: tReport(sheet.name, language), headers: sheet.headers.map(header => tReport(header, language)) })) : sheets;
       const blob = createReportWorkbookBlob(outputSheets);
-      downloadXlsx(blob, `nexfix-report-${dkey(from)}_to_${dkey(to)}.xlsx`);
+      downloadXlsx(blob, `nexfix-report-${rangeDayKey(from)}_to_${rangeDayKey(to)}.xlsx`);
     } catch (error) {
       console.error('[Nexfix Reports] Excel export failed:', error);
       setXlsxError('Excel export could not be completed. Please use CSV or Print / Save PDF for now.');
