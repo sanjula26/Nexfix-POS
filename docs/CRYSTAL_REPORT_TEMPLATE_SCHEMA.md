@@ -1,6 +1,6 @@
 # NexFix Crystal template schema (version 1)
 
-The first Crystal template is intentionally generic so it can format any detailed Report Center dataset without copying POS business logic into Crystal formulas. All calculations, shop/branch scoping, date filtering, and permissions remain in NexFix POS. Crystal is a local presentation/export engine only.
+The first Crystal template is intentionally generic so it can format any detailed Report Center dataset without copying POS business logic into Crystal formulas. The matching XSD is available at crystal-reports/NexfixCrystalData.xsd. All calculations, shop/branch scoping, date filtering, and permissions remain in NexFix POS. Crystal is a local presentation/export engine only.
 
 ## Required DataSet
 
@@ -39,11 +39,11 @@ The app passes the route's report ID. A template must be explicitly enabled in t
     {
       "version": 1,
       "reports": [
-        { "id": "sales-by-hour", "fileName": "nexfix-report-table-v1.rpt" }
+        { "id": "sales-by-hour", "fileName": "nexfix-report-table-v1.rpt", "minimumRuntimeVersion": "13.0.32.4286" }
       ]
     }
 
-The filename must be a simple .rpt basename in the application-controlled template directory. Path traversal, external file paths, connection strings and arbitrary SQL are not accepted.
+The filename must be a simple .rpt basename in the application-controlled template directory. Set minimumRuntimeVersion to the file version of the Crystal designer used to save the template. Older runtimes will not see that template as available; newer runtimes can load templates created with older supported versions. Path traversal, external file paths, connection strings and arbitrary SQL are not accepted.
 
 ## Acceptance
 
