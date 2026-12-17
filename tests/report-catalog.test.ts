@@ -76,7 +76,7 @@ test('daily analytics chart is windowed while the workbook retains the full dail
   assert.ok(reports.includes('<AreaChart data={dailyChart}'));
   assert.ok(reports.includes('rows: daily.map('), 'XLSX daily summary must include all selected dates');
   assert.ok(series.includes('const currentByDay = aggregate(sales)'));
-  assert.ok(!series.includes("from './utils'"), 'daily helper must stay self-contained for Node strip-types tests');
+  assert.ok(series.includes("from './utils.ts'"), 'daily helper must reuse the shared timezone-safe date-key implementation');
   assert.ok(series.includes('const asOfKey = businessDateKey(asOf, timezone)'), 'daily chart must stop at the current shop business day');
   assert.ok(series.includes('currentKey > asOfKey'), 'daily chart must not show future business dates');
   assert.ok(series.includes('new Date(Date.UTC(year, month - 1, day + index))'), 'daily chart must use host-timezone-independent calendar-day arithmetic');
