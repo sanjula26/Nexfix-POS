@@ -4,10 +4,10 @@ import type { SupplierPayment } from './supplierPayments.ts';
 import type { InventoryTransaction } from './inventoryLedger.ts';
 import { getOpenCreditInvoiceBalance } from './customerCredit.ts';
 import { buildDailySalesSummary, isRevenueBearingSale } from './reporting.ts';
-import { dkey, PAYMENT_LABEL, saleBusinessDateKey } from './utils.ts';
+import { businessDateKey, DEFAULT_BUSINESS_TIMEZONE, dkey, PAYMENT_LABEL, saleBusinessDateKey } from './utils.ts';
 
-const inRange = (value: string, from: string, to: string) => {
-  const day = dkey(value);
+const inRange = (value: string, from: string, to: string, timezone = DEFAULT_BUSINESS_TIMEZONE) => {
+  const day = businessDateKey(value, timezone);
   return Boolean(day) && (!from || day >= from) && (!to || day <= to);
 };
 const safeMoney = (value: number | undefined) => Number.isFinite(value) ? Math.max(0, Number(value)) : 0;
@@ -830,15 +830,16 @@ export function buildSalesPeriodComparison(
   exchanges: readonly Exchange[],
   from: string,
   to: string,
+  timezone = DEFAULT_BUSINESS_TIMEZONE,
 ): SalesPeriodComparison | null {
   const eventDays = [
-    ...sales.flatMap(sale => [saleBusinessDateKey(sale), ...(sale.refunds || []).map(refund => refund.date)]),
-    ...exchanges.map(exchange => exchange.date),
-  ].map(value => dkey(value)).filter(validReportDay);
+    ...sales.flatMap(sale => [saleBusinessDateKey(sale, timezone), ...(sale.refunds || []).map(refund => businessDateKey(refund.date, timezone))]),
+    ...exchanges.map(exchange => businessDateKey(exchange.date, timezone)),
+  ].filter(validReportDay);
   if (!eventDays.length && (!validReportDay(from) || !validReportDay(to))) return null;
 
-  const currentFrom = from ? dkey(from) : eventDays.sort()[0];
-  const currentTo = to ? dkey(to) : [...eventDays].sort().at(-1) || '';
+  const currentFrom = from ? businessDateKey(from, timezone) : eventDays.sort()[0];
+  const currentTo = to ? businessDateKey(to, timezone) : [...eventDays].sort().at(-1) || '';
   if (!validReportDay(currentFrom) || !validReportDay(currentTo) || currentFrom > currentTo) return null;
 
   const periodDays = reportDayDistance(currentFrom, currentTo) + 1;
@@ -851,9 +852,9 @@ export function buildSalesPeriodComparison(
   const previousYearTo = shiftReportDay(previousYearFrom, periodDays - 1);
 
   const summarize = (start: string, end: string): SalesPeriodTotals => {
-    const daily = buildDailySalesSummary(sales as Sale[], exchanges as Exchange[], start, end);
+    const daily = buildDailySalesSummary(sales as Sale[], exchanges as Exchange[], start, end, timezone);
     const refunds = daily.reduce((sum, row) => sum + row.refunds, 0);
-    const recognized = sales.filter(sale => isRevenueBearingSale(sale) && inRange(saleBusinessDateKey(sale), start, end));
+    const recognized = sales.filter(sale => isRevenueBearingSale(sale) && inRange(saleBusinessDateKey(sale, timezone), start, end, timezone));
     const grossBillSales = recognized.reduce((sum, sale) => sum + safeMoney(sale.total), 0);
     const bills = recognized.length;
     const units = recognized.reduce((sum, sale) => sum + sale.items.reduce((qty, item) => qty + safeQty(item.qty), 0), 0);
@@ -916,6 +917,7 @@ export function buildCashierPeriodComparison(
   exchanges: readonly Exchange[],
   from: string,
   to: string,
+  timezone = DEFAULT_BUSINESS_TIMEZONE,
 ): CashierPeriodComparison | null {
   const eventDays = [
     ...sales.flatMap(sale => [saleBusinessDateKey(sale), ...(sale.refunds || []).map(refund => refund.date)]),
@@ -924,8 +926,8 @@ export function buildCashierPeriodComparison(
   if (!eventDays.length && (!validReportDay(from) || !validReportDay(to))) return null;
 
   const sortedEventDays = [...eventDays].sort();
-  const currentFrom = from ? dkey(from) : sortedEventDays[0] || '';
-  const currentTo = to ? dkey(to) : sortedEventDays.at(-1) || '';
+  const currentFrom = from ? businessDateKey(from, timezone) : sortedEventDays[0] || '';
+  const currentTo = to ? businessDateKey(to, timezone) : sortedEventDays.at(-1) || '';
   if (!validReportDay(currentFrom) || !validReportDay(currentTo) || currentFrom > currentTo) return null;
 
   const periodDays = reportDayDistance(currentFrom, currentTo) + 1;
@@ -983,7 +985,7 @@ export function buildCashierPeriodComparison(
 
   const summarize = (start: string, end: string, period: 'current' | 'previous' | 'previousYear') => {
     sales.forEach(sale => {
-      if (isRevenueBearingSale(sale) && inRange(saleBusinessDateKey(sale), start, end)) {
+      if (isRevenueBearingSale(sale) && inRange(saleBusinessDateKey(sale, timezone), start, end, timezone)) {
         const key = resolveCashierKey(sale.cashierId, sale.cashierName) || 'unassigned-cashier-sales';
         const name = (sale.cashierName || '').trim()
           || (sale.cashierId ? 'Cashier ' + sale.cashierId : 'Unassigned cashier sales');
@@ -995,7 +997,7 @@ export function buildCashierPeriodComparison(
       }
 
       (sale.refunds || []).forEach(refund => {
-        if (!inRange(refund.date, start, end)) return;
+        if (!inRange(refund.date, start, end, timezone)) return;
         const refundActor = (refund.by || '').trim();
         const key = resolveCashierKey(refund.cashierId, refund.cashierName)
           || (refundActor
@@ -1011,7 +1013,7 @@ export function buildCashierPeriodComparison(
     });
 
     exchanges.forEach(exchange => {
-      if (!inRange(exchange.date, start, end) || safeMoney(exchange.refund) <= 0) return;
+      if (!inRange(exchange.date, start, end, timezone) || safeMoney(exchange.refund) <= 0) return;
       const cashierId = (exchange.cashierId || '').trim();
       const key = cashierId ? 'cashier-id:' + cashierId : 'unattributed-exchange-credits';
       const name = cashierId
