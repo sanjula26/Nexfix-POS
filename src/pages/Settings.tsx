@@ -1123,7 +1123,7 @@ export default function Settings() {
               <Field label="Tax registration number" hint="Enter only if registered; do not label ordinary receipts as tax invoices."><input className="input" value={form.taxRegistrationNo ?? ''} onChange={set('taxRegistrationNo')} /></Field>
               <Field label="Invoice tax label"><input className="input" value={form.invoiceTaxLabel ?? ''} onChange={set('invoiceTaxLabel')} placeholder="VAT / Tax" /></Field>
             </div>
-            <Field label="Bill terms & policy (80mm, A4, A5 & WhatsApp)" hint="Each shop can write its own warranty, exchange, return and service policy. This text is printed on the bill and included in the WhatsApp receipt."><textarea className="input min-h-[96px] resize-y" value={form.invoiceTerms ?? ''} onChange={set('invoiceTerms')} placeholder="Warranty conditions, exchange/return policy, exclusions and service instructions…" /></Field>
+            <Field label="Bill terms & policy (80mm, A4, A5 & WhatsApp)" hint="Each shop can write its own warranty, exchange, return and service policy in Sinhala, Tamil or English. For applicable electrical/electronic goods, include the warranty period, conditions and responsible party in the required languages."><textarea className="input min-h-[96px] resize-y" value={form.invoiceTerms ?? ''} onChange={set('invoiceTerms')} placeholder="Warranty conditions, exchange/return policy, exclusions and service instructions…" /></Field>
             <Field label="Invoice footer"><textarea className="input min-h-[64px] resize-y" value={form.invoiceFooter ?? ''} onChange={set('invoiceFooter')} placeholder="Thank you for your purchase!" /></Field>
           </div>
         </div>
