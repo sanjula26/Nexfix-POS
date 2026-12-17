@@ -25,6 +25,11 @@ export function hasLocalBusinessData(input: unknown): boolean {
     ['email', ''], ['receiptFooter', ''], ['taxDefault', 0], ['lowStockDefault', 5],
     ['exchangeDays', 3], ['openingFloat', 10000], ['loyaltyPointsPerRs', 0.001],
     ['loyaltyPointValue', 20], ['taxRegistrationNo', ''], ['invoicePlaceOfSupply', ''],
+    // Receipt branding is business data too; never auto-bind it to an arbitrary cloud shop.
+    ['invoiceTitle', 'INVOICE'], ['invoiceSubtitle', 'COMPUTER & PHONE SHOP'],
+    ['invoiceCurrency', 'Rs.'], ['invoiceTaxLabel', 'Tax'],
+    ['invoiceTerms', 'Warranty and return conditions are subject to the shop policy.\nKeep this invoice for warranty and future reference.'],
+    ['invoiceFooter', 'Thank you for your purchase!'], ['invoiceShowTax', true], ['receiptLogoDataUrl', ''],
   ];
   return nonDefaultSettings.some(([key, fallback]) => {
     const value = settings[key];
