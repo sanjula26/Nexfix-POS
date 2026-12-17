@@ -36,6 +36,7 @@ test('sale report date prefers saved business date and uses the sale or shop tim
   assert.equal(saleBusinessDateKey(sale, 'Asia/Colombo'), '2026-12-03');
   assert.equal(saleBusinessDateKey(makeSale({ date: '2026-12-01T22:30:00.000Z' }), 'Asia/Colombo'), '2026-12-02');
   assert.equal(saleBusinessDateKey(makeSale({ date: '2026-12-01T22:30:00.000Z', businessTimezone: 'America/Los_Angeles' }), 'Asia/Colombo'), '2026-12-01');
+  assert.equal(saleBusinessDateKey(makeSale({ date: '2026-12-01T22:30:00.000Z', businessTimezone: 'Invalid/Timezone' }), 'Asia/Colombo'), '2026-12-02');
   assert.equal(businessDateKey('2026-12-01', 'America/Los_Angeles'), '2026-12-01');
 });
 
