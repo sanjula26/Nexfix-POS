@@ -32,6 +32,7 @@ test('group navigation exposes accessible expanded state and controlled panels',
   assert.match(layout, /aria-expanded=\{isExpanded\}/);
   assert.match(layout, /aria-controls=\{\x60nav-group-/);
   assert.match(layout, /id=\{\x60nav-group-/);
+  assert.match(layout, /hidden=\{!isExpanded\}/);
   assert.match(layout, /focus-visible:ring-2/);
 });
 
