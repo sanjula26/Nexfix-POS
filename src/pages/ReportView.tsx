@@ -113,7 +113,7 @@ export default function ReportView() {
     const desktop = (window as Window & {
       nexfixDesktop?: { getCrystalStatus?: () => Promise<{
         supported?: boolean; helperAvailable?: boolean; runtimeAvailable?: boolean;
-        engineAssemblyVersion?: string | null; availableReportIds?: string[]; error?: string;
+        engineAssemblyVersion?: string | null; engineFileVersion?: string | null; availableReportIds?: string[]; error?: string;
       }> };
     }).nexfixDesktop;
     if (!desktop?.getCrystalStatus) {
