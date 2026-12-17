@@ -254,7 +254,37 @@ jobs:
           if ($sourceHash -ne $servedHash) { throw 'R2 installer SHA-512 verification failed.' }
           Remove-Item $verifyPath -Force -ErrorAction SilentlyContinue
 
-          Write-Host "R2 installer uploaded and byte-verified for $version; active release metadata will be published after legacy compatibility chunks are verified."
+          Write-Host "R2 installer uploaded and byte-verified for $version; ready to publish the active release metadata pointer."
+
+      - name: Publish private Windows release metadata
+        shell: pwsh
+        env:
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ([string]::IsNullOrWhiteSpace($env:SUPABASE_SERVICE_ROLE_KEY)) { throw 'SUPABASE_SERVICE_ROLE_KEY secret is empty.' }
+          $projectUrl = 'https://ocmzgamnehwbkuwkjdrr.supabase.co'
+          $headers = @{
+            apikey = $env:SUPABASE_SERVICE_ROLE_KEY
+            'Content-Type' = 'application/json'
+            Prefer = 'return=minimal'
+            'User-Agent' = 'Nexfix-GitHub-Action/2.0'
+          }
+          $installer = Get-ChildItem -Path release -Filter '*-installer.exe' -File | Select-Object -First 1
+          if (-not $installer) { throw 'Installer artifact not found before release metadata publication.' }
+          $sha512 = [Convert]::ToBase64String([Convert]::FromHexString((Get-FileHash -Algorithm SHA512 -Path $installer.FullName).Hash))
+          $rpc = @{
+            p_version = $env:BUILD_VERSION
+            p_channel = 'latest'
+            p_platform = 'win32'
+            p_installer_path = "win32/latest/$($installer.Name)"
+            p_installer_name = $installer.Name
+            p_installer_sha512 = $sha512
+            p_installer_size = [int64]$installer.Length
+            p_release_notes = "Nexfix POS Windows release $env:BUILD_VERSION"
+          } | ConvertTo-Json -Compress
+          Invoke-RestMethod -Uri "$projectUrl/rest/v1/rpc/publish_desktop_release" -Method Post -Headers $headers -Body $rpc | Out-Null
+          Write-Host "Published active release metadata for $env:BUILD_VERSION. Supabase Storage was not used for installer bytes."
 
       - name: Verify private Windows release
         shell: pwsh
