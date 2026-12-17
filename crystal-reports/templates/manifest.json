@@ -1,4 +1,6 @@
 {
   "version": 1,
+  "defaultTemplate": "nexfix-report-table-v1.rpt",
+  "minimumRuntimeVersion": "13.0.32.4286",
   "reports": []
 }
