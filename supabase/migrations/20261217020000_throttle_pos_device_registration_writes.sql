@@ -12,15 +12,22 @@ declare
   normalized_shop text := btrim(p_shop_id);
   normalized_device text := btrim(p_device_id);
   membership_role text;
+  shop_uuid uuid;
   existing_device_user uuid;
 begin
   if uid is null then raise exception 'Authentication required'; end if;
   if normalized_shop = '' or length(normalized_shop) > 100 then raise exception 'Invalid shop id'; end if;
   if normalized_device = '' or length(normalized_device) > 200 then raise exception 'Invalid device id'; end if;
 
+  begin
+    shop_uuid := normalized_shop::uuid;
+  exception when invalid_text_representation then
+    raise exception 'Invalid shop id';
+  end;
+
   select sm.role into membership_role
   from public.shop_memberships sm
-  where sm.shop_id = normalized_shop
+  where sm.shop_id = shop_uuid
     and sm.user_id = uid
     and sm.active = true
   limit 1;
