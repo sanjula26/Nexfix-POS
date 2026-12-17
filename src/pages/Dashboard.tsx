@@ -39,8 +39,8 @@ export default function Dashboard() {
   const today = sum(periodRange('today', undefined, undefined, businessTimezone));
   const week = sum(periodRange('week', undefined, undefined, businessTimezone));
   const month = sum(periodRange('month', undefined, undefined, businessTimezone));
-  const todayExp = expSum(periodRange('today'));
-  const monthExp = expSum(periodRange('month'));
+  const todayExp = expSum(periodRange('today', undefined, undefined, businessTimezone));
+  const monthExp = expSum(periodRange('month', undefined, undefined, businessTimezone));
 
   const units = active.reduce((a, p) => a + p.stock, 0);
   const stockValue = active.reduce((a, p) => a + p.stock * p.cost, 0);
@@ -88,9 +88,9 @@ export default function Dashboard() {
   ];
 
   const periods = [
-    { name: 'Today', dot: 'bg-violet-500', ...sum(periodRange('today')), exp: expSum(periodRange('today')) },
-    { name: 'This Week', dot: 'bg-sky-500', ...sum(periodRange('week')), exp: null },
-    { name: 'This Month', dot: 'bg-emerald-500', ...sum(periodRange('month')), exp: expSum(periodRange('month')) },
+    { name: 'Today', dot: 'bg-violet-500', ...sum(periodRange('today', undefined, undefined, businessTimezone)), exp: expSum(periodRange('today', undefined, undefined, businessTimezone)) },
+    { name: 'This Week', dot: 'bg-sky-500', ...sum(periodRange('week', undefined, undefined, businessTimezone)), exp: null },
+    { name: 'This Month', dot: 'bg-emerald-500', ...sum(periodRange('month', undefined, undefined, businessTimezone)), exp: expSum(periodRange('month', undefined, undefined, businessTimezone)) },
   ];
 
   void todayExp; void monthExp; void Wallet;
