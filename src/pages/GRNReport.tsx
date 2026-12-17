@@ -43,7 +43,7 @@ export default function GRNReport() {
   const pending = rows.filter(p => p.status === 'pending');
   const supplierSummary = useMemo(() => user?.role === 'admin'
     ? buildSupplierPurchasingSummary(
-      state.purchases.filter(p => inRange(getPurchaseReportDate(p), [from, to])),
+      state.purchases.filter(p => inRange(getPurchaseReportDate(p), [from, to], businessTimezone)),
       (state.purchaseReturns || []).filter(r => inRange(r.date, [from, to], businessTimezone)),
       (state.supplierPayments || []).filter(p => inRange(p.date, [from, to], businessTimezone)),
       state.suppliers,
@@ -61,7 +61,7 @@ export default function GRNReport() {
   const returnRows = useMemo(() => {
     const q = search.trim().toLowerCase();
     return buildSupplierReturnReportRows(state.purchaseReturns || [])
-      .filter(row => inRange(row.date, [from, to]))
+      .filter(row => inRange(row.date, [from, to], businessTimezone))
       .filter(row => !q || [row.dnNo, row.poNo, row.supplierName, row.productName, row.productId, row.reason, row.by].some(value => value.toLowerCase().includes(q)))
       .sort((a, b) => +new Date(b.date) - +new Date(a.date));
   }, [from, search, state.purchaseReturns, to, businessTimezone]
