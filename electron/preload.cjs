@@ -5,6 +5,8 @@ contextBridge.exposeInMainWorld('nexfixDesktop', {
   isPackaged: process.defaultApp !== true,
   isPortable: Boolean(process.env.PORTABLE_EXECUTABLE_FILE),
   platform: process.platform,
+  getCrystalStatus: () => ipcRenderer.invoke('crystal:status'),
+  exportCrystalPdf: (payload) => ipcRenderer.invoke('crystal:export-pdf', payload),
   getVersion: () => ipcRenderer.invoke('app:version'),
   copyText: (text) => ipcRenderer.invoke('app:copy-text', text),
   openExternal: (url) => ipcRenderer.invoke('app:open-external', url),
