@@ -563,6 +563,7 @@ ipcMain.handle('crystal:status', async(event)=>{
       helperAvailable: true,
       runtimeAvailable: result.runtimeAvailable === true,
       engineAssemblyVersion: result.engineAssemblyVersion || null,
+      engineFileVersion: result.engineFileVersion || null,
       architecture: result.architecture || 'x64',
       availableReportIds: Array.isArray(result.availableReportIds) ? result.availableReportIds : [],
       error: result.runtimeAvailable === true ? '' : 'SAP Crystal Reports x64 .NET runtime was not detected.',
@@ -572,14 +573,22 @@ ipcMain.handle('crystal:status', async(event)=>{
   }
 });
 
-ipcMain.handle('crystal:export-pdf', async(event, payload)=>{
+ipcMain.handle('crystal:export', async(event, payload)=>{
   if(!isTrustedRenderer(event)) return { ok: false, error: 'Untrusted renderer' };
   if(process.platform !== 'win32') return { ok: false, error: 'Crystal Reports requires Windows x64.' };
   if(crystalRenderActive) return { ok: false, error: 'A Crystal report is already being generated. Please wait.' };
   const reportId = typeof payload?.reportId === 'string' ? payload.reportId.trim() : '';
   const tables = payload?.tables;
-  if(!/^[A-Za-z0-9_-]{1,80}$/.test(reportId) || !Array.isArray(tables) || tables.length < 1 || tables.length > 8){
-    return { ok: false, error: 'Invalid Crystal report request.' };
+  const format = typeof payload?.format === 'string' ? payload.format : 'pdf';
+  const formats = {
+    pdf: { extension: 'pdf', label: 'PDF document' },
+    xls: { extension: 'xls', label: 'Excel 97-2003 workbook' },
+    rtf: { extension: 'rtf', label: 'Rich Text Format' },
+    doc: { extension: 'doc', label: 'Word 97-2003 document' },
+  };
+  const selectedFormat = formats[format];
+  if(!/^[A-Za-z0-9_-]{1,80}$/.test(reportId) || !selectedFormat || !Array.isArray(tables) || tables.length < 1 || tables.length > 8){
+    return { ok: false, error: 'Invalid Crystal report request or export format.' };
   }
   let requestText;
   try{ requestText = JSON.stringify(tables); }catch{return { ok: false, error: 'Invalid Crystal report data.' };}
@@ -594,19 +603,20 @@ ipcMain.handle('crystal:export-pdf', async(event, payload)=>{
     if(!Array.isArray(health.availableReportIds) || !health.availableReportIds.includes(reportId)){
       return { ok: false, error: 'A reviewed Crystal .rpt template is not installed for this report yet.' };
     }
-    const suggestedName = 'NexFix-' + reportId + '-' + new Date().toISOString().slice(0, 10) + '.pdf';
+    const suggestedName = 'NexFix-' + reportId + '-' + new Date().toISOString().slice(0, 10) + '.' + selectedFormat.extension;
     const save = await dialog.showSaveDialog(getMainWindow(), {
-      title: 'Save Crystal Reports PDF',
+      title: 'Save Crystal Reports ' + selectedFormat.label,
       defaultPath: path.join(app.getPath('documents'), suggestedName),
-      filters: [{ name: 'PDF document', extensions: ['pdf'] }],
+      filters: [{ name: selectedFormat.label, extensions: [selectedFormat.extension] }],
     });
     if(save.canceled || !save.filePath) return { ok: false, cancelled: true };
     const outputPath = path.resolve(save.filePath);
-    if(path.extname(outputPath).toLowerCase() !== '.pdf') return { ok: false, error: 'Please choose a PDF file name.' };
-    tempOutputPath = path.join(app.getPath('temp'), 'NexFix-Crystal-' + crypto.randomBytes(16).toString('hex') + '.pdf');
+    if(path.extname(outputPath).toLowerCase() !== '.' + selectedFormat.extension) return { ok: false, error: 'Please choose a .' + selectedFormat.extension + ' file name.' };
+    tempOutputPath = path.join(app.getPath('temp'), 'NexFix-Crystal-' + crypto.randomBytes(16).toString('hex') + '.' + selectedFormat.extension);
     const result = await runCrystalBridge({
       action: 'render',
       reportId,
+      format,
       templatesDirectory,
       outputPath: tempOutputPath,
       tables,
@@ -760,6 +770,44 @@ ipcMain.handle('cloud-auth-signout:set',(event,signedOut)=>{
     else writeSecureRecoveryFile(current);
     return {ok:true};
   } catch(error){return {ok:false,error:error?.message||'Cloud sign-out status could not be saved'};}
+});
+
+
+ipcMain.handle('crystal:preview', async(event, payload)=>{
+  if(!isTrustedRenderer(event)) return { ok: false, error: 'Untrusted renderer' };
+  if(process.platform !== 'win32') return { ok: false, error: 'Crystal Reports requires Windows x64.' };
+  if(crystalRenderActive) return { ok: false, error: 'A Crystal report is already being generated or previewed. Please wait.' };
+  const reportId = typeof payload?.reportId === 'string' ? payload.reportId.trim() : '';
+  const tables = payload?.tables;
+  const title = typeof payload?.title === 'string' ? payload.title.slice(0, 180) : 'NexFix Crystal Reports';
+  if(!/^[A-Za-z0-9_-]{1,80}$/.test(reportId) || !Array.isArray(tables) || tables.length < 1 || tables.length > 8){
+    return { ok: false, error: 'Invalid Crystal preview request.' };
+  }
+  let requestText;
+  try{ requestText = JSON.stringify(tables); }catch{return { ok: false, error: 'Invalid Crystal report data.' };}
+  if(Buffer.byteLength(requestText, 'utf8') > CRYSTAL_MAX_REQUEST_BYTES) return { ok: false, error: 'Crystal report data exceeds the 12 MB safety limit.' };
+
+  crystalRenderActive = true;
+  try{
+    const templatesDirectory = getCrystalTemplatesDirectory();
+    const health = await runCrystalBridge({ action: 'health', templatesDirectory }, 15000);
+    if(health.runtimeAvailable !== true) return { ok: false, error: 'SAP Crystal Reports x64 .NET runtime was not detected on this PC.' };
+    if(!Array.isArray(health.availableReportIds) || !health.availableReportIds.includes(reportId)){
+      return { ok: false, error: 'A reviewed Crystal .rpt template is not installed for this report yet.' };
+    }
+    const result = await runCrystalBridge({
+      action: 'preview',
+      reportId,
+      title,
+      templatesDirectory,
+      tables,
+    }, 4 * 60 * 60 * 1000);
+    return { ok: true, closed: result.closed === true };
+  }catch(error){
+    return { ok: false, error: error?.message || 'Crystal preview failed.' };
+  }finally{
+    crystalRenderActive = false;
+  }
 });
 
 app.whenReady().then(()=>{
