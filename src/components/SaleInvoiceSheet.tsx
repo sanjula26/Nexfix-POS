@@ -2,7 +2,7 @@ import type { RefObject } from 'react';
 import { usePOS } from '../lib/store';
 import { fmtDateTime, fmtRs, PAYMENT_LABEL, POINT_VALUE } from '../lib/utils';
 import type { Sale } from '../lib/types';
-import { getReceiptItemTotals, isValidReceiptLogoDataUrl } from '../lib/receiptBranding';
+import { getReceiptItemTotals, getSaleTermsAndPolicy, isValidReceiptLogoDataUrl } from '../lib/receiptBranding';
 
 export default function SaleInvoiceSheet({ sale, captureRef }: { sale: Sale; captureRef?: RefObject<HTMLDivElement | null> }) {
   const { state } = usePOS();
@@ -14,7 +14,7 @@ export default function SaleInvoiceSheet({ sale, captureRef }: { sale: Sale; cap
   const pointsValue = (sale.pointsRedeemed || 0) * Math.max(0, Number(settings.loyaltyPointValue ?? POINT_VALUE));
   const paid = sale.amountPaid || 0;
   const balance = Math.max(0, sale.total - paid);
-  const termsAndPolicy = sale.termsAndPolicy?.trim() || settings.invoiceTerms?.trim();
+  const termsAndPolicy = getSaleTermsAndPolicy(sale.termsAndPolicy, settings.invoiceTerms);
   return <div className="invoice-print-area"><div className="invoice-page" ref={captureRef}>
     <header className="invoice-header">
       <div className="invoice-brand">
