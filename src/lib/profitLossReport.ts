@@ -1,5 +1,5 @@
 import type { Expense, Sale } from './types';
-import { dkey, saleBusinessDateKey } from './utils.ts';
+import { businessDateKey, DEFAULT_BUSINESS_TIMEZONE, saleBusinessDateKey } from './utils.ts';
 import { isRevenueBearingSale } from './reporting.ts';
 
 export interface ProfitLossRow {
@@ -27,7 +27,7 @@ const inRange = (day: string, from: string, to: string) => (!from || day >= from
 const margin = (value: number, sales: number) => sales > 0 ? Math.round(value / sales * 10000) / 100 : null;
 
 /** Operational P&L based only on POS-recorded bill profit and saved expenses. */
-export function buildProfitLossReport(sales: Sale[], expenses: Expense[], from: string, to: string): ProfitLossReport {
+export function buildProfitLossReport(sales: Sale[], expenses: Expense[], from: string, to: string, timezone = DEFAULT_BUSINESS_TIMEZONE): ProfitLossReport {
   const byDay = new Map<string, { bills: number; sales: number; grossProfit: number; expenses: number }>();
   const getDay = (day: string) => {
     const row = byDay.get(day);
@@ -37,7 +37,7 @@ export function buildProfitLossReport(sales: Sale[], expenses: Expense[], from: 
     return created;
   };
   for (const sale of sales) {
-    const day = saleBusinessDateKey(sale);
+    const day = saleBusinessDateKey(sale, timezone);
     if (!day || !isRevenueBearingSale(sale) || !inRange(day, from, to)) continue;
     const row = getDay(day);
     row.bills += 1;
@@ -45,7 +45,7 @@ export function buildProfitLossReport(sales: Sale[], expenses: Expense[], from: 
     row.grossProfit += finite(sale.profit);
   }
   for (const expense of expenses) {
-    const day = dkey(expense.date);
+    const day = businessDateKey(expense.date, timezone);
     if (!day || !inRange(day, from, to)) continue;
     getDay(day).expenses += finite(expense.amount);
   }
