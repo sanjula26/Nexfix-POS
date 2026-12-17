@@ -69,6 +69,18 @@ test('Report Center date range memo only tracks date-bearing data and system-sta
   assert.ok(!reports.includes('[period, custom, state]'), 'unrelated POS state updates must not invalidate the date range memo');
 });
 
+test('summary Report Center filters sales by saved business date and passes shop timezone to exports', () => {
+  const reports = read('../src/pages/Reports.tsx');
+  assert.ok(reports.includes('saleBusinessDateKey(s, businessTimezone) >= rangeDayKey(from)'));
+  assert.ok(reports.includes('saleBusinessDateKey(s, businessTimezone) <= rangeDayKey(to)'));
+  assert.ok(reports.includes('saleBusinessDateKey(s, businessTimezone) >= rangeDayKey(compareRange[0])'));
+  assert.ok(reports.includes('inBusinessRange(e.date, [from, to])'));
+  assert.ok(reports.includes('buildProfitLossReport(state.sales || [], state.expenses || [], rangeDayKey(from), rangeDayKey(to), businessTimezone)'));
+  assert.ok(reports.includes('buildRecordedTaxSummary(state.sales || [], rangeDayKey(from), rangeDayKey(to), businessTimezone)'));
+  assert.ok(reports.includes('buildExchangeRegisterRows(state.exchanges || [], reportFrom, reportTo, businessTimezone)'));
+  assert.ok(!reports.includes('s.businessDate || s.date'), 'summary sales filters must use the shared saved-business-date fallback');
+});
+
 test('daily analytics chart is windowed while the workbook retains the full daily range', () => {
   const reports = read('../src/pages/Reports.tsx');
   const series = read('../src/lib/dailyReportSeries.ts');
