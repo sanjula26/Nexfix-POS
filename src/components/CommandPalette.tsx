@@ -19,24 +19,25 @@ type Item = {
 };
 
 const NAV_ITEMS: Item[] = [
-  { id: 'dash', label: 'Dashboard', path: '/dashboard', hint: 'Overview', icon: LayoutGrid, perm: 'page:dashboard', keywords: 'home overview' },
-  { id: 'pos', label: 'POS / Sales', path: '/pos', hint: 'Billing', icon: ShoppingCart, perm: 'page:pos', keywords: 'bill billing biling checkout invoice sell' },
+  { id: 'dash', label: 'Dashboard', path: '/dashboard', hint: 'Overview', icon: LayoutGrid, perm: 'page:dashboard', keywords: 'home overview මුල් පිටුව' },
+  { id: 'mobile-dashboard', label: 'Mobile Dashboard', path: '/mobile-dashboard', hint: 'Overview', icon: LayoutGrid, perm: 'page:dashboard', keywords: 'mobile phone dashboard summary' },
+  { id: 'pos', label: 'POS / Sales', path: '/pos', hint: 'Billing', icon: ShoppingCart, perm: 'page:pos', keywords: 'bill billing biling checkout invoice sell බිල් බිල්පත් විකුණුම්' },
   { id: 'today', label: 'Mobile Sales', path: '/today', hint: 'Billing', icon: ShoppingCart, perm: 'page:sales', keywords: 'today mobile sales' },
   { id: 'quotations', label: 'Quotations', path: '/quotations', hint: 'Billing', icon: FileText, perm: 'page:pos', keywords: 'quote estimate' },
   { id: 'sales', label: 'Sales History', path: '/sales', hint: 'Billing', icon: ReceiptText, perm: 'page:sales', keywords: 'invoice bills receipts history' },
   { id: 'exchanges', label: 'Exchanges', path: '/exchanges', hint: 'Billing', icon: ArrowLeftRight, perm: 'page:exchanges', keywords: 'returns refund exchange' },
-  { id: 'inv', label: 'Inventory', path: '/inventory', hint: 'Inventory', icon: Package, perm: 'page:inventory', keywords: 'products stock sku items' },
+  { id: 'inv', label: 'Inventory', path: '/inventory', hint: 'Inventory', icon: Package, perm: 'page:inventory', keywords: 'products stock sku items තොග බඩු භාණ්ඩ' },
   { id: 'kits', label: 'Kits / BOM', path: '/kits', hint: 'Inventory', icon: Package, perm: 'page:inventory', keywords: 'kit bundle bill of materials' },
   { id: 'units', label: 'IMEI / Serial Units', path: '/units', hint: 'Inventory', icon: Cpu, perm: 'page:units', keywords: 'imei serial traceability' },
   { id: 'low-stock', label: 'Low Stock / Reorder', path: '/low-stock', hint: 'Inventory', icon: Package, perm: 'page:reports', keywords: 'reorder minimum stock' },
   { id: 'tags', label: 'Price Tags', path: '/price-tags', hint: 'Inventory', icon: Tags, perm: 'page:pricetags', keywords: 'barcode label print' },
   { id: 'customers', label: 'Customers', path: '/customers', hint: 'Credit', icon: Users, perm: 'page:customers', keywords: 'customer debtor' },
-  { id: 'credit-settle', label: 'Credit Settle', path: '/credit-settle', hint: 'Credit', icon: Landmark, perm: 'page:customers', keywords: 'credit payment settle outstanding balance' },
+  { id: 'credit-settle', label: 'Credit Settle', path: '/credit-settle', hint: 'Credit', icon: Landmark, perm: 'page:customers', keywords: 'credit payment settle outstanding balance ණය ගෙවීම් ණය පියවීම' },
   { id: 'credit-statements', label: 'Credit Statements', path: '/credit-statements', hint: 'Credit', icon: ReceiptText, perm: 'page:customers', keywords: 'customer statement ledger due' },
   { id: 'suppliers', label: 'Suppliers', path: '/suppliers', hint: 'Purchasing & GRN', icon: Truck, perm: 'page:suppliers', keywords: 'vendor supplier' },
   { id: 'supplier-payments', label: 'Supplier Payments', path: '/supplier-payments', hint: 'Purchasing & GRN', icon: Wallet, perm: 'page:suppliers', keywords: 'supplier due payment' },
   { id: 'purchases', label: 'Purchases', path: '/purchases', hint: 'Purchasing & GRN', icon: ClipboardList, perm: 'page:purchases', keywords: 'purchase order' },
-  { id: 'grn', label: 'Goods Received Notes', path: '/grn', hint: 'Purchasing & GRN', icon: ClipboardList, perm: 'page:purchases', keywords: 'goods received note stock receive' },
+  { id: 'grn', label: 'Goods Received Notes', path: '/grn', hint: 'Purchasing & GRN', icon: ClipboardList, perm: 'page:purchases', keywords: 'goods received note stock receive grn භාණ්ඩ ලැබීම් බඩු ලැබීම්' },
   { id: 'grn-report', label: 'GRN Report', path: '/grn-report', hint: 'Purchasing & GRN', icon: FileText, perm: 'page:purchases', keywords: 'goods received report' },
   { id: 'purchase-return', label: 'Purchase Return', path: '/purchase-return', hint: 'Purchasing & GRN', icon: ArrowLeftRight, perm: 'page:purchases', keywords: 'supplier return' },
   { id: 'purchase-return-report', label: 'Purchase Return Report', path: '/purchase-return-report', hint: 'Purchasing & GRN', icon: FileText, adminOnly: true, keywords: 'purchase return report' },
@@ -52,7 +53,7 @@ const NAV_ITEMS: Item[] = [
   { id: 'audit', label: 'Audit Log', path: '/audit-log', hint: 'Administration', icon: ScrollText, adminOnly: true, keywords: 'activity history security' },
   { id: 'csv-import', label: 'CSV Import', path: '/csv-import', hint: 'Administration', icon: FileText, adminOnly: true, keywords: 'import excel spreadsheet' },
   { id: 'today-links', label: 'Today Sales Links', path: '/today-links', hint: 'Administration', icon: FileText, adminOnly: true, keywords: 'mobile today sales share links' },
-  { id: 'settings', label: 'Settings', path: '/settings', hint: 'Settings', icon: Settings, adminOnly: true, keywords: 'configuration preferences backup' },
+  { id: 'settings', label: 'Settings', path: '/settings', hint: 'Settings', icon: Settings, adminOnly: true, keywords: 'configuration preferences backup සැකසුම් settings' },
 ];
 
 export default function CommandPalette() {
