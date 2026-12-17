@@ -1,7 +1,6 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { buildCreditSettlementSyncFingerprint } from './lib/creditSettlementSyncFingerprint';
-import { buildReceiptBrandingSyncFingerprint } from './lib/cloudSyncFingerprint';
-import { buildNormalizedCatalogSyncFingerprint } from './lib/cloudSyncFingerprint';
+import { buildReceiptBrandingSyncFingerprint, buildNormalizedCatalogSyncFingerprint } from './lib/cloudSyncFingerprint';
 import { HashRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { AlertTriangle, Download, Loader2, Sparkles } from 'lucide-react';
 import { POSProvider, usePOS } from './lib/store';
