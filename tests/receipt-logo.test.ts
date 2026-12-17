@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { isValidReceiptLogoDataUrl, MAX_RECEIPT_LOGO_DATA_URL_LENGTH } from '../src/lib/receiptBranding.ts';
+import { getReceiptItemTotals, isValidReceiptLogoDataUrl, MAX_RECEIPT_LOGO_DATA_URL_LENGTH } from '../src/lib/receiptBranding.ts';
 
 test('receipt logo accepts supported image data URLs within the size cap', () => {
   assert.equal(isValidReceiptLogoDataUrl('data:image/png;base64,AAAA'), true);
@@ -14,4 +14,12 @@ test('receipt logo rejects remote URLs, malformed data, unsupported formats and 
   assert.equal(isValidReceiptLogoDataUrl('data:image/png;base64,not base64'), false);
   assert.equal(isValidReceiptLogoDataUrl('data:image/png;base64,' + 'A'.repeat(MAX_RECEIPT_LOGO_DATA_URL_LENGTH)), false);
   assert.equal(isValidReceiptLogoDataUrl(null), false);
+});
+
+test('receipt item totals reconcile gross amount, line discounts and net subtotal', () => {
+  const totals = getReceiptItemTotals([
+    { price: 1000, qty: 2, discount: 100 },
+    { price: 500, qty: 1 },
+  ]);
+  assert.deepEqual(totals, { grossTotal: 2500, lineDiscountTotal: 100, subtotal: 2400 });
 });
