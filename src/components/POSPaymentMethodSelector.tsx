@@ -58,12 +58,14 @@ export default function POSPaymentMethodSelector({
         </button>
       </div>
       {!splitOn ? (
-        <div className="grid grid-cols-5 gap-1.5">
+        <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
           {methods.map(method => {
             const disabled = method.key === 'credit' && !canCreditSale;
             return (
               <button
                 key={method.key}
+                aria-label={method.label}
+                title={method.label}
                 disabled={disabled}
                 onClick={() => onPaymentSelect(method.key)}
                 className={`flex flex-col items-center gap-1 rounded-xl py-2 border text-[9.5px] font-bold transition-all ${

@@ -31,7 +31,7 @@ test('aggregates each selected and comparison period once by calendar day', () =
 test('keeps the full All Time daily series so the chart can select its latest 62 days', () => {
   const start = localDay(2026, 0, 1);
   const count = 400;
-  const lastDay = new Date(start.getTime() + (count - 1) * 86400000);
+  const lastDay = new Date(start.getFullYear(), start.getMonth(), start.getDate() + count - 1);
   const result = buildDailyReportSeries(
     [{ date: lastDay.toISOString(), total: 999, profit: 99 }],
     [],
@@ -46,9 +46,12 @@ test('keeps the full All Time daily series so the chart can select its latest 62
   assert.equal(result.slice(-62).length, 62);
 });
 
-test('does not create daily rows after the report as-of date', () => {
+test('does not create daily rows after the report as-of date or count invalid transaction dates', () => {
   const result = buildDailyReportSeries(
-    [{ date: isoAt(2026, 11, 20), total: 100, profit: 20 }],
+    [
+      { date: isoAt(2026, 11, 20), total: 100, profit: 20 },
+      { date: 'not-a-date', total: 999, profit: 999 },
+    ],
     [],
     localDay(2026, 11, 19),
     7,

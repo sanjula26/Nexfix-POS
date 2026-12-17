@@ -4,9 +4,33 @@ export const uid = (): string => {
 };
 export const fmtRs=(n:number,withCents=true)=>'Rs. '+(n||0).toLocaleString('en-US',{minimumFractionDigits:withCents?2:0,maximumFractionDigits:withCents?2:0});
 export const fmtNum=(n:number)=>(n||0).toLocaleString('en-US');
-export const dkey=(d:Date|string)=>{const dt=typeof d==='string'?new Date(d):d;return`${dt.getFullYear()}-${String(dt.getMonth()+1).padStart(2,'0')}-${String(dt.getDate()).padStart(2,'0')}`;};
-export const fmtDate=(iso:string)=>new Date(iso).toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'});
-export const fmtTime=(iso:string)=>new Date(iso).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'});
+export const DEFAULT_BUSINESS_TIMEZONE = 'Asia/Colombo';
+const validDateKey = (value: string): boolean => {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!match) return false;
+  const year = Number(match[1]), month = Number(match[2]), day = Number(match[3]);
+  if (month < 1 || month > 12 || day < 1 || day > 31) return false;
+  const check = new Date(Date.UTC(year, month - 1, day));
+  return check.getUTCFullYear() === year && check.getUTCMonth() === month - 1 && check.getUTCDate() === day;
+};
+export const businessDateKey = (value: Date | string, timezone = DEFAULT_BUSINESS_TIMEZONE): string => {
+  if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)) return validDateKey(value) ? value : '';
+  const date = value instanceof Date ? value : new Date(value);
+  if (!Number.isFinite(date.getTime())) return '';
+  try {
+    const parts = new Intl.DateTimeFormat('en-CA', { timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(date);
+    const get = (type: string) => parts.find(part => part.type === type)?.value || '';
+    const key = `${get('year')}-${get('month')}-${get('day')}`;
+    return validDateKey(key) ? key : '';
+  } catch { return ''; }
+};
+export const getClientTimeZone = (): string => {
+  try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'unknown'; }
+  catch { return 'unknown'; }
+};
+export const dkey = (value: Date | string, timezone = DEFAULT_BUSINESS_TIMEZONE) => businessDateKey(value, timezone);
+export const fmtDate=(iso:string)=>{const d=new Date(iso);return Number.isFinite(d.getTime())?new Intl.DateTimeFormat('en-GB',{timeZone:DEFAULT_BUSINESS_TIMEZONE,day:'2-digit',month:'short',year:'numeric'}).format(d):'';};
+export const fmtTime=(iso:string)=>{const d=new Date(iso);return Number.isFinite(d.getTime())?new Intl.DateTimeFormat('en-GB',{timeZone:DEFAULT_BUSINESS_TIMEZONE,hour:'2-digit',minute:'2-digit'}).format(d):'';};
 export const fmtDateTime=(iso:string)=>`${fmtDate(iso)} · ${fmtTime(iso)}`;
 export const timeAgo=(iso:string)=>{const s=Math.floor((Date.now()-new Date(iso).getTime())/1000);if(s<60)return'just now';if(s<3600)return`${Math.floor(s/60)}m ago`;if(s<86400)return`${Math.floor(s/3600)}h ago`;const d=Math.floor(s/86400);return d===1?'yesterday':`${d}d ago`;};
 export const startOfDay=(d:Date)=>new Date(d.getFullYear(),d.getMonth(),d.getDate());
@@ -14,11 +38,37 @@ export const startOfWeek=(d:Date)=>{const s=startOfDay(d);const dow=(s.getDay()+
 export const startOfMonth=(d:Date)=>new Date(d.getFullYear(),d.getMonth(),1);
 export const startOfYear=(d:Date)=>new Date(d.getFullYear(),0,1);
 export type PeriodKey='today'|'yesterday'|'week'|'lastweek'|'month'|'lastmonth'|'year'|'lastyear'|'all'|'custom';
-export const periodRange=(key:PeriodKey,custom?:{from:string;to:string}):[Date,Date]=>{const now=new Date();const endOfDay=(d:Date)=>new Date(d.getFullYear(),d.getMonth(),d.getDate(),23,59,59,999);switch(key){case'today':return[startOfDay(now),endOfDay(now)];case'yesterday':{const y=new Date(now);y.setDate(y.getDate()-1);return[startOfDay(y),endOfDay(y)];}case'week':return[startOfWeek(now),endOfDay(now)];case'lastweek':{const s=startOfWeek(now);s.setDate(s.getDate()-7);const e=new Date(s);e.setDate(e.getDate()+6);return[s,endOfDay(e)];}case'month':return[startOfMonth(now),endOfDay(now)];case'lastmonth':{const s=new Date(now.getFullYear(),now.getMonth()-1,1);const e=new Date(now.getFullYear(),now.getMonth(),0);return[s,endOfDay(e)];}case'year':return[startOfYear(now),endOfDay(now)];case'lastyear':{const s=new Date(now.getFullYear()-1,0,1);const e=new Date(now.getFullYear()-1,11,31);return[s,endOfDay(e)];}case'custom':{const f=custom?.from?new Date(custom.from+'T00:00:00'):startOfMonth(now);const t=custom?.to?new Date(custom.to+'T23:59:59.999'):endOfDay(now);return f<=t?[f,t]:[t,f];}default:return[new Date(2020,0,1),endOfDay(now)];}};
-export const inRange=(iso:string,[a,b]:[Date,Date])=>{const t=new Date(iso).getTime();return t>=a.getTime()&&t<=b.getTime();};
-export const PAYMENT_LABEL:Record<string,string>={cash:'CASH',card:'CARD',bank:'BANK',mobile:'MOBILE',credit:'CREDIT'};
+export const shiftBusinessDateKey=(key:string,days:number):string=>{if(!validDateKey(key))return'';const [y,m,d]=key.split('-').map(Number);const date=new Date(Date.UTC(y,m-1,d+days));return `${date.getUTCFullYear()}-${String(date.getUTCMonth()+1).padStart(2,'0')}-${String(date.getUTCDate()).padStart(2,'0')}`;};
+const firstOfMonthKey=(key:string)=>validDateKey(key)?`${key.slice(0,7)}-01`:'';
+const firstOfYearKey=(key:string)=>validDateKey(key)?`${key.slice(0,4)}-01-01`:'';
+const mondayOfWeekKey=(key:string)=>{if(!validDateKey(key))return'';const [y,m,d]=key.split('-').map(Number);const date=new Date(Date.UTC(y,m-1,d));const day=(date.getUTCDay()+6)%7;return shiftBusinessDateKey(key,-day);};
+const dateRangeFromKeys=(from:string,to:string):[Date,Date]=>[new Date(`${from}T00:00:00.000Z`),new Date(`${to}T00:00:00.000Z`)];
+export const periodRange=(key:PeriodKey,custom?:{from:string;to:string},systemStartDate?:string,timezone=DEFAULT_BUSINESS_TIMEZONE):[Date,Date]=>{
+  const today=dkey(new Date(),timezone);
+  const monthStart=firstOfMonthKey(today);
+  const yearStart=firstOfYearKey(today);
+  switch(key){
+    case'today':return dateRangeFromKeys(today,today);
+    case'yesterday':{const y=shiftBusinessDateKey(today,-1);return dateRangeFromKeys(y,y);}
+    case'week':return dateRangeFromKeys(mondayOfWeekKey(today),today);
+    case'lastweek':{const start=shiftBusinessDateKey(mondayOfWeekKey(today),-7);return dateRangeFromKeys(start,shiftBusinessDateKey(start,6));}
+    case'month':return dateRangeFromKeys(monthStart,today);
+    case'lastmonth':{const end=shiftBusinessDateKey(monthStart,-1);return dateRangeFromKeys(firstOfMonthKey(end),end);}
+    case'year':return dateRangeFromKeys(yearStart,today);
+    case'lastyear':{const year=Number(today.slice(0,4))-1;return dateRangeFromKeys(`${year}-01-01`,`${year}-12-31`);}
+    case'custom':{const start=validDateKey(systemStartDate||'')?systemStartDate!:monthStart;const from=validDateKey(custom?.from||'')?custom!.from:start;const to=validDateKey(custom?.to||'')?custom!.to:today;return from<=to?dateRangeFromKeys(from,to):dateRangeFromKeys(to,from);}
+    case'all':{const start=validDateKey(systemStartDate||'')?systemStartDate!:today;return dateRangeFromKeys(start,today);}
+    default:return dateRangeFromKeys(today,today);
+  }
+};
+export const inRange=(value:string,[from,to]:[Date,Date],timezone=DEFAULT_BUSINESS_TIMEZONE)=>{const day=dkey(value,timezone),start=Number.isFinite(from.getTime())?from.toISOString().slice(0,10):'',end=Number.isFinite(to.getTime())?to.toISOString().slice(0,10):'';return !!day&&!!start&&!!end&&day>=start&&day<=end;};
+export const PAYMENT_LABEL:Record<string,string>={cash:'CASH',card:'CARD',bank:'BANK',online_transfer:'ONLINE TRANSFER',mobile:'MOBILE',credit:'CREDIT'};
 export const POINT_VALUE=20;export const POINT_EARN_DIV=1000;export const pointsForRs=(rs:number)=>Math.floor(rs/POINT_EARN_DIV);
 import type { Sale, PaymentLeg } from './types';
+export const saleBusinessDateKey = (sale: Pick<Sale, 'date' | 'businessDate' | 'businessTimezone'>, timezone = DEFAULT_BUSINESS_TIMEZONE): string => {
+  if (validDateKey(sale.businessDate || '')) return sale.businessDate!;
+  return businessDateKey(sale.date, sale.businessTimezone || timezone) || businessDateKey(sale.date, timezone);
+};
 export const salePayments=(s:Sale):PaymentLeg[]=>s.payments&&s.payments.length>0?s.payments:[{method:s.payment,amount:s.total}];
 export const salePaymentLabel=(s:Sale):string=>{
   const due = Math.max(0, Number(s.total || 0) - Number(s.amountPaid || 0));

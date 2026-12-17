@@ -2,6 +2,8 @@
 import type { InventoryUnit, Product, Purchase } from './types';
 import { idbAcknowledgeQueue, idbEnqueue, idbListQueue, idbLoadState } from './db';
 import { getMachineIdentity } from './machine';
+import { getClientTimeZone, DEFAULT_BUSINESS_TIMEZONE } from './utils';
+import { createNormalizedCatalogSyncCache } from './cloudSyncFingerprint';
 import { completeSaleAtomic, addInventoryUnitsAtomic, deleteInventoryUnitAtomic, adjustBranchStockAtomic, resolveCloudSalesmanId, registerTradeInAtomic, processSaleReturnAtomic, resolveSaleReturnLines, syncStateSnapshot, downloadStateSnapshot, ensureCloudShop, syncNormalizedCatalog, requestSaleReversal, approveSaleReversal, rejectSaleReversal, receivePurchaseAtomic, processRepairDeliveryAtomic } from './cloudSync';
 
 export type Connectivity = 'online' | 'offline' | 'unknown';
@@ -49,6 +51,12 @@ export async function queueWrite(note?:string):Promise<void>{
         payment:sale.payment,
         amountPaid:sale.amountPaid,
         payments:sale.payments,
+        clientCreatedAt:sale.clientCreatedAt || sale.date,
+        clientTimezone:sale.clientTimezone || getClientTimeZone(),
+        clientBillNo:sale.timeSource === 'offline_device_unverified' ? (sale.clientBillNo || sale.billNo) : undefined,
+        timeSource:sale.timeSource === 'offline_device_unverified' ? 'offline_device_unverified' : 'server_confirmed',
+        businessTimezone:sale.businessTimezone || state.settings.businessTimezone || DEFAULT_BUSINESS_TIMEZONE,
+        clockAnomalyDetected:sale.clockAnomalyDetected === true,
       },
     };
     const ok=await idbEnqueue({type:'sale_create',id:`sale:${sale.id}`,payload:JSON.stringify(payload)});
@@ -87,6 +95,17 @@ export function flushSyncQueue():Promise<{flushed:number;pending:number;synced:b
     let flushed=0;
     const acknowledged:string[]=[];
     const state=await idbLoadState();
+    const catalogSyncCache = createNormalizedCatalogSyncCache<Awaited<ReturnType<typeof syncNormalizedCatalog>>>();
+    const syncCatalogOnce = async (
+      catalogState: Parameters<typeof syncNormalizedCatalog>[0],
+      shopId: string,
+    ) => {
+      const cached = catalogSyncCache.get(shopId, catalogState);
+      if (cached) return cached;
+      const result = await syncNormalizedCatalog(catalogState, shopId);
+      catalogSyncCache.remember(shopId, catalogState, result);
+      return result;
+    };
 
     for(const op of ops){
       if(op.type==='inventory_unit_delete'){
@@ -95,7 +114,7 @@ export function flushSyncQueue():Promise<{flushed:number;pending:number;synced:b
           const shop=await ensureCloudShop('Nexfix Shop');
           if(!shop.ok || !shop.shopId) break;
           if(state){
-            const catalog=await syncNormalizedCatalog({...state,units:[]},shop.shopId);
+            const catalog=await syncCatalogOnce({...state,units:[]},shop.shopId);
             if(!catalog.ok) break;
           }
           const restored=await addInventoryUnitsAtomic({shopId:shop.shopId,branchId:parsed.branchId,deviceId:parsed.deviceId,units:[parsed.unit]});
@@ -116,7 +135,7 @@ export function flushSyncQueue():Promise<{flushed:number;pending:number;synced:b
             const additions=new Map<string,number>();
             for(const unit of parsed.units||[]) if(newIds.has(unit.id)) additions.set(unit.productId,(additions.get(unit.productId)||0)+1);
             const bootstrapState={...state,units:[],products:state.products.map(product=>({...product,stock:Math.max(0,product.stock-(additions.get(product.id)||0))}))};
-            const catalog=await syncNormalizedCatalog(bootstrapState,shop.shopId);
+            const catalog=await syncCatalogOnce(bootstrapState,shop.shopId);
             if(!catalog.ok) break;
           }
           const result=await addInventoryUnitsAtomic({...parsed,shopId:shop.shopId});
@@ -132,12 +151,12 @@ export function flushSyncQueue():Promise<{flushed:number;pending:number;synced:b
           if(!shop.ok || !shop.shopId) break;
           if(parsed.baseProduct && state){
             const hasBaseProduct=state.products.some(product=>product.id===parsed.baseProduct!.id); const bootstrapState={...state,products:hasBaseProduct?state.products.map(product=>product.id===parsed.baseProduct!.id?parsed.baseProduct!:product):[...state.products,parsed.baseProduct!]};
-            const catalog=await syncNormalizedCatalog(bootstrapState,shop.shopId);
+            const catalog=await syncCatalogOnce(bootstrapState,shop.shopId);
             if(!catalog.ok) break;
           }
           const result=await adjustBranchStockAtomic({...parsed,shopId:shop.shopId});
           if(!result.ok && result.error?.includes('Product is not synced to this cloud shop yet') && state){
-            const catalog=await syncNormalizedCatalog(state,shop.shopId);
+            const catalog=await syncCatalogOnce(state,shop.shopId);
             if(!catalog.ok) break;
             // Catalog bootstrap already includes this local product's final stock.
             acknowledged.push(op.id); flushed++;
@@ -151,11 +170,11 @@ export function flushSyncQueue():Promise<{flushed:number;pending:number;synced:b
 
       if(op.type==='sale_create'){
         try{
-          const parsed=JSON.parse(op.payload) as {saleId:string;input:{branchId?:string;customerId?:string;shipping?:number;discount:number;tradeInValue?:number;tradeIn?:{unitId?:string;productId:string;value:number;imei?:string;serial?:string};taxPct:number;pointsRedeemed?:number;note?:string;salesmanId?:string;lines:Array<{productId:string;qty:number;discount?:number;price?:number;unitIds?:string[]}>;payment:'cash'|'card'|'bank'|'mobile'|'credit';amountPaid:number;payments?:Array<{method:'cash'|'card'|'bank'|'mobile'|'credit';amount:number}>}};
+          const parsed=JSON.parse(op.payload) as {saleId:string;input:{branchId?:string;customerId?:string;shipping?:number;discount:number;tradeInValue?:number;tradeIn?:{unitId?:string;productId:string;value:number;imei?:string;serial?:string};taxPct:number;pointsRedeemed?:number;note?:string;salesmanId?:string;clientCreatedAt?:string;clientTimezone?:string;clientBillNo?:string;timeSource?:'server_confirmed'|'offline_device_unverified'|'legacy_server_recorded';businessTimezone?:string;clockAnomalyDetected?:boolean;lines:Array<{productId:string;qty:number;discount?:number;price?:number;unitIds?:string[]}>;payment:'cash'|'card'|'bank'|'online_transfer'|'mobile'|'credit';amountPaid:number;payments?:Array<{method:'cash'|'card'|'bank'|'online_transfer'|'mobile'|'credit';amount:number}>}};
           const shop=await ensureCloudShop('Nexfix Shop');
           if(!shop.ok || !shop.shopId) break;
           if(state) {
-            const catalog=await syncNormalizedCatalog(state, shop.shopId);
+            const catalog=await syncCatalogOnce(state, shop.shopId);
             if(!catalog.ok && catalog.error !== 'Catalog sync requires admin or manager access') break;
           }
           const payments=(parsed.input.payments&&parsed.input.payments.length)
@@ -165,10 +184,18 @@ export function flushSyncQueue():Promise<{flushed:number;pending:number;synced:b
             ? state.users.find(u => u.id === parsed.input.salesmanId && u.active)
             : undefined;
           const cloudSalesmanId = await resolveCloudSalesmanId(shop.shopId, localSalesman);
+          const localSale = state?.sales.find(sale => sale.id === parsed.saleId);
+          const clientCreatedAt = parsed.input.clientCreatedAt || localSale?.clientCreatedAt || localSale?.date;
+          const recordedTimeSource = parsed.input.timeSource || localSale?.timeSource;
+          const timeSource = recordedTimeSource === 'server_confirmed' ? 'server_confirmed' : 'offline_device_unverified';
+          if (timeSource === 'offline_device_unverified' && !clientCreatedAt) break; // Never sync an offline sale without its original event timestamp.
           const result=await completeSaleAtomic({
             shopId:shop.shopId,branchId:parsed.input.branchId || state?.settings.branchId || 'local-main',deviceId:getMachineIdentity().id,saleId:parsed.saleId,customerId:parsed.input.customerId,shipping:parsed.input.shipping,
             discount:parsed.input.discount + (parsed.input.tradeInValue || 0),taxPct:parsed.input.taxPct,pointsRedeemed:parsed.input.pointsRedeemed,note:parsed.input.note,
-            salesmanId:cloudSalesmanId,lines:parsed.input.lines.map(l=>({product_id:l.productId,qty:l.qty,discount:l.discount,price:l.price,unit_ids:l.unitIds})),payments,
+            salesmanId:cloudSalesmanId,clientCreatedAt,clientTimezone:parsed.input.clientTimezone || localSale?.clientTimezone || getClientTimeZone(),
+            clientBillNo:timeSource === 'offline_device_unverified' ? (parsed.input.clientBillNo || localSale?.clientBillNo || localSale?.billNo) : undefined,
+            timeSource,clockAnomalyDetected:parsed.input.clockAnomalyDetected === true || localSale?.clockAnomalyDetected === true,
+            lines:parsed.input.lines.map(l=>({product_id:l.productId,qty:l.qty,discount:l.discount,price:l.price,unit_ids:l.unitIds})),payments,
           });
           if(!result.ok) break;
           if (parsed.input.tradeIn?.productId && parsed.input.tradeIn.unitId) {
@@ -195,7 +222,7 @@ export function flushSyncQueue():Promise<{flushed:number;pending:number;synced:b
           if(!shop.ok || !shop.shopId) break;
           const catalogState=state || undefined;
           if(catalogState){
-            const catalog=await syncNormalizedCatalog(catalogState,shop.shopId);
+            const catalog=await syncCatalogOnce(catalogState,shop.shopId);
             if(!catalog.ok && catalog.error !== 'Catalog sync requires admin or manager access') break;
           }
           const result=await receivePurchaseAtomic({shopId:shop.shopId,branchId:parsed.input.purchase.branchId || state?.settings.branchId || 'local-main',deviceId:parsed.input.deviceId,purchaseId:parsed.purchaseId,purchase:parsed.input.purchase});

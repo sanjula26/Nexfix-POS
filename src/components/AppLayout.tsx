@@ -6,7 +6,7 @@ import {
   ArrowLeftRight, Wallet, BarChart3, Tags, ShieldCheck, UserCog,
   Landmark, KeyRound, ScrollText, Settings, LogOut, Globe, Sparkles, Eye,
   EyeOff, Wifi, Activity, Bell, Sun, Moon, Menu, X, Lock, LockKeyhole,
-  Loader2, AlertCircle, ShieldAlert, Wrench, Cpu, Search, FileText, RefreshCw, CheckCircle2,
+  Loader2, AlertCircle, ShieldAlert, Wrench, Cpu, Search, FileText, RefreshCw, CheckCircle2, ChevronDown, ChevronRight,
 } from 'lucide-react';
 import { usePOS } from '../lib/store';
 import { fmtNum } from '../lib/utils';
@@ -21,37 +21,54 @@ interface NavDef {
 }
 
 const NAV: NavDef[] = [
-  { to: '/dashboard', label: 'Dashboard', icon: LayoutGrid, perm: 'page:dashboard', group: 'Operations' },
-  { to: '/pos', label: 'POS / Sales', icon: ShoppingCart, perm: 'page:pos', group: 'Operations' },
-  { to: '/inventory', label: 'Inventory', icon: Package, perm: 'page:inventory', group: 'Operations' },
-  { to: '/kits', label: 'Kits / BOM', icon: Package, perm: 'page:inventory', group: 'Operations' },
-  { to: '/units', label: 'IMEI / Serial', icon: Cpu, perm: 'page:units', group: 'Operations' },
-  { to: '/repairs', label: 'Repairs', icon: Wrench, perm: 'page:repairs', group: 'Operations' },
-  { to: '/quotations', label: 'Quotations', icon: FileText, perm: 'page:pos', group: 'Operations' },
-  { to: '/warranty-claims', label: 'Warranty Claims', icon: ShieldCheck, perm: 'page:repairs', group: 'Operations' },
-  { to: '/customers', label: 'Customers', icon: Users, perm: 'page:customers', group: 'Operations' },
-  { to: '/suppliers', label: 'Suppliers', icon: Truck, perm: 'page:suppliers', group: 'Operations' },
-  { to: '/supplier-payments', label: 'Supplier Payments', icon: Wallet, perm: 'page:suppliers', group: 'Operations' },
-  { to: '/credit-settle', label: 'Credit Settle', icon: Landmark, perm: 'page:customers', group: 'Operations' },
-  { to: '/credit-statements', label: 'Credit Statements', icon: ReceiptText, perm: 'page:customers', group: 'Operations' },
-  { to: '/purchases', label: 'Purchases', icon: ClipboardList, perm: 'page:purchases', group: 'Operations' },
-  { to: '/grn', label: 'Goods Received Notes', icon: ClipboardList, perm: 'page:purchases', group: 'Operations' },
-  { to: '/grn-report', label: 'GRN Report', icon: FileText, perm: 'page:purchases', group: 'Operations' },
-  { to: '/purchase-return', label: 'Purchase Return', icon: ArrowLeftRight, perm: 'page:purchases', group: 'Operations' },
-  { to: '/sales', label: 'Sales History', icon: ReceiptText, perm: 'page:sales', group: 'Operations' },
-  { to: '/exchanges', label: 'Exchanges', icon: ArrowLeftRight, perm: 'page:exchanges', group: 'Operations' },
-  { to: '/expenses', label: 'Expenses', icon: Wallet, perm: 'page:expenses', group: 'Operations' },
-  { to: '/reports', label: 'Reports', icon: BarChart3, perm: 'page:reports', group: 'Operations' },
-  { to: '/salesman-commission', label: 'Salesman Commission', icon: Users, perm: 'page:reports', group: 'Operations' },
-  { to: '/low-stock', label: 'Low Stock / Reorder', icon: Package, perm: 'page:reports', group: 'Operations' },
-  { to: '/price-tags', label: 'Price Tags', icon: Tags, perm: 'page:pricetags', group: 'Operations' },
+  { to: '/dashboard', label: 'Dashboard', icon: LayoutGrid, perm: 'page:dashboard', group: 'Overview' },
+  { to: '/mobile-dashboard', label: 'Mobile Dashboard', icon: LayoutGrid, perm: 'page:dashboard', group: 'Overview' },
+  { to: '/pos', label: 'POS / Sales', icon: ShoppingCart, perm: 'page:pos', group: 'Billing' },
+  { to: '/today', label: 'Mobile Sales', icon: ShoppingCart, perm: 'page:sales', group: 'Billing' },
+  { to: '/quotations', label: 'Quotations', icon: FileText, perm: 'page:pos', group: 'Billing' },
+  { to: '/sales', label: 'Sales History', icon: ReceiptText, perm: 'page:sales', group: 'Billing' },
+  { to: '/exchanges', label: 'Exchanges', icon: ArrowLeftRight, perm: 'page:exchanges', group: 'Billing' },
+  { to: '/inventory', label: 'Inventory', icon: Package, perm: 'page:inventory', group: 'Inventory' },
+  { to: '/kits', label: 'Kits / BOM', icon: Package, perm: 'page:inventory', group: 'Inventory' },
+  { to: '/units', label: 'IMEI / Serial', icon: Cpu, perm: 'page:units', group: 'Inventory' },
+  { to: '/low-stock', label: 'Low Stock / Reorder', icon: Package, perm: 'page:reports', group: 'Inventory' },
+  { to: '/price-tags', label: 'Price Tags', icon: Tags, perm: 'page:pricetags', group: 'Inventory' },
+  { to: '/customers', label: 'Customers', icon: Users, perm: 'page:customers', group: 'Credit' },
+  { to: '/credit-settle', label: 'Credit Settle', icon: Landmark, perm: 'page:customers', group: 'Credit' },
+  { to: '/credit-statements', label: 'Credit Statements', icon: ReceiptText, perm: 'page:customers', group: 'Credit' },
+  { to: '/suppliers', label: 'Suppliers', icon: Truck, perm: 'page:suppliers', group: 'Purchasing & GRN' },
+  { to: '/supplier-payments', label: 'Supplier Payments', icon: Wallet, perm: 'page:suppliers', group: 'Purchasing & GRN' },
+  { to: '/purchases', label: 'Purchases', icon: ClipboardList, perm: 'page:purchases', group: 'Purchasing & GRN' },
+  { to: '/grn', label: 'Goods Received Notes', icon: ClipboardList, perm: 'page:purchases', group: 'Purchasing & GRN' },
+  { to: '/grn-report', label: 'GRN Report', icon: FileText, perm: 'page:purchases', group: 'Purchasing & GRN' },
+  { to: '/purchase-return', label: 'Purchase Return', icon: ArrowLeftRight, perm: 'page:purchases', group: 'Purchasing & GRN' },
+  { to: '/purchase-return-report', label: 'Purchase Return Report', icon: FileText, group: 'Purchasing & GRN', adminOnly: true },
+  { to: '/repairs', label: 'Repairs', icon: Wrench, perm: 'page:repairs', group: 'Services' },
+  { to: '/warranty-claims', label: 'Warranty Claims', icon: ShieldCheck, perm: 'page:repairs', group: 'Services' },
+  { to: '/expenses', label: 'Expenses', icon: Wallet, perm: 'page:expenses', group: 'Reports & Finance' },
+  { to: '/reports', label: 'Reports', icon: BarChart3, perm: 'page:reports', group: 'Reports & Finance' },
+  { to: '/salesman-commission', label: 'Salesman Commission', icon: Users, perm: 'page:reports', group: 'Reports & Finance' },
+  { to: '/cashier-balances', label: 'Cashier Balance Report', icon: Landmark, perm: 'page:pos', group: 'Reports & Finance' },
+  { to: '/day-close-report', label: 'Day Close Report', icon: BarChart3, group: 'Reports & Finance', adminOnly: true },
   { to: '/users', label: 'Users', icon: UserCog, group: 'Administration', adminOnly: true },
-  { to: '/cashier-balances', label: 'Cashier Balance Report', icon: Landmark, perm: 'page:pos', group: 'Operations' },
-  { to: '/day-close-report', label: 'Day Close Report', icon: BarChart3, group: 'Administration', adminOnly: true },
   { to: '/permissions', label: 'Permissions', icon: KeyRound, group: 'Administration', adminOnly: true },
   { to: '/audit-log', label: 'Audit Log', icon: ScrollText, group: 'Administration', adminOnly: true },
   { to: '/csv-import', label: 'CSV Import', icon: FileText, group: 'Administration', adminOnly: true },
-  { to: '/settings', label: 'Settings', icon: Settings, group: 'System', adminOnly: true },
+  { to: '/today-links', label: 'Today Sales Links', icon: FileText, group: 'Administration', adminOnly: true },
+  { to: '/settings', label: 'Settings', icon: Settings, group: 'Settings', adminOnly: true },
+];
+
+const NAV_GROUPS = [
+  'Overview', 'Billing', 'Inventory', 'Credit', 'Purchasing & GRN',
+  'Services', 'Reports & Finance', 'Administration', 'Settings',
+] as const;
+
+const QUICK_ACCESS = [
+  { to: '/pos', label: 'POS' },
+  { to: '/inventory', label: 'Stock' },
+  { to: '/credit-settle', label: 'Credit' },
+  { to: '/grn', label: 'GRN' },
+  { to: '/reports', label: 'Reports' },
 ];
 
 const TITLES: [RegExp, string][] = [
@@ -84,9 +101,11 @@ function Clock() {
   );
 }
 
-function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
+function Sidebar({ onNavigate, id }: { onNavigate?: () => void; id?: string }) {
   const { user, viewingAs, can, switchRole, signOut, state, setAdminPrompt } = usePOS();
   const navigate = useNavigate();
+  const location = useLocation();
+  const [collapsedGroups, setCollapsedGroups] = useState<string[]>(() => NAV_GROUPS.filter(name => name !== 'Overview' && name !== 'Billing').slice());
   const lowStock = state.products.filter(p => p.active && p.stock <= p.reorderLevel).length;
   const pendingReverseCount = (state.reverseRequests || []).filter(r => r.status === 'pending').length;
 
@@ -95,9 +114,19 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
     if (!n.perm) return true;
     return can(n.perm);
   });
-  const groups = ['Operations', 'Administration', 'System'].map(g => ({
-    name: g, items: visible.filter(v => v.group === g),
+  const groups = NAV_GROUPS.map(name => ({
+    name, items: visible.filter(v => v.group === name),
   })).filter(g => g.items.length > 0);
+  const quickAccess = QUICK_ACCESS.map(item => ({
+    ...item, nav: visible.find(n => n.to === item.to),
+  })).filter(item => item.nav);
+  const activeGroup = groups.find(g => g.items.some(item =>
+    location.pathname === item.to || location.pathname.startsWith(`${item.to}/`)
+  ))?.name;
+
+  useEffect(() => {
+    if (activeGroup) setCollapsedGroups(current => current.filter(name => name !== activeGroup));
+  }, [activeGroup]);
 
   return (
     <aside
@@ -119,49 +148,96 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
         </div>
       </div>
 
-      <nav className="flex-1 overflow-y-auto sidebar-scroll px-3 pb-4">
-        {groups.map(g => (
-          <div key={g.name} className="mt-3">
-            <div className="flex items-center gap-2 px-3 pt-3 pb-2">
-              <span className={`w-1 h-1 rounded-full ${g.name === 'Administration' ? 'bg-amber-400' : 'bg-violet-400'}`} />
-              <span className="text-[10px] font-bold tracking-[0.16em] text-[#7f83ad] uppercase">{g.name}</span>
-              {g.name === 'Administration' && (
-                <span className="text-[9px] font-bold bg-amber-400/15 text-amber-400 border border-amber-400/30 rounded px-1.5 py-0.5 tracking-wider">ADMIN</span>
-              )}
-            </div>
-            <div className="space-y-1">
-              {g.items.map(item => (
+      <nav className="flex-1 overflow-y-auto sidebar-scroll px-3 pb-4" aria-label="Main navigation">
+        <button
+          type="button"
+          onClick={() => window.dispatchEvent(new Event('nexfix:open-palette'))}
+          className="mb-3 flex w-full items-center gap-2 rounded-xl border border-white/10 bg-white/[0.06] px-3 py-2.5 text-left text-xs font-semibold text-[#c6c9e7] transition-colors hover:bg-white/[0.11] hover:text-white focus:outline-none focus:ring-2 focus:ring-violet-300/60"
+          aria-label="Search pages and products (Ctrl+K)"
+        >
+          <Search size={15} className="shrink-0 text-[#a5a9d4]" />
+          <span className="flex-1">Find a page or item</span>
+          <kbd className="rounded border border-white/10 bg-black/20 px-1.5 py-0.5 text-[9px] text-[#a5a9d4]">Ctrl K</kbd>
+        </button>
+
+        {quickAccess.length > 0 && (
+          <section className="mb-4" aria-label="Quick access">
+            <div className="px-3 pb-2 text-[10px] font-bold uppercase tracking-[0.16em] text-[#7f83ad]">Quick access</div>
+            <div className="grid grid-cols-2 gap-1.5">
+              {quickAccess.map(({ to, label, nav }) => (
                 <NavLink
-                  key={item.to}
-                  to={item.to}
-                  end={item.to === '/'}
+                  key={to}
+                  to={to}
                   onClick={onNavigate}
-                  className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}
+                  title={nav?.label}
+                  className={({ isActive }) => `flex min-h-9 items-center gap-2 rounded-lg border px-2.5 py-2 text-[11px] font-semibold transition-colors focus:outline-none focus:ring-2 focus:ring-violet-300/60 ${isActive ? 'border-violet-300/40 bg-violet-500/25 text-white' : 'border-white/[0.06] bg-white/[0.04] text-[#b9bce0] hover:bg-white/[0.10] hover:text-white'}`}
                 >
-                  {({ isActive }) => (
-                    <>
-                      <span className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 transition-colors ${
-                        isActive ? 'bg-gradient-to-br from-violet-500 to-indigo-600 text-white shadow-md shadow-violet-950/60' : 'bg-white/[0.06] text-[#9aa0cd]'
-                      }`}>
-                        <item.icon size={16} strokeWidth={2.1} />
-                      </span>
-                      <span className="flex-1 truncate">{item.label}</span>
-                      {item.to === '/inventory' && lowStock > 0 && (
-                        <span className="text-[10px] font-bold bg-amber-400/15 text-amber-400 rounded-full px-1.5 py-0.5 num">{lowStock}</span>
-                      )}
-                      {item.to === '/sales' && pendingReverseCount > 0 && (
-                        <span className="text-[10px] font-extrabold bg-amber-400 text-[#17123c] rounded-full min-w-5 h-5 px-1.5 flex items-center justify-center num shadow-sm" title="Pending bill reverse approvals">
-                          {pendingReverseCount > 99 ? '99+' : pendingReverseCount}
-                        </span>
-                      )}
-                      {isActive && <span className="w-1.5 h-1.5 rounded-full bg-violet-300 shrink-0" />}
-                    </>
-                  )}
+                  {nav?.icon && <nav.icon size={14} className="shrink-0 text-violet-300" />}
+                  <span className="truncate">{label}</span>
                 </NavLink>
               ))}
             </div>
-          </div>
-        ))}
+          </section>
+        )}
+
+        {groups.map(g => {
+          const isExpanded = !collapsedGroups.includes(g.name);
+          return (
+            <section key={g.name} className="mb-1.5">
+              <button
+                type="button"
+                onClick={() => setCollapsedGroups(current =>
+                  current.includes(g.name) ? current.filter(name => name !== g.name) : [...current, g.name]
+                )}
+                aria-expanded={isExpanded}
+                aria-controls={`nav-group-${g.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`}
+                className="flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left transition-colors hover:bg-white/[0.06] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-300/60"
+              >
+                {isExpanded ? <ChevronDown size={14} className="shrink-0 text-violet-300" /> : <ChevronRight size={14} className="shrink-0 text-[#8f93bd]" />}
+                <span className="flex-1 text-[10px] font-bold uppercase tracking-[0.14em] text-[#9da2ca]">{g.name}</span>
+                <span className="rounded-full bg-white/[0.07] px-1.5 py-0.5 text-[9px] font-semibold text-[#9da2ca]">{g.items.length}</span>
+                {g.name === 'Administration' && (
+                  <span className="text-[9px] font-bold bg-amber-400/15 text-amber-400 border border-amber-400/30 rounded px-1.5 py-0.5 tracking-wider">ADMIN</span>
+                )}
+              </button>
+              <div
+                id={`nav-group-${g.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`}
+                hidden={!isExpanded}
+                className="space-y-1 pb-1"
+              >
+                  {g.items.map(item => (
+                    <NavLink
+                      key={item.to}
+                      to={item.to}
+                      end={item.to === '/'}
+                      onClick={onNavigate}
+                      className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}
+                    >
+                      {({ isActive }) => (
+                        <>
+                          <span className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 transition-colors ${
+                            isActive ? 'bg-gradient-to-br from-violet-500 to-indigo-600 text-white shadow-md shadow-violet-950/60' : 'bg-white/[0.06] text-[#9aa0cd]'
+                          }`}>
+                            <item.icon size={16} strokeWidth={2.1} />
+                          </span>
+                          <span className="flex-1 truncate">{item.label}</span>
+                          {item.to === '/inventory' && lowStock > 0 && (
+                            <span className="text-[10px] font-bold bg-amber-400/15 text-amber-400 rounded-full px-1.5 py-0.5 num">{lowStock}</span>
+                          )}
+                          {item.to === '/sales' && pendingReverseCount > 0 && (
+                            <span className="text-[10px] font-extrabold bg-amber-400 text-[#17123c] rounded-full min-w-5 h-5 px-1.5 flex items-center justify-center num shadow-sm" title="Pending bill reverse approvals">
+                              {pendingReverseCount > 99 ? '99+' : pendingReverseCount}
+                            </span>
+                          )}
+                          {isActive && <span className="w-1.5 h-1.5 rounded-full bg-violet-300 shrink-0" />}
+                        </>
+                      )}
+                    </NavLink>
+                  ))}
+              </div>
+            </section>
+          );
+        })}
       </nav>
 
       <div className="px-3 pb-3 space-y-3">
@@ -259,7 +335,7 @@ function AdminUnlockModal() {
   const [busy, setBusy] = useState(false);
   const [shakeKey, setShakeKey] = useState(0);
   const [lockUntil, setLockUntil] = useState<number | null>(null);
-  const [now, setNow] = useState(Date.now());
+  const [now, setNow] = useState(() => new Date().getTime());
   const idleRef = useRef<number | undefined>(undefined);
 
   const lockSecsLeft = lockUntil ? Math.max(0, Math.ceil((lockUntil - now) / 1000)) : 0;
@@ -418,6 +494,9 @@ export default function AppLayout() {
   const location = useLocation();
   const navigate = useNavigate();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const mobileDrawerRef = useRef<HTMLDivElement | null>(null);
+  const mobileMenuButtonRef = useRef<HTMLButtonElement | null>(null);
+  const mobileDrawerWasOpenRef = useRef(false);
   const [refreshing, setRefreshing] = useState(false);
   const [refreshDone, setRefreshDone] = useState(false);
   const [sessionLocked, setSessionLocked] = useState(false);
@@ -426,7 +505,7 @@ export default function AppLayout() {
   const [unlockBusy, setUnlockBusy] = useState(false);
   const [unlockAttempts, setUnlockAttempts] = useState(0);
   const [unlockLockedUntil, setUnlockLockedUntil] = useState(0);
-  const [unlockNow, setUnlockNow] = useState(Date.now());
+  const [unlockNow, setUnlockNow] = useState(() => new Date().getTime());
   const [sensitiveCredential, setSensitiveCredential] = useState('');
   const [sensitiveError, setSensitiveError] = useState('');
   const [sensitiveBusy, setSensitiveBusy] = useState(false);
@@ -443,6 +522,46 @@ export default function AppLayout() {
   );
 
   useEffect(() => { setMobileOpen(false); }, [location.pathname]);
+  useEffect(() => {
+    if (!mobileOpen) {
+      if (mobileDrawerWasOpenRef.current) {
+        mobileDrawerWasOpenRef.current = false;
+        const trigger = mobileMenuButtonRef.current;
+        if (trigger?.isConnected && trigger.getClientRects().length > 0) trigger.focus();
+      }
+      return;
+    }
+
+    mobileDrawerWasOpenRef.current = true;
+    const drawer = mobileDrawerRef.current;
+    const getFocusable = () => Array.from(
+      drawer?.querySelectorAll<HTMLElement>('a[href], button:not([disabled])') || [],
+    ).filter(element => element.getClientRects().length > 0);
+    getFocusable()[0]?.focus();
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        setMobileOpen(false);
+        return;
+      }
+      if (event.key !== 'Tab') return;
+      const focusable = getFocusable();
+      if (focusable.length === 0) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [mobileOpen]);
   useEffect(() => {
     const desktop = (window as Window & {
       nexfixDesktop?: {
@@ -568,20 +687,20 @@ export default function AppLayout() {
         aria-hidden={adminPrompt}
         className={`flex h-full w-full transition-all duration-300 ${adminPrompt ? 'pointer-events-none select-none blur-[6px] saturate-[0.65] scale-[0.992] opacity-70' : ''}`}
       >
-      <div className="hidden lg:block h-full"><Sidebar /></div>
+      <div className="hidden lg:block h-full" inert={mobileOpen ? true : undefined} aria-hidden={mobileOpen}><Sidebar /></div>
       {mobileOpen && (
-        <div className="lg:hidden fixed inset-0 z-50 flex">
-          <div className="absolute inset-0 bg-black/60" onClick={() => setMobileOpen(false)} />
-          <div className="relative h-full">
-            <Sidebar onNavigate={() => setMobileOpen(false)} />
-            <button className="absolute top-4 -right-11 icon-btn !bg-black/40 !text-white" onClick={() => setMobileOpen(false)}><X size={18} /></button>
+        <div className="lg:hidden fixed inset-0 z-50 flex" role="dialog" aria-modal="true" aria-label="Navigation menu">
+          <button type="button" tabIndex={-1} aria-hidden="true" className="absolute inset-0 bg-black/60" onClick={() => setMobileOpen(false)} aria-label="Close navigation menu" />
+          <div ref={mobileDrawerRef} className="relative h-full">
+            <Sidebar id="mobile-navigation-drawer" onNavigate={() => setMobileOpen(false)} />
+            <button type="button" className="absolute top-4 -right-11 icon-btn !bg-black/40 !text-white" onClick={() => setMobileOpen(false)} aria-label="Close navigation menu" title="Close navigation menu"><X size={18} /></button>
           </div>
         </div>
       )}
 
-      <div className="flex-1 flex flex-col min-w-0">
+      <div className="flex-1 flex flex-col min-w-0" inert={mobileOpen ? true : undefined} aria-hidden={mobileOpen}>
         <header className="shrink-0 h-16 bg-surface/85 backdrop-blur border-b border-line flex items-center gap-3 px-4 sm:px-6 z-20 print:hidden">
-          <button className="icon-btn lg:hidden" onClick={() => setMobileOpen(true)} aria-label="Menu"><Menu size={18} /></button>
+          <button ref={mobileMenuButtonRef} type="button" className="icon-btn lg:hidden" onClick={() => setMobileOpen(true)} aria-label="Menu" aria-haspopup="dialog" aria-expanded={mobileOpen} aria-controls={mobileOpen ? 'mobile-navigation-drawer' : undefined}><Menu size={18} /></button>
           <div className="flex items-center gap-2.5 min-w-0">
             <span className="w-1 h-6 rounded-full bg-gradient-to-b from-violet-500 to-indigo-500" />
             <h1 className="font-display font-extrabold text-[15px] sm:text-[17px] text-ink truncate tracking-tight">{title}</h1>

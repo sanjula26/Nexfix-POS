@@ -18,6 +18,10 @@ const mainSource = fs.readFileSync(
   path.join(__dirname, '..', 'electron', 'main.cjs'),
   'utf8',
 );
+const crystalHelperSource = fs.readFileSync(
+  path.join(__dirname, '..', 'crystal-helper', 'Program.cs'),
+  'utf8',
+);
 
 test('packaged navigation trusts only the exact renderer entrypoint', () => {
   const rendererPath = path.resolve('/nexfix-test/app/dist/index.html');
@@ -186,4 +190,40 @@ test('clearing updater credentials preserves the separate cloud recovery credent
     version: 2,
     cloudUpdaterRecovery: 'encrypted-cloud-recovery',
   });
+});
+
+
+
+
+test('Crystal bridge IPC handlers reject untrusted renderers and do not expose arbitrary paths', () => {
+  for (const channel of ['crystal:status', 'crystal:export', 'crystal:preview']) {
+    const marker = "ipcMain.handle('" + channel + "'";
+    const start = mainSource.indexOf(marker);
+    assert.notEqual(start, -1, 'Missing Crystal IPC handler: ' + channel);
+    assert.match(mainSource.slice(start, start + 500), /isTrustedRenderer\(event\)/);
+  }
+  assert.match(mainSource, /dialog\.showSaveDialog/);
+  assert.match(crystalHelperSource, /CrystalReportViewer/);
+  assert.match(crystalHelperSource, /ExportToDisk/);
+  assert.match(crystalHelperSource, /Application\.Run\(form\)/);
+  assert.match(crystalHelperSource, /defaultTemplate/);
+  assert.match(crystalHelperSource, /CRYSTAL_RUNTIME_TOO_OLD/);
+  assert.match(crystalHelperSource, /minimumRuntimeVersion = GetString\(item, "minimumRuntimeVersion", 32\)/);
+  assert.match(crystalHelperSource, /MeetsTemplateRuntimeVersion\(runtimeFileVersion, defaultMinimumVersion, minimumRuntimeVersion\)/);
+  assert.match(crystalHelperSource, /MeetsTemplateRuntimeVersion\(GetRuntimeFileVersion\(\), GetString\(manifest, "minimumRuntimeVersion", 32\), minimumRuntimeVersion\)/);
+  assert.match(crystalHelperSource, /manifest baseline always applies/);
+  assert.match(mainSource, /availableReportIds\.includes\('\*'\)/);
+  assert.match(mainSource, /Object\.prototype\.hasOwnProperty\.call\(formats, format\)/);
+  assert.match(mainSource, /getCrystalTemplatesDirectory\(\)/);
+  assert.match(mainSource, /did not create a valid ' \+ selectedFormat\.label \+ ' file/);
+  assert.match(mainSource, /Crystal ' \+ selectedFormat\.label \+ ' export failed/);
+  assert.doesNotMatch(mainSource, /valid PDF file|Crystal PDF export failed/);
+  assert.doesNotMatch(mainSource, /payload\.templatesDirectory|payload\.outputPath|payload\.connectionString|payload\.sql/);
+});
+
+test('Crystal helper runs out of process with a bounded timeout and one active render', () => {
+  assert.match(mainSource, /spawn\(helperPath, \[\]/);
+  assert.match(mainSource, /CRYSTAL_HELPER_TIMEOUT_MS = 90 \* 1000/);
+  assert.match(mainSource, /let crystalRenderActive = false/);
+  assert.match(mainSource, /A Crystal report is already being generated/);
 });

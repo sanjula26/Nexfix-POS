@@ -10,6 +10,7 @@ import {
   Loader2, Eye, EyeOff, Lock, Star, BadgeDollarSign, Printer,
 } from 'lucide-react';
 import { usePOS } from '../lib/store';
+import { saleBusinessDateKey } from '../lib/utils';
 import { findCloudCustomerByPhone, getCloudShopId } from '../lib/cloudSync';
 import { SearchInput, Badge, Modal, Field } from '../components/ui';
 import ReceiptModal, { buildWhatsAppText } from '../components/ReceiptModal';
@@ -56,6 +57,7 @@ const PAYMENTS: { key: PaymentMethod; label: string; icon: React.ElementType }[]
   { key: 'cash', label: 'Cash', icon: Banknote },
   { key: 'card', label: 'Card', icon: CreditCard },
   { key: 'bank', label: 'Bank', icon: Landmark },
+  { key: 'online_transfer', label: 'Online Transfer', icon: ArrowLeftRight },
   { key: 'mobile', label: 'Mobile', icon: Smartphone },
   { key: 'credit', label: 'Credit', icon: HandCoins },
 ];
@@ -911,7 +913,7 @@ export default function POS() {
   }, { enabled: !adminPrompt, force: false });
 
   /* drawer figures */
-  const todaySales = state.sales.filter(s => dkey(s.date) === dkey(new Date()) && s.status !== 'refunded');
+  const todaySales = state.sales.filter(s => saleBusinessDateKey(s) === dkey(new Date()) && s.status !== 'refunded');
   const cashOf = (ss: typeof todaySales) => ss.reduce((a, s) => a + salePayments(s).filter(l => l.method === 'cash').reduce((x, l) => x + l.amount, 0), 0);
   const myToday = todaySales.filter(s => s.cashierId === user?.id);
   const myCash = cashOf(myToday);
@@ -919,7 +921,7 @@ export default function POS() {
   const expected = (session?.opening ?? state.settings.openingFloat) + (user?.role === 'cashier' ? myCash : cashOf(todaySales));
 
   const todayBills = useMemo(() => [...state.sales]
-    .filter(s => dkey(s.date) === dkey(new Date()))
+    .filter(s => saleBusinessDateKey(s) === dkey(new Date()))
     .sort((a, b) => +new Date(b.date) - +new Date(a.date)), [state.sales]);
 
   const reprintBills = useMemo(() => {

@@ -3,7 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { Banknote, CreditCard, Landmark, Smartphone, UserRound, ReceiptText, CheckCircle2, AlertTriangle, Printer, MessageCircle } from 'lucide-react';
 import { usePOS } from '../lib/store';
 import { EmptyState, Field, PageHeading, SearchInput } from '../components/ui';
-import { dkey, fmtDate, fmtDateTime, fmtRs, normalizeWhatsAppPhone, openWhatsAppLink } from '../lib/utils';
+import { dkey, fmtDate, fmtDateTime, fmtRs, PAYMENT_LABEL, normalizeWhatsAppPhone, openWhatsAppLink } from '../lib/utils';
 import { getDefaultBranchId, getPOSBranchId, hasMultipleCachedBranches } from '../lib/branchStock';
 import { getCloudShopId } from '../lib/cloudSync';
 import { getOpenCreditInvoiceBalance } from '../lib/customerCredit';
@@ -14,7 +14,8 @@ import type { PaymentMethod, PaymentLeg } from '../lib/types';
 const METHODS: Array<{ value: Exclude<PaymentMethod, 'credit'>; label: string; icon: typeof Banknote }> = [
   { value: 'cash', label: 'Cash', icon: Banknote },
   { value: 'card', label: 'Card', icon: CreditCard },
-  { value: 'bank', label: 'Bank / Online', icon: Landmark },
+  { value: 'bank', label: 'Bank', icon: Landmark },
+  { value: 'online_transfer', label: 'Online Transfer', icon: Landmark },
   { value: 'mobile', label: 'Mobile', icon: Smartphone },
 ];
 
@@ -27,7 +28,7 @@ function buildSettlementWhatsAppText(saved: { payment: import('../lib/customerCr
   if (settings.address) lines.push(settings.address);
   lines.push('', '*CREDIT PAYMENT RECEIPT / ණය ගෙවීම*', `Receipt: ${payment.id.slice(0, 12)}`, `Date: ${fmtDateTime(payment.date)}`, `Customer: ${saved.customerName}`, `Mobile: ${saved.customerPhone || '—'}`, `Cashier: ${saved.cashierName}`, '--------------------------------');
   if (saved.previousOutstanding !== undefined) lines.push(`Previous outstanding: ${money(saved.previousOutstanding)}`);
-  for (const leg of payment.methods || [{ method: payment.method, amount: payment.amount }]) lines.push(`Paid now (${leg.method.toUpperCase()}): ${money(leg.amount)}`);
+  for (const leg of payment.methods || [{ method: payment.method, amount: payment.amount }]) lines.push(`Paid now (${PAYMENT_LABEL[leg.method]}): ${money(leg.amount)}`);
   for (const allocation of payment.allocations || []) lines.push(`Bill ${allocation.billNo}: ${money(allocation.amount)} allocated`);
   if (saved.remainingBalance !== undefined) {
     lines.push('--------------------------------', `*REMAINING BALANCE: ${money(saved.remainingBalance)}*`);
@@ -108,7 +109,7 @@ export default function CreditSettle() {
       if (recentTo && day > recentTo) return false;
       if (!recentQuery) return true;
       const c = state.customers.find(x => x.id === p.customerId);
-      const searchable = [c?.name, c?.address, ...(p.allocations || []).map(a => a.billNo)]
+      const searchable = [p.id, c?.name, c?.address, ...(p.allocations || []).map(a => a.billNo)]
         .filter(Boolean).join(' ').toLocaleLowerCase();
       return searchable.includes(recentQuery) || matchesCreditPhoneDigits(c?.phone || '', recentQuery);
     })
@@ -150,6 +151,22 @@ export default function CreditSettle() {
     next.set('customer', nextCustomerId);
     next.set('sale', id);
     setSearchParams(next, { replace: true });
+  };
+
+  const printThermalCreditReceipt = () => {
+    const cleanup = () => setHistoryPrintOnly(false);
+    window.addEventListener('afterprint', cleanup, { once: true });
+    window.print();
+  };
+
+  const printCreditReceiptA4 = () => {
+    document.body.classList.add('printing-credit-payment-a4');
+    const cleanup = () => {
+      document.body.classList.remove('printing-credit-payment-a4');
+      setHistoryPrintOnly(false);
+    };
+    window.addEventListener('afterprint', cleanup, { once: true });
+    window.print();
   };
 
   const save = () => {
@@ -215,7 +232,7 @@ export default function CreditSettle() {
       {lastSaved && <>
         {!historyPrintOnly && <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-4 space-y-3">
           <div className="flex items-start gap-2"><CheckCircle2 size={19} className="text-emerald-600 mt-0.5" /><div className="min-w-0 flex-1"><div className="font-bold text-emerald-700">Settlement receipt ready</div><div className="text-sm text-sub">{lastSaved.customerName} · {fmtRs(lastSaved.payment.amount)} paid</div>{lastSaved.remainingBalance !== undefined && <><div className="text-sm font-semibold mt-1">Remaining balance: {fmtRs(lastSaved.remainingBalance)}</div>{lastSaved.remainingBalance <= 0.009 && <div className="text-xs font-extrabold text-emerald-700 mt-1">PAID IN FULL · BALANCE CLEARED</div>}</>}{lastSaved.remainingBalance === undefined && <div className="text-xs text-sub mt-1">Historical balance was not recorded; remaining balance is unavailable.</div>}</div></div>
-          <div className="flex flex-wrap gap-2"><button type="button" className="btn btn-primary" onClick={() => window.print()}><Printer size={15}/> Print settlement receipt</button><button type="button" className="btn !text-white" style={{background:'linear-gradient(135deg,#25d366,#128c7e)'}} onClick={() => { const phone = normalizeWhatsAppPhone(whatsappPhone); if (phone.length < 9 || phone.length > 15) { setWhatsappError('Enter a valid WhatsApp number including country code if needed.'); return; } setWhatsappError(''); openWhatsAppLink(phone, buildSettlementWhatsAppText(lastSaved, state.settings)); }}><MessageCircle size={15}/> WhatsApp settlement</button><button type="button" className="btn btn-soft" onClick={() => { setLastSaved(null); setHistoryPrintOnly(false); }}>Dismiss</button></div>
+          <div className="flex flex-wrap gap-2"><button type="button" className="btn btn-primary" onClick={printThermalCreditReceipt}><Printer size={15}/> Thermal receipt</button><button type="button" className="btn btn-soft" onClick={printCreditReceiptA4}><Printer size={15}/> A4 / Save PDF</button><button type="button" className="btn !text-white" style={{background:'linear-gradient(135deg,#25d366,#128c7e)'}} onClick={() => { const phone = normalizeWhatsAppPhone(whatsappPhone); if (phone.length < 9 || phone.length > 15) { setWhatsappError('Enter a valid WhatsApp number including country code if needed.'); return; } setWhatsappError(''); openWhatsAppLink(phone, buildSettlementWhatsAppText(lastSaved, state.settings)); }}><MessageCircle size={15}/> WhatsApp settlement</button><button type="button" className="btn btn-soft" onClick={() => { setLastSaved(null); setHistoryPrintOnly(false); }}>Dismiss</button></div>
           <div><label className="block text-xs font-semibold text-sub mb-1">Customer WhatsApp number (editable)</label><input className="input w-full" type="tel" inputMode="tel" value={whatsappPhone} onChange={e => {setWhatsappPhone(e.target.value); setWhatsappError('');}} placeholder="e.g. 0771234567 or +94771234567" />{whatsappError && <div className="text-xs text-rose-500 mt-1">{whatsappError}</div>}<div className="text-[11px] text-sub mt-1">WhatsApp opens with a prefilled message. Review and send it in WhatsApp.</div></div>
         </div>}
         <div className="print-area" style={{fontFamily:'ui-monospace, SFMono-Regular, Menlo, monospace'}}><div style={{width:'72mm',maxWidth:'72mm',padding:'4mm',background:'#fff',color:'#000',fontSize:'11px',lineHeight:1.45}}>
@@ -223,11 +240,21 @@ export default function CreditSettle() {
           <div style={{borderTop:'1px dashed #000',margin:'10px 0'}}/><div style={{textAlign:'center',fontWeight:800}}>CREDIT PAYMENT RECEIPT</div><div style={{textAlign:'center',fontWeight:700}}>ණය ගෙවීම</div>
           <div style={{marginTop:'8px'}}>Receipt: {lastSaved.payment.id.slice(0,12)}</div><div>Date: {fmtDateTime(lastSaved.payment.date)}</div><div>Customer: {lastSaved.customerName}</div><div>Mobile: {lastSaved.customerPhone || whatsappPhone || '—'}</div><div>Cashier: {lastSaved.cashierName}</div>
           <div style={{borderTop:'1px dashed #000',margin:'8px 0'}}/>{lastSaved.previousOutstanding !== undefined && <div>Previous outstanding: {fmtRs(lastSaved.previousOutstanding)}</div>}
-          {(lastSaved.payment.methods || [{method:lastSaved.payment.method,amount:lastSaved.payment.amount}]).map((leg,i)=><div key={i}>Paid ({leg.method.toUpperCase()}): {fmtRs(leg.amount)}</div>)}
+          {(lastSaved.payment.methods || [{method:lastSaved.payment.method,amount:lastSaved.payment.amount}]).map((leg,i)=><div key={i}>Paid ({PAYMENT_LABEL[leg.method]}): {fmtRs(leg.amount)}</div>)}
           {lastSaved.payment.allocations?.map((allocation,i)=><div key={i}>Bill {allocation.billNo}: {fmtRs(allocation.amount)} allocated</div>)}
           {lastSaved.remainingBalance !== undefined ? <><div style={{borderTop:'1px dashed #000',margin:'8px 0'}}/><div style={{fontWeight:900,fontSize:'13px'}}>REMAINING BALANCE</div><div style={{fontWeight:900,fontSize:'16px'}}>{fmtRs(lastSaved.remainingBalance)}</div>{lastSaved.remainingBalance <= 0.009 && <div style={{fontWeight:900,textAlign:'center',marginTop:'5px'}}>PAID IN FULL · BALANCE CLEARED</div>}</> : <div style={{marginTop:'8px',fontSize:'10px'}}>Remaining balance unavailable for this older settlement record.</div>}
           <div style={{borderTop:'1px dashed #000',margin:'8px 0'}}/><div style={{textAlign:'center'}}>Thank you! Please contact us if you need assistance.</div>{state.settings.phone && <div style={{textAlign:'center'}}>Contact: {state.settings.phone}</div>}
         </div></div>
+        <section className="credit-payment-print-area">
+          <header><div className="credit-payment-print-brand">{state.settings.shopName || 'NexFix POS'}</div><div>{state.settings.address || ''}</div><div>{state.settings.phone || ''} {state.settings.email || ''}</div><h1>CREDIT PAYMENT RECEIPT</h1><p>ණය ගෙවීමේ රිසිට්පත</p></header>
+          <div className="credit-payment-print-meta"><div><span>Receipt No.</span><strong>{lastSaved.payment.id.slice(0,12).toUpperCase()}</strong></div><div><span>Date & Time</span><strong>{fmtDateTime(lastSaved.payment.date)}</strong></div><div><span>Customer</span><strong>{lastSaved.customerName}</strong></div><div><span>Mobile</span><strong>{lastSaved.customerPhone || whatsappPhone || '—'}</strong></div><div><span>Received by</span><strong>{lastSaved.cashierName}</strong></div></div>
+          <h2>Payment allocation</h2>
+          <table><thead><tr><th>Original bill no.</th><th>Amount applied (Rs.)</th></tr></thead><tbody>{lastSaved.payment.allocations?.length ? lastSaved.payment.allocations.map((allocation,i)=><tr key={i}><td>{allocation.billNo}</td><td className="credit-payment-print-money">{fmtRs(allocation.amount)}</td></tr>) : <tr><td>Customer account / legacy balance</td><td className="credit-payment-print-money">{fmtRs(lastSaved.payment.amount)}</td></tr>}</tbody></table>
+          <div className="credit-payment-print-totals">{lastSaved.previousOutstanding !== undefined && <div><span>Previous outstanding</span><strong>{fmtRs(lastSaved.previousOutstanding)}</strong></div>}{(lastSaved.payment.methods || [{method:lastSaved.payment.method,amount:lastSaved.payment.amount}]).map((leg,i)=><div key={i}><span>Paid now — {PAYMENT_LABEL[leg.method]}</span><strong>{fmtRs(leg.amount)}</strong></div>)}<div className="credit-payment-print-grand"><span>Payment received</span><strong>{fmtRs(lastSaved.payment.amount)}</strong></div>{lastSaved.remainingBalance !== undefined && <div className="credit-payment-print-balance"><span>Remaining balance</span><strong>{fmtRs(lastSaved.remainingBalance)}</strong></div>}</div>
+          {lastSaved.payment.note && <p className="credit-payment-print-note">Note: {lastSaved.payment.note}</p>}
+          {lastSaved.remainingBalance !== undefined && lastSaved.remainingBalance <= 0.009 && <div className="credit-payment-print-paid">PAID IN FULL · BALANCE CLEARED</div>}
+          <footer>Thank you for your payment. Please keep this receipt for your records.{state.settings.phone ? ` Contact: ${state.settings.phone}` : ''}</footer>
+        </section>
       </>}
 
       <div className="grid grid-cols-1 xl:grid-cols-[1.1fr_0.9fr] gap-5 items-start">
@@ -275,7 +302,7 @@ export default function CreditSettle() {
           <div className="card overflow-hidden">
             <div className="p-4 border-b border-line space-y-3">
               <div><div className="font-bold">Recent credit collections</div><div className="text-xs text-sub mt-1">{customer ? `History for ${customer.name}` : 'Latest repayments across all customers'}</div></div>
-              <SearchInput value={recentSearch} onChange={value => { setRecentSearch(value); setVisibleRecentCount(5); }} placeholder="Search customer, mobile, address, bill no…" />
+              <SearchInput value={recentSearch} onChange={value => { setRecentSearch(value); setVisibleRecentCount(5); }} placeholder="Search receipt no., customer, mobile or bill no…" />
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <label className="text-xs text-sub">Date from<input className="input w-full mt-1" type="date" value={recentFrom} max={recentTo || undefined} onChange={e => { setRecentFrom(e.target.value); setVisibleRecentCount(5); }} /></label>
                 <label className="text-xs text-sub">Date to<input className="input w-full mt-1" type="date" value={recentTo} min={recentFrom || undefined} onChange={e => { setRecentTo(e.target.value); setVisibleRecentCount(5); }} /></label>
@@ -292,7 +319,7 @@ export default function CreditSettle() {
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0 flex-1">
                     <div className="text-sm font-semibold">{c?.name || 'Unknown customer'}</div>
-                    <div className="text-[11px] text-sub">{fmtDateTime(p.date)} · {p.by}</div>
+                    <div className="text-[11px] text-sub">Receipt #{p.id.slice(0, 12).toUpperCase()} · {fmtDateTime(p.date)} · {p.by}</div>
                     {c?.phone && <div className="text-[11px] text-sub">{c.phone}</div>}
                     {c?.address && <div className="text-[11px] text-sub">{c.address}</div>}
                     <div className="text-[11px] text-sub mt-1">{legs.map(x => `${x.method.toUpperCase()} ${fmtRs(x.amount)}`).join(' + ')}</div>
@@ -304,8 +331,14 @@ export default function CreditSettle() {
                         setLastSaved(receipt);
                         setWhatsappPhone(c?.phone || '');
                         setWhatsappError('');
-                        window.setTimeout(() => window.print(), 250);
+                        window.setTimeout(printThermalCreditReceipt, 250);
                       }}><Printer size={13}/> Reprint</button>
+                      <button type="button" className="btn btn-soft !text-xs" onClick={() => {
+                        setHistoryPrintOnly(true);
+                        setLastSaved(receipt);
+                        setWhatsappPhone(c?.phone || '');
+                        window.setTimeout(printCreditReceiptA4, 250);
+                      }}><Printer size={13}/> A4 / PDF</button>
                       <button type="button" className="btn btn-soft !text-xs" onClick={() => {
                         const entered = window.prompt('WhatsApp number (editable; include country code if needed):', c?.phone || '');
                         if (entered === null) return;

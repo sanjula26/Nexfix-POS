@@ -2,13 +2,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
   Package, Plus, Pencil, Trash2, Boxes, Banknote, AlertTriangle, Layers,
-  Barcode, Tag, Minus, ScanBarcode, ClipboardCheck, PackageCheck,
+  Barcode, Tag, Minus, ScanBarcode, ClipboardCheck, PackageCheck, Printer,
 } from 'lucide-react';
 import { usePOS } from '../lib/store';
 import { SearchInput, Badge, Modal, Field, EmptyState } from '../components/ui';
 import { fmtRs, fmtNum, uid, fmtDate } from '../lib/utils';
 import SearchableSelect from '../components/SearchableSelect';
 import type { Product, InventoryUnit } from '../lib/types';
+import { buildStockCatalogueRows } from '../lib/stockCatalogue';
 import { getCachedBranchStock, getCachedPOSDeviceBranchId, getPOSBranchId, hasCachedBranchStock, hasMultipleCachedBranches, isBranchStockCacheReady, isLocalMainStockReady } from '../lib/branchStock';
 import { ensureCloudShop, getCloudShopId, getCloudBranchStockQuantity, refreshCloudBranchStock, resolveCloudBranchId } from '../lib/cloudSync';
 import { getExpectedBranchQtyForStockAdjustment, validateBranchStockEdit } from '../lib/branchStockEditor';
@@ -216,6 +217,7 @@ export default function Inventory() {
     : FALLBACK_CATEGORIES;
   const cats = ['all', ...Array.from(new Set([...categoryOptions, ...state.products.map(p => p.category)]))];
   const units = state.products.reduce((a, p) => a + (stockFor(p) ?? 0), 0);
+  const catalogueRows = useMemo(() => buildStockCatalogueRows(state.products, product => stockFor(product as Product)), [state.products, stockFor]);
   const value = state.products.reduce((a, p) => a + (stockFor(p) ?? 0) * p.cost, 0);
   const retail = state.products.reduce((a, p) => a + (stockFor(p) ?? 0) * p.price, 0);
   const low = state.products.filter(p => stockFor(p) !== null && (stockFor(p) as number) <= p.reorderLevel).map(p => { const qty = stockFor(p) ?? 0; return { ...p, stock: qty, suggestedReorderQty: Math.max(0, p.reorderLevel * 2 - qty) }; });
@@ -509,6 +511,16 @@ export default function Inventory() {
 
   return (
     <div>
+      <section className="catalog-print-area">
+        <header className="catalog-print-header">
+          <div><div className="catalog-print-kicker">NEXFIX POS · INVENTORY CATALOGUE</div><h1>{state.settings.shopName || 'Shop'} — Full Stock List</h1><p>Selected POS branch · Generated {new Date().toLocaleString()}</p></div>
+          <div className="catalog-print-count">{catalogueRows.length} products</div>
+        </header>
+        <table><thead><tr><th>#</th><th>Product</th><th>Category</th><th>SKU / Code</th><th>Barcode</th><th>Qty</th><th className="catalog-price">Selling price (Rs.)</th><th>Status</th></tr></thead>
+          <tbody>{catalogueRows.map((item, index) => <tr key={item.id}><td>{index + 1}</td><td><strong>{item.name}</strong>{item.brand ? <small>{item.brand}</small> : null}</td><td>{item.category}</td><td>{item.sku || '—'}</td><td>{item.barcode || '—'}</td><td>{item.stock === null ? 'Not verified' : item.stock}</td><td className="catalog-price">{item.sellingPrice.toLocaleString('en-LK', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td><td>{item.status === 'out-of-stock' ? 'Out of stock' : item.status === 'low-stock' ? 'Low stock' : item.status === 'unavailable' ? 'Not verified' : 'In stock'}</td></tr>)}</tbody>
+        </table>
+        <footer>Customer-safe price list · Purchase cost and margin are not included · {state.settings.phone || ''}</footer>
+      </section>
       <div className="flex flex-wrap items-start justify-between gap-4 mb-6">
         <div>
           <Badge tone="blue" className="uppercase mb-2"><Layers size={11} /> Stock Control</Badge>
@@ -519,6 +531,7 @@ export default function Inventory() {
         </div>
         {!branchStockReady && <div className="rounded-xl border border-amber-300 bg-amber-50 text-amber-900 px-4 py-3 text-sm">{branchStockLoadMessage || (multipleBranches && selectedBranchId === 'local-main' ? 'This POS is not assigned to an active branch. Ask the shop admin to assign this PC before editing stock.' : 'Selected branch stock is not loaded. Connect online and reopen Inventory to refresh stock totals and adjustment actions.')}</div>}
         <div className="flex items-center gap-2.5">
+          <button type="button" className="btn btn-soft" disabled={!branchStockReady || !catalogueRows.length || catalogueRows.some(row => row.stock === null)} title={!branchStockReady ? 'Load and verify the selected branch stock before exporting.' : 'Print the complete active stock catalogue or choose Save as PDF.'} onClick={() => window.print()}><Printer size={15} /> Print / Save stock PDF</button>
           {can('act:manageStock') && (
             <>
               <button type="button" className="btn btn-soft" disabled={!branchStockReady} title={!branchStockReady ? (multipleBranches && selectedBranchId === 'local-main' ? 'This POS is not assigned to an active branch' : 'Load selected branch stock before stock take') : 'Stock take'} onClick={() => { setStockCounts(Object.fromEntries(state.products.filter(p => p.active && !p.trackImei && !p.trackSerial).map(p => [p.id, String(stockFor(p) ?? '')]))); setStockTakeOpen(true); }}>

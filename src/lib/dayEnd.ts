@@ -1,6 +1,6 @@
 import type { DaySession, PaymentLeg, POSState, Sale, PaymentMethod } from './types';
 import type { CustomerCreditPayment } from './customerCredit';
-import { dkey } from './utils';
+import { dkey, saleBusinessDateKey } from './utils';
 import { getCloudShopId } from './cloudSync';
 import { getDefaultBranchId } from './branchStock';
 import { getEffectiveOpeningFloat, sumEffectiveOpeningFloats } from './openingFloat';
@@ -16,6 +16,7 @@ export interface DayEndTotals {
   cash: number;
   card: number;
   bank: number;
+  online_transfer: number;
   mobile: number;
   creditSales: number;
   creditSettled: TenderTotals;
@@ -29,8 +30,8 @@ export interface DayEndTotals {
 }
 
 const money = (value: number) => Math.round((Number(value) || 0) * 100) / 100;
-const emptyTenders = (): TenderTotals => ({ cash: 0, card: 0, bank: 0, mobile: 0 });
-const METHODS = ['cash', 'card', 'bank', 'mobile'] as const;
+const emptyTenders = (): TenderTotals => ({ cash: 0, card: 0, bank: 0, online_transfer: 0, mobile: 0 });
+const METHODS = ['cash', 'card', 'bank', 'online_transfer', 'mobile'] as const;
 
 function belongsToSession(
   item: { cashierId?: string; cashierName?: string; by?: string; branchId?: string },
@@ -93,7 +94,7 @@ export function calculateDayEndTotals(
   session?: DaySession,
 ): DayEndTotals {
   const billedSales = state.sales.filter(sale =>
-    dkey(sale.date) === date &&
+    saleBusinessDateKey(sale) === date &&
     belongsToSession(sale, session) &&
     (sale.status === 'completed' || sale.status === 'exchanged' || sale.status === 'refunded'),
   );
@@ -125,7 +126,7 @@ export function calculateDayEndTotals(
     .map(refund => ({ amount: Math.max(0, Number(refund.amount) || 0), cashAmount: refund.cashAmount == null ? undefined : Math.max(0, Number(refund.cashAmount) || 0), method: refund.method || 'cash' })));
   // Compatibility for pre-upgrade records, which had no refund timestamp/event.
   for (const sale of state.sales) {
-    if (sale.status !== 'refunded' || (sale.refunds || []).length || dkey(sale.date) !== date) continue;
+    if (sale.status !== 'refunded' || (sale.refunds || []).length || saleBusinessDateKey(sale) !== date) continue;
     if (session && !belongsToSession(sale, session)) continue;
     allRefundEvents.push({ amount: Math.max(0, Number(sale.total) || 0), cashAmount: Math.max(0, Number(sale.total) || 0), method: 'cash' });
   }
@@ -174,12 +175,14 @@ export function calculateDayEndTotals(
     cash,
     card: money(tenders.card),
     bank: money(tenders.bank),
+    online_transfer: money(tenders.online_transfer),
     mobile: money(tenders.mobile),
     creditSales: money(creditSales),
     creditSettled: {
       cash: money(creditSettled.cash),
       card: money(creditSettled.card),
       bank: money(creditSettled.bank),
+      online_transfer: money(creditSettled.online_transfer),
       mobile: money(creditSettled.mobile),
     },
     creditSettledTotal: money(creditSettledTotal),

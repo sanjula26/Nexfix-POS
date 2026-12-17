@@ -7,7 +7,7 @@ import {
 import { useNavigate } from 'react-router-dom';
 import { usePOS } from '../lib/store';
 import { Badge, Modal, Field, Avatar, PageHeading } from '../components/ui';
-import { fmtRs, dkey } from '../lib/utils';
+import { fmtRs, dkey, saleBusinessDateKey } from '../lib/utils';
 import { calculateDayEndTotals, type DayEndTotals } from '../lib/dayEnd';
 import { getCloudShopId } from '../lib/cloudSync';
 import { getDefaultBranchId, getPOSBranchId } from '../lib/branchStock';
@@ -110,14 +110,14 @@ export default function CashierBalances() {
       const empty: DaySession = { id: 'preview-branch', branchId: selectedBranchId, cashierId: '', cashierName: '', date: today, opening: 0, closed: false };
       return calculateDayEndTotals(state, today, empty);
     }
-    const emptyTotals: DayEndTotals = { opening: 0, grossSales: 0, refunds: 0, cashRefunds: 0, netSales: 0, cash: 0, card: 0, bank: 0, mobile: 0, creditSales: 0, creditSettled: { cash: 0, card: 0, bank: 0, mobile: 0 }, creditSettledTotal: 0, expenses: 0, cashExpenses: 0, discounts: 0, expected: 0, bills: 0, averageTicket: 0 };
+    const emptyTotals: DayEndTotals = { opening: 0, grossSales: 0, refunds: 0, cashRefunds: 0, netSales: 0, cash: 0, card: 0, bank: 0, online_transfer: 0, mobile: 0, creditSales: 0, creditSettled: { cash: 0, card: 0, bank: 0, online_transfer: 0, mobile: 0 }, creditSettledTotal: 0, expenses: 0, cashExpenses: 0, discounts: 0, expected: 0, bills: 0, averageTicket: 0 };
     const totals = branchSessions.map(session => calculateDayEndTotals(state, today, session));
     const combined = totals.reduce((sum, item) => ({
       opening: sum.opening + item.opening, grossSales: sum.grossSales + item.grossSales, refunds: sum.refunds + item.refunds,
       cashRefunds: sum.cashRefunds + item.cashRefunds, netSales: sum.netSales + item.netSales,
-      cash: sum.cash + item.cash, card: sum.card + item.card, bank: sum.bank + item.bank, mobile: sum.mobile + item.mobile,
+      cash: sum.cash + item.cash, card: sum.card + item.card, bank: sum.bank + item.bank, online_transfer: sum.online_transfer + item.online_transfer, mobile: sum.mobile + item.mobile,
       creditSales: sum.creditSales + item.creditSales,
-      creditSettled: { cash: sum.creditSettled.cash + item.creditSettled.cash, card: sum.creditSettled.card + item.creditSettled.card, bank: sum.creditSettled.bank + item.creditSettled.bank, mobile: sum.creditSettled.mobile + item.creditSettled.mobile },
+      creditSettled: { cash: sum.creditSettled.cash + item.creditSettled.cash, card: sum.creditSettled.card + item.creditSettled.card, bank: sum.creditSettled.bank + item.creditSettled.bank, online_transfer: sum.creditSettled.online_transfer + item.creditSettled.online_transfer, mobile: sum.creditSettled.mobile + item.creditSettled.mobile },
       creditSettledTotal: sum.creditSettledTotal + item.creditSettledTotal, expenses: sum.expenses + item.expenses,
       cashExpenses: sum.cashExpenses + item.cashExpenses, discounts: sum.discounts + item.discounts, expected: sum.expected + item.expected,
       bills: sum.bills + item.bills,
@@ -181,7 +181,7 @@ export default function CashierBalances() {
     const { opening, confirmed } = parsedOpening;
     if (existing && confirmed && existing.openingConfirmed === true && existing.opening !== opening) {
       const cashierName = state.users.find(person => person.id === openFloatId)?.name || '';
-      const hasSales = state.sales.some(sale => dkey(sale.date) === today && sale.cashierId === openFloatId);
+      const hasSales = state.sales.some(sale => saleBusinessDateKey(sale) === today && sale.cashierId === openFloatId);
       const hasCashExpenses = state.expenses.some(expense => dkey(expense.date) === today && (expense.paymentMethod || 'cash') === 'cash' && expense.by === cashierName);
       if (hasSales || hasCashExpenses) {
         window.alert('Opening float cannot be changed after sales or cash expenses. Use the existing amount to confirm the opening float.');
@@ -294,6 +294,7 @@ export default function CashierBalances() {
     { label: 'Cash received', value: topTotals.cash, icon: Banknote, tone: 'sky' },
     { label: 'Card received', value: topTotals.card, icon: CreditCard, tone: 'blue' },
     { label: 'Bank received', value: topTotals.bank, icon: Landmark, tone: 'slate' },
+    { label: 'Online Transfer received', value: topTotals.online_transfer, icon: Landmark, tone: 'indigo' },
     { label: 'Mobile received', value: topTotals.mobile, icon: Smartphone, tone: 'violet' },
     { label: 'Credit sale balance due', value: topTotals.creditSales, icon: HandCoins, tone: 'amber' },
     { label: 'Credit settled today', value: topTotals.creditSettledTotal, icon: CheckCircle2, tone: 'emerald' },
@@ -416,7 +417,7 @@ export default function CashierBalances() {
           <div className="rounded-xl bg-raised p-3"><div className="text-[10px] uppercase text-faint">Total expenses</div><div className="font-bold num">{fmtRs(topTotals.expenses)}</div></div>
         </div>
         <p className="text-xs text-sub" title="Expected cash = opening float + cash received from today's sales + cash credit settlements − cash refunds/returns − cash expenses.">
-          <b>Expected cash formula:</b> Opening float + Cash sales received + Cash credit settled − Cash refunds/returns − Cash expenses. Card, bank, mobile, and credit balances are not drawer cash.
+          <b>Expected cash formula:</b> Opening float + Cash sales received + Cash credit settled − Cash refunds/returns − Cash expenses. Card, bank, online transfer, mobile, and credit balances are not drawer cash.
         </p>
       </div>
 

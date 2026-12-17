@@ -8,7 +8,13 @@ on:
     paths:
       - 'src/**'
       - 'tests/**'
+      - 'scripts/check-windows-compatibility.ps1'
+      - 'scripts/windows-compatibility-core.ps1'
+      - 'docs/WINDOWS_COMPATIBILITY.md'
       - 'electron/**'
+      - 'crystal-helper/**'
+      - 'crystal-reports/**'
+      - 'docs/CRYSTAL_REPORT_TEMPLATE_SCHEMA.md'
       - 'assets/nexfix-pos-icon.svg'
       - 'package.json'
       - 'package-lock.json'
@@ -96,6 +102,18 @@ jobs:
           }
           Write-Host 'Private Supabase retention PowerShell syntax verified.'
 
+      - name: Test Windows compatibility assessment matrix
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & "$env:GITHUB_WORKSPACE/tests/windows-compatibility-preflight.test.ps1"
+
+      - name: Run read-only Windows 10/11 compatibility preflight (CI host report-only)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & "$env:GITHUB_WORKSPACE/scripts/check-windows-compatibility.ps1" -ReportOnly
+
       - name: Validate local Windows test-build script syntax
         shell: pwsh
         run: |
@@ -156,6 +174,15 @@ jobs:
           if ($assetRefs.Count -eq 0) { throw 'No Vite asset references found in dist/index.html.' }
           if ($assetRefs | Where-Object { $_ -notmatch '^(?:\./)?assets/' }) { throw "Non-relative Electron asset URL found: $($assetRefs -join ', ')" }
 
+      - name: Build Crystal bridge (x64 .NET Framework 4.8)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          dotnet build crystal-helper/Nexfix.CrystalBridge.csproj -c Release --output crystal-helper/out/
+          if ($LASTEXITCODE -ne 0) { throw 'Crystal bridge build failed.' }
+          if (-not (Test-Path 'crystal-helper/out/Nexfix.CrystalBridge.exe')) { throw 'Crystal bridge executable was not produced.' }
+          Write-Host 'Crystal bridge compiled. SAP runtime is intentionally not installed on CI.'
+
       - name: Build installer and portable EXE (no publish)
         env:
           EP_GH_IGNORE_TIME: 'true'
@@ -165,6 +192,12 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
+          $packagedResources = Join-Path $PWD 'release/win-unpacked/resources'
+          $crystalHelper = Join-Path $packagedResources 'crystal-helper/Nexfix.CrystalBridge.exe'
+          $crystalManifest = Join-Path $packagedResources 'crystal-reports/templates/manifest.json'
+          if (-not (Test-Path $crystalHelper)) { throw 'Packaged Crystal bridge executable is missing from win-unpacked resources.' }
+          if (-not (Test-Path $crystalManifest)) { throw 'Packaged Crystal template manifest is missing from win-unpacked resources.' }
+          Write-Host 'Packaged Crystal helper and template manifest verified.'
           $files = @(Get-ChildItem -Path release -File)
           $exeFiles = @($files | Where-Object { $_.Extension -eq '.exe' })
           $installer = @($exeFiles | Where-Object { $_.Name -match '-installer\.exe$' })

@@ -5,13 +5,16 @@ import {
 import { usePOS } from '../lib/store';
 import { SearchInput, Badge, Modal, EmptyState, PageHeading, Avatar } from '../components/ui';
 import ReceiptModal, { buildWhatsAppText, getSaleTenderPayments } from '../components/ReceiptModal';
-import { fmtRs, fmtDateTime, fmtNum, PAYMENT_LABEL, periodRange, inRange, salePayments, salePaymentLabel, openWhatsAppLink, normalizeWhatsAppPhone } from '../lib/utils';
+import { fmtRs, fmtDateTime, fmtNum, PAYMENT_LABEL, periodRange, inRange, saleBusinessDateKey, DEFAULT_BUSINESS_TIMEZONE, salePayments, salePaymentLabel, openWhatsAppLink, normalizeWhatsAppPhone } from '../lib/utils';
 import type { Sale } from '../lib/types';
+import { isRevenueBearingSale } from '../lib/reporting';
+import { getEffectiveSystemStartDate } from '../lib/systemStart';
 
 type RangeKey = 'today' | 'custom' | 'week' | 'month' | 'all';
 
 export default function SalesHistory() {
   const { state, refundSale, can, user, approveBillReverse, rejectBillReverse } = usePOS();
+  const businessTimezone = state.settings.businessTimezone || DEFAULT_BUSINESS_TIMEZONE;
   const [search, setSearch] = useState('');
   const [range, setRange] = useState<RangeKey>('all');
   const [paymentFilter, setPaymentFilter] = useState('all');
@@ -31,19 +34,19 @@ export default function SalesHistory() {
   const rows = useMemo(() => {
     const q = search.trim().toLowerCase();
     const [a, b] = range === 'custom'
-      ? [customFrom ? new Date(customFrom + 'T00:00:00') : new Date(0), customTo ? new Date(customTo + 'T23:59:59.999') : new Date()]
-      : periodRange(range === 'all' ? 'all' : range);
+      ? periodRange('custom', { from: customFrom, to: customTo }, getEffectiveSystemStartDate(state, state.settings.systemStartDate, undefined, businessTimezone), businessTimezone)
+      : periodRange(range === 'all' ? 'all' : range, undefined, getEffectiveSystemStartDate(state, state.settings.systemStartDate, undefined, businessTimezone), businessTimezone);
     return [...state.sales]
       .sort((x, y) => +new Date(y.date) - +new Date(x.date))
       .filter(s => {
         const paymentMatches = paymentFilter === 'all' || s.payment === paymentFilter || (paymentFilter === 'credit' && s.total - s.amountPaid > 0.009) || salePayments(s).some(l => l.method === paymentFilter);
-        return inRange(s.date, [a, b]) && paymentMatches &&
+        return inRange(saleBusinessDateKey(s, businessTimezone), [a, b], businessTimezone) && paymentMatches &&
           (cashierFilter === 'all' || s.cashierId === cashierFilter) &&
           (!q || s.billNo.toLowerCase().includes(q) || s.customerName.toLowerCase().includes(q) || s.cashierName.toLowerCase().includes(q));
       });
-  }, [state.sales, search, range, paymentFilter, cashierFilter, customFrom, customTo]);
+  }, [state.sales, search, range, paymentFilter, cashierFilter, customFrom, customTo, state, businessTimezone]);
 
-  const revenue = rows.filter(s => s.status !== 'refunded' && s.status !== 'reversed').reduce((a, s) => a + s.total, 0);
+  const revenue = rows.filter(isRevenueBearingSale).reduce((a, s) => a + s.total, 0);
   const refunded = rows.filter(s => s.status === 'refunded').length;
   const reversed = rows.filter(s => s.status === 'reversed').length;
 
@@ -127,7 +130,7 @@ export default function SalesHistory() {
           <div className="flex flex-wrap gap-2 items-center">
             <SearchInput value={search} onChange={setSearch} placeholder="Search by bill #, customer, cashier..." className="flex-1 min-w-[240px] max-w-md" />
             <select className="input w-36" value={paymentFilter} onChange={e => setPaymentFilter(e.target.value)} aria-label="Filter by payment">
-              <option value="all">All payments</option><option value="cash">Cash</option><option value="card">Card</option><option value="bank">Bank</option><option value="mobile">Mobile</option><option value="credit">Credit</option>
+              <option value="all">All payments</option><option value="cash">Cash</option><option value="card">Card</option><option value="bank">Bank</option><option value="online_transfer">Online Transfer</option><option value="mobile">Mobile</option><option value="credit">Credit</option>
             </select>
             <select className="input w-44" value={cashierFilter} onChange={e => setCashierFilter(e.target.value)} aria-label="Filter by cashier">
               <option value="all">All cashiers</option>{cashiers.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
@@ -150,7 +153,7 @@ export default function SalesHistory() {
                 {rows.slice(0, limit).map(s => (
                   <tr key={s.id} className="hover:bg-raised/40 transition-colors">
                     <td className="td font-bold text-violet-500 whitespace-nowrap">{s.billNo}</td>
-                    <td className="td text-[12.5px] text-sub whitespace-nowrap"><span className="inline-flex items-center gap-1.5"><CalendarDays size={12} className="text-faint" />{fmtDateTime(s.date)}</span></td>
+                    <td className="td text-[12.5px] text-sub whitespace-nowrap"><span className="inline-flex items-center gap-1.5"><CalendarDays size={12} className="text-faint" />{fmtDateTime(s.date)}</span>{s.timeSource === 'offline_device_unverified' && <span className="block mt-1 text-[10px] text-amber-600">Offline time unverified</span>}{!s.timeSource && <span className="block mt-1 text-[10px] text-muted">Legacy time source unknown</span>}{s.clockAnomalyDetected && <span className="block mt-1 text-[10px] text-amber-600">Clock change detected</span>}</td>
                     <td className="td text-[13px] text-ink font-medium">{s.customerName}</td>
                     <td className="td">
                       <span className="inline-flex items-center gap-2"><Avatar name={s.cashierName} size={22} /><span className="text-[12.5px] text-sub">{s.cashierName.split(' ')[0]}</span></span>
@@ -197,7 +200,7 @@ export default function SalesHistory() {
       </div>
 
       {/* view bill */}
-      <Modal open={!!view} onClose={() => setView(null)} title={`Bill ${view?.billNo}`} sub={view ? fmtDateTime(view.date) : ''} wide>
+      <Modal open={!!view} onClose={() => setView(null)} title={`Bill ${view?.billNo}`} sub={view ? `${fmtDateTime(view.date)}${view.timeSource === 'offline_device_unverified' ? ' · Offline time unverified' : ''}${!view.timeSource ? ' · Legacy time source unknown' : ''}${view.clockAnomalyDetected ? ' · Clock change detected' : ''}` : ''} wide>
         {view && (
           <div className="space-y-4">
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">

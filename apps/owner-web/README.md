@@ -17,7 +17,7 @@ Separate, read-only browser app for single-shop cloud sales. It is isolated from
 - The app never accepts a shop ID from a URL or local storage. Sales queries filter by the resolved shop, and PostgreSQL RLS remains the security boundary.
 - Browser code uses only the public anon/publishable key; never put a service-role key in a `VITE_*` variable.
 - Dashboard and sales-report totals use public.get_owner_daily_sales, which returns shop-scoped daily aggregates rather than invoice rows. The database trigger maintains public.owner_daily_sales as sales sync inserts/updates/deletes rows; the RPC repairs the requested date window on read as a fallback.
-- Invoice listing defaults to the last 30 days and requests only id,bill_no,customer_name,total,created_at,status, 50 rows per page, with server-side pagination. CSV export exports the visible page; the report CSV exports daily aggregates.
+- Invoice listing defaults to the last 30 days and filters by the persisted shop `business_date`; it requests invoice fields plus event-time provenance metadata, 50 rows per page, with server-side pagination. CSV export exports the visible page; the report CSV exports daily aggregates.
 - No polling or background refresh loop: dashboard, invoice list, and report load once on entry; refresh/apply buttons are user-driven.
 - Daily aggregate date keys use Asia/Colombo, matching the default Owner Web timezone. If business timezone changes, update the database aggregation timezone and app configuration together.
 - Expected egress reduction: dashboard aggregate response is at most one small row per requested day (31 for month-to-date, plus a separate 5-invoice recent list), rather than downloading all matching invoice rows. Against the previous 10,000-row query cap, 31 aggregate rows are 99.69% fewer response rows; actual byte savings depend on row sizes and the number of sales. Database-side aggregation still reads the relevant sales range during the fallback refresh.
@@ -34,3 +34,6 @@ Run `npm install`, `npm run typecheck`, `npm run lint`, and `npm run build`. Dep
 ## Phase 5 — Distributor / super-admin
 
 **Skipped for now.** The connected production project currently has one shop and one active membership, and a multi-shop distributor business requirement has not been confirmed in the project record. No super-admin, tenant bootstrap, cross-shop support view or impersonation route is partially implemented. Revisit only if NexFix POS is explicitly being sold to many separate shops; use a separate test tenant to verify hard isolation and onboarding before enabling it. Normal Owner Web remains shop-scoped and unchanged.
+
+
+Invoice date note: the page uses `business_date` for shop-calendar filtering and shows offline event timestamps separately with an unverified-time label.
