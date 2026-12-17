@@ -792,7 +792,7 @@ ipcMain.handle('crystal:preview', async(event, payload)=>{
     const templatesDirectory = getCrystalTemplatesDirectory();
     const health = await runCrystalBridge({ action: 'health', templatesDirectory }, 15000);
     if(health.runtimeAvailable !== true) return { ok: false, error: 'SAP Crystal Reports x64 .NET runtime was not detected on this PC.' };
-    if(!Array.isArray(health.availableReportIds) || !health.availableReportIds.includes(reportId)){
+    if(!Array.isArray(health.availableReportIds) || (!health.availableReportIds.includes(reportId) && !health.availableReportIds.includes('*'))){
       return { ok: false, error: 'A reviewed Crystal .rpt template is not installed for this report yet.' };
     }
     const result = await runCrystalBridge({
