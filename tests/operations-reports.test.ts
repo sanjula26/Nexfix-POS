@@ -341,8 +341,8 @@ test('customer sales and returns profile separates invoice sales, refund events,
   assert.equal(rows[0].netSales, 850);
   assert.equal(rows[0].creditCollections, 150);
   assert.equal(rows[0].currentOutstanding, 700);
-  assert.equal(rows[0].lastPurchaseAt, '2026-12-03T10:00:00.000Z');
-  assert.equal(rows[0].lastCollectionAt, '2026-12-09T10:00:00.000Z');
+  assert.equal(rows[0].lastPurchaseAt, '2026-12-03');
+  assert.equal(rows[0].lastCollectionAt, '2026-12-09');
 });
 
 
