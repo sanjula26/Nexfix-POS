@@ -234,19 +234,20 @@ export default function CommandPalette() {
             <X size={14} />
           </button>
         </div>
-        <div id="command-palette-results" role="listbox" aria-label="Search results" className="max-h-[50vh] overflow-y-auto py-2">
-          {results.length === 0 ? (
-            <div className="px-4 py-8 text-center text-sm text-faint">No matches</div>
-          ) : (
-            results.map((item, i) => (
-              <button
+        {results.length === 0 ? (
+          <div role="status" aria-live="polite" className="px-4 py-8 text-center text-sm text-faint">No matches</div>
+        ) : (
+          <div id="command-palette-results" role="listbox" aria-label="Search results" className="max-h-[50vh] overflow-y-auto py-2">
+            {results.map((item, i) => (
+              <div
                 key={item.id}
-                type="button"
+                id={`command-result-${item.id}`}
                 role="option"
                 aria-selected={i === active}
-                className={`w-full flex items-center gap-3 px-4 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-violet-500 ${
+                className={`w-full flex items-center gap-3 px-4 py-2.5 text-left transition-colors cursor-pointer ${
                   i === active ? 'bg-violet-500/10 text-ink' : 'text-sub hover:bg-raised'
                 }`}
+                onMouseDown={event => event.preventDefault()}
                 onMouseEnter={() => setActive(i)}
                 onClick={() => go(item)}
               >
