@@ -151,10 +151,10 @@ select set_config(
 );
 
 select throws_ok(
-  $select public.register_pos_device(
+  $$select public.register_pos_device(
     'a2100000-0000-4000-8000-000000000001',
     'ci-device-write-throttle'
-  )$,
+  )$$,
   'P0001',
   'POS device is already registered to another user',
   'another active shop member cannot take over a registered device'
@@ -172,10 +172,10 @@ where shop_id = 'a2100000-0000-4000-8000-000000000001'
   and device_id = 'ci-device-write-throttle';
 
 select lives_ok(
-  $select public.register_pos_device(
+  $$select public.register_pos_device(
     'a2100000-0000-4000-8000-000000000001',
     'ci-device-write-throttle'
-  )$,
+  )$$,
   'registration does not clear revocation metadata'
 );
 
