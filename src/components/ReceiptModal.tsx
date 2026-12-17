@@ -20,6 +20,7 @@ export function getSaleTenderPayments(sale: Sale) {
 
 export function ReceiptSheet({ sale, forPrint }: { sale: Sale; forPrint?: boolean }) {
   const { state } = usePOS(); const st = state.settings;
+  const termsAndPolicy = sale.termsAndPolicy?.trim() || st.invoiceTerms?.trim();
   const customer = sale.customerId ? state.customers.find(item => item.id === sale.customerId) : undefined;
   return <div className={forPrint ? 'print-area' : 'w-full'} style={{ fontFamily: 'JetBrains Mono, ui-monospace, monospace' }}><div className={`${forPrint ? 'w-[72mm]' : 'w-full'} bg-white text-black p-5 text-[12px] leading-relaxed`}>
     <div className="text-center break-words"><div className="flex justify-center mb-1.5">{isValidReceiptLogoDataUrl(st.receiptLogoDataUrl) ? <img src={st.receiptLogoDataUrl} alt={`${st.shopName} logo`} className="max-w-[34mm] max-h-[16mm] object-contain" /> : <span className="w-8 h-8 rounded-lg bg-black text-white flex items-center justify-center"><Globe size={15} /></span>}</div><div className="font-bold text-[15px] tracking-wide">{st.shopName.toUpperCase()}</div>{st.tagline && <div className="text-[9px] font-semibold">{st.tagline}</div>}{st.address && <div className="text-[10px]">{st.address}</div>}{st.phone && <div className="text-[10px]">Tel: {st.phone}</div>}{st.email && <div className="text-[10px]">{st.email}</div>}</div>
@@ -27,7 +28,7 @@ export function ReceiptSheet({ sale, forPrint }: { sale: Sale; forPrint?: boolea
     {sale.note && <><div className="border-t border-dashed border-black my-3" /><div className="text-[10px]"><span className="font-bold">Note:</span> {sale.note}</div></>}
     <div className="border-t border-dashed border-black my-3" /><table className="w-full text-[11px]"><thead><tr className="text-left"><th className="font-bold pb-1">Item</th><th className="font-bold pb-1 text-center">Qty</th><th className="font-bold pb-1 text-right">Amount</th></tr></thead><tbody>{sale.items.map((it,i)=><tr key={i}><td className="pr-2 py-0.5 align-top">{it.name}<div className="text-[9px] opacity-70">@ {fmtRs(it.price)}{it.discount ? ` · line disc -${fmtRs(it.discount,false)}` : ''}</div>{it.imeis?.length ? <div className="text-[9px] opacity-80">IMEI: {it.imeis.join(', ')}</div> : null}{it.serials?.length ? <div className="text-[9px] opacity-80">S/N: {it.serials.join(', ')}</div> : null}{it.warrantyMonths ? <div className="text-[9px] opacity-80">Warranty: {it.warrantyMonths} mo</div> : null}</td><td className="text-center align-top py-0.5">{it.qty}</td><td className="text-right align-top py-0.5">{(it.price*it.qty-(it.discount||0)).toLocaleString()}</td></tr>)}</tbody></table>
     <div className="border-t border-dashed border-black my-3" /><div className="space-y-0.5 text-[11px]"><div className="flex justify-between"><span>Subtotal</span><span>{sale.items.reduce((a,i)=>a+i.price*i.qty-(i.discount||0),0).toLocaleString('en-US',{minimumFractionDigits:2})}</span></div>{sale.discount>0&&<div className="flex justify-between"><span>Discount</span><span>- {fmtRs(sale.discount,false)}</span></div>}{(sale.tradeIn?.value || 0)>0&&<div className="flex justify-between"><span>Trade-in</span><span>- {fmtRs(sale.tradeIn?.value || 0,false)}</span></div>}{sale.tax>0&&<div className="flex justify-between"><span>Tax</span><span>{fmtRs(sale.tax,false)}</span></div>}{(sale.shipping||0)>0&&<div className="flex justify-between"><span>Delivery / other</span><span>{fmtRs(sale.shipping||0,false)}</span></div>}{(sale.pointsRedeemed||0)>0&&<div className="flex justify-between"><span>Points ({sale.pointsRedeemed} × Rs. {Math.max(0, Number(st.loyaltyPointValue ?? POINT_VALUE))})</span><span>- {fmtRs((sale.pointsRedeemed||0)*Math.max(0, Number(st.loyaltyPointValue ?? POINT_VALUE)),false)}</span></div>}<div className="flex justify-between font-bold text-[14px] pt-1"><span>TOTAL</span><span>{fmtRs(sale.total,false)}</span></div>{getSaleTenderPayments(sale).length>0?getSaleTenderPayments(sale).map((l,i)=><div key={i} className="flex justify-between"><span>Paid ({PAYMENT_LABEL[l.method]})</span><span>{fmtRs(l.amount,false)}</span></div>):<div className="flex justify-between"><span>Paid</span><span>{fmtRs(sale.amountPaid,false)}</span></div>}{sale.change>0&&<div className="flex justify-between"><span>Change</span><span>{fmtRs(sale.change,false)}</span></div>}{sale.total-sale.amountPaid>0.009&&<div className="flex justify-between font-bold"><span>Balance due (Credit)</span><span>{fmtRs(sale.total-sale.amountPaid,false)}</span></div>}{(sale.pointsEarned||0)>0&&<div className="flex justify-between text-[10px]"><span>Loyalty points earned</span><span>+{sale.pointsEarned} pts</span></div>}</div>
-    {st.invoiceTerms?.trim() && <><div className="border-t border-dashed border-black my-3" /><div className="text-[9px] leading-snug whitespace-pre-wrap"><b>Terms &amp; Policy:</b> {st.invoiceTerms.trim()}</div></>}
+    {termsAndPolicy && <><div className="border-t border-dashed border-black my-3" /><div className="text-[9px] leading-snug whitespace-pre-wrap"><b>Terms &amp; Policy:</b> {termsAndPolicy}</div></>}
     <div className="border-t border-dashed border-black my-3" /><div className="text-center text-[10px] space-y-1"><div>{st.receiptFooter}</div><div className="opacity-70">Powered by NEXFIX POS v{APP_VERSION}</div></div>
   </div></div>;
 }
@@ -98,10 +99,11 @@ export function buildWhatsAppText(sale: Sale, shop: { shopName: string; tagline?
   }
 
   if (sale.note) lines.push(`Note: ${sale.note}`);
-  if (shop.invoiceTerms?.trim()) {
+  const termsAndPolicy = sale.termsAndPolicy?.trim() || shop.invoiceTerms?.trim();
+  if (termsAndPolicy) {
     lines.push('');
     lines.push('*TERMS & POLICY*');
-    lines.push(shop.invoiceTerms.trim());
+    lines.push(termsAndPolicy);
   }
   lines.push('--------------------------------');
   lines.push('Thank you for shopping with us!');
