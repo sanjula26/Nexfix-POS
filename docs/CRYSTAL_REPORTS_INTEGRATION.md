@@ -1,6 +1,6 @@
 # NexFix POS — SAP Crystal Reports integration plan
 
-Status: **preflight / dependency identification** (2026-12-15). This document does not claim that Crystal Reports is integrated.
+Status: **implementation in progress** (2026-12-17). The x64 .NET Framework 4.8 bridge, Electron IPC, viewer/export paths, runtime detection and Windows packaging are implemented on the report feature branch. A real .rpt template and Crystal-runtime acceptance tests are still outstanding.
 
 ## Owner-provided dependency
 
@@ -188,3 +188,37 @@ References:
 - https://pages.community.sap.com/topics/crystal-reports/visual-studio
 - https://userapps.support.sap.com/sap/support/knowledge/en/2977776
 - https://help.sap.com/docs/SAP_CRYSTAL_REPORTS%2C_DEVELOPER_VERSION_FOR_MICROSOFT_VISUAL_STUDIO/0d6684e153174710b8b2eb114bb7f843/45b2712e6e041014910aba7db0e91070.html
+
+
+## Owner direction and current implementation checkpoint — 2026-12-17
+
+The owner has confirmed that there is no separate development PC yet and will purchase one based on the project recommendation. The immediate compatibility target is **Visual Studio 2022 Community + SAP Crystal Reports for Visual Studio SP32 x64 developer installer**, because the existing shop installations are reported as SP32 build **13.0.32.4286**. This 2026-12-17 owner direction supersedes the earlier proposal to use VS2026 + SP40 for the first template authoring pass. Do not install SP40 or upgrade shop PCs as part of this phase.
+
+The owner-provided filename is **CRforVS13SP32_0-80007712.exe**. Because the filename does not include the **64** marker used by SAP's VS2022-and-above package naming, treat it as an unverified installer candidate; do not assume it is the correct VS2022 x64 developer package. SAP documents a separate **CrystalReportsForVisualStudio64** developer installer for Visual Studio 2022. Obtain the SP32 64-bit developer EXE from SAP's official Crystal Reports for Visual Studio download page. The x64 runtime MSI is a separate deployment package; do not use the MSI as a substitute for the developer EXE.
+
+Visual Studio is for the dedicated report-authoring/development PC only. Shop POS PCs must **not** receive Visual Studio or the developer installer. They need only the matching SAP Crystal Reports .NET Framework **64-bit SP32 runtime** when NexFix deployment requires it. Existing shop PCs that already have runtime 13.0.32.4286 should not be modified until compatibility checks are completed.
+
+Current implementation on feature/report-intelligence-foundation-20261207:
+- crystal-helper/ contains the x64 .NET Framework 4.8 helper, with runtime assemblies loaded from the installed SAP runtime rather than committed/bundled proprietary SAP DLLs.
+- crystal-reports/NexfixCrystalData.xsd and crystal-reports/templates/manifest.json define the stable generic report schema and template allowlist. The actual binary nexfix-report-table-v1.rpt is not yet authored.
+- Electron main/preload expose narrow Crystal status/export/native-viewer methods; the helper validates request shape, table/column types, size limits, report IDs, template paths and output format.
+- Supported initial Crystal exports are PDF, Excel 97-2003, RTF and Word 97-2003; the native Crystal viewer supplies its own navigation/print/export controls.
+- The helper now checks each explicitly mapped template's minimum runtime version at resolution time, not only in the UI availability list.
+
+Exact-head verification before the latest runtime-compatibility hardening: Windows Desktop Build No Publish [49980887242](https://github.com/sanjula26/Nexfix-POS/actions/runs/49980887242) and Windows Desktop QA No Publish [49980887219](https://github.com/sanjula26/Nexfix-POS/actions/runs/49980887219) both succeeded for commit 07293427d488ca096000de13e69a4403722070e6. The bridge compiled, x64 installer and portable EXE packaging completed, checksum generation passed, and QA completed without failed steps. The logs show 169 lint warnings and zero lint errors. Public-repository artifact upload was skipped; the EXEs are not downloadable from those runs. Code signing is not configured, so the built EXEs are unsigned. The build version is 3.0.6 and must not be published until reconciled with the installed/updater version labels.
+
+A follow-up hardening change on 2026-12-17 added enforcement of per-template minimumRuntimeVersion inside the helper itself and corrected the unsupported-action message to include preview. A regression assertion was added. New exact-head CI is required for this latest commit before treating that hardening change as verified.
+
+Remaining Crystal acceptance gates:
+1. Obtain and verify the correct VS2022-compatible SP32 x64 developer installer and matching x64 runtime package.
+2. On the dedicated development PC, install Visual Studio 2022 Community (not Express), then install the SAP SP32 x64 developer EXE as Administrator. Do not install these on a shop POS PC.
+3. Author nexfix-report-table-v1.rpt against NexfixCrystalData.xsd with ReportHeader and ReportRows.
+4. Test real runtime loading, native viewer, page navigation, print, PDF, XLS, RTF and DOC output; check Sinhala/English Unicode, currency/date formats, empty results, long rows and report date/branch filters.
+5. Only after successful real-runtime tests can Crystal be marked complete. The GitHub Windows runner does not have SAP Crystal runtime, so compile/package CI alone cannot prove .rpt rendering.
+
+Official references:
+- SAP compatibility/download matrix: https://help.sap.com/docs/support_content/crystalreports/3354091173.html
+- SAP VS2022/SP32 x64 installer guidance: https://userapps.support.sap.com/sap/support/knowledge/en/3204647
+- SAP developer installer vs runtime MSI: https://userapps.support.sap.com/sap/support/knowledge/en/2977776
+- SAP official software download portal: https://origin.softwaredownloads.sap.com/public/site/index.html
+- Microsoft VS2022 release history: https://learn.microsoft.com/en-us/visualstudio/releases/2022/release-history
