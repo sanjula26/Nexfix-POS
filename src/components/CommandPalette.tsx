@@ -235,7 +235,10 @@ export default function CommandPalette() {
           </button>
         </div>
         {results.length === 0 ? (
-          <div role="status" aria-live="polite" className="px-4 py-8 text-center text-sm text-faint">No matches</div>
+          <>
+            <div id="command-palette-results" role="listbox" aria-label="Search results" className="max-h-[50vh] overflow-y-auto py-2" />
+            <div role="status" aria-live="polite" className="px-4 py-8 text-center text-sm text-faint">No matches</div>
+          </>
         ) : (
           <div id="command-palette-results" role="listbox" aria-label="Search results" className="max-h-[50vh] overflow-y-auto py-2">
             {results.map((item, i) => (
