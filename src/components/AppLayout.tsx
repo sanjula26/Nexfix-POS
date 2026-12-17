@@ -189,7 +189,8 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
                   current.includes(g.name) ? current.filter(name => name !== g.name) : [...current, g.name]
                 )}
                 aria-expanded={isExpanded}
-                className="flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left transition-colors hover:bg-white/[0.06] focus:outline-none focus:ring-2 focus:ring-violet-300/60"
+                aria-controls={`nav-group-${g.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`}
+                className="flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left transition-colors hover:bg-white/[0.06] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-300/60"
               >
                 {isExpanded ? <ChevronDown size={14} className="shrink-0 text-violet-300" /> : <ChevronRight size={14} className="shrink-0 text-[#8f93bd]" />}
                 <span className="flex-1 text-[10px] font-bold uppercase tracking-[0.14em] text-[#9da2ca]">{g.name}</span>
@@ -199,7 +200,7 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
                 )}
               </button>
               {isExpanded && (
-                <div className="space-y-1 pb-1">
+                <div id={`nav-group-${g.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`} className="space-y-1 pb-1">
                   {g.items.map(item => (
                     <NavLink
                       key={item.to}
