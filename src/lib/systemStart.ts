@@ -1,6 +1,15 @@
-const dateKey = (date: Date): string => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+const DEFAULT_TIMEZONE = 'Asia/Colombo';
+const dateKey = (date: Date, timezone = DEFAULT_TIMEZONE): string => {
+  try {
+    const parts = new Intl.DateTimeFormat('en-CA', { timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(date);
+    const get = (type: string) => parts.find(part => part.type === type)?.value || '';
+    return `${get('year')}-${get('month')}-${get('day')}`;
+  } catch {
+    return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}-${String(date.getUTCDate()).padStart(2, '0')}`;
+  }
+};
 
-type DatedRecord = { date?: string; createdAt?: string; receivedAt?: string };
+type DatedRecord = { date?: string; businessDate?: string; businessTimezone?: string; createdAt?: string; receivedAt?: string };
 type SystemStartState = Partial<{
   sales: DatedRecord[];
   purchases: DatedRecord[];
@@ -27,7 +36,7 @@ export function isValidDateKey(value: unknown): value is string {
  * The result is persisted by the state migration so deleting old rows later
  * cannot silently move the reporting start date forward.
  */
-export function deriveSystemStartDate(state: SystemStartState, fallback = new Date()): string {
+export function deriveSystemStartDate(state: SystemStartState, fallback = new Date(), timezone = DEFAULT_TIMEZONE): string {
   const values: string[] = [];
   const add = (records?: DatedRecord[], field: keyof DatedRecord = 'date') => {
     for (const record of records || []) {
@@ -38,7 +47,18 @@ export function deriveSystemStartDate(state: SystemStartState, fallback = new Da
     }
   };
 
-  add(state.sales);
+  for (const sale of state.sales || []) {
+    if (isValidDateKey(sale.businessDate)) {
+      values.push(sale.businessDate);
+      continue;
+    }
+    if (typeof sale.date !== 'string') continue;
+    const raw = sale.date.trim();
+    const key = isValidDateKey(raw.slice(0, 10))
+      ? raw.slice(0, 10)
+      : dateKey(new Date(raw), sale.businessTimezone || timezone);
+    if (isValidDateKey(key)) values.push(key);
+  }
   add(state.purchases);
   add(state.expenses);
   add(state.products, 'createdAt');
@@ -51,14 +71,14 @@ export function deriveSystemStartDate(state: SystemStartState, fallback = new Da
   add(state.grns);
 
   values.sort();
-  return values[0] || dateKey(fallback);
+  return values[0] || dateKey(fallback, timezone);
 }
 
 /**
  * Include newly imported historical rows without ever moving an established
  * reporting start date forward when old rows are later deleted.
  */
-export function getEffectiveSystemStartDate(state: SystemStartState, persisted: unknown, fallback = new Date()): string {
-  const derived = deriveSystemStartDate(state, fallback);
+export function getEffectiveSystemStartDate(state: SystemStartState, persisted: unknown, fallback = new Date(), timezone = DEFAULT_TIMEZONE): string {
+  const derived = deriveSystemStartDate(state, fallback, timezone);
   return isValidDateKey(persisted) && persisted < derived ? persisted : derived;
 }
