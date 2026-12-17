@@ -65,7 +65,7 @@ test('Report Center date range memo only tracks date-bearing data and system-sta
   ]) {
     assert.ok(reports.includes(dependency), 'system start date must refresh when ' + dependency + ' changes');
   }
-  assert.ok(reports.includes('[period, custom, reportSystemStartDate]'));
+  assert.ok(reports.includes('[period, custom, reportSystemStartDate, businessTimezone]'));
   assert.ok(!reports.includes('[period, custom, state]'), 'unrelated POS state updates must not invalidate the date range memo');
 });
 
@@ -77,7 +77,9 @@ test('daily analytics chart is windowed while the workbook retains the full dail
   assert.ok(reports.includes('rows: daily.map('), 'XLSX daily summary must include all selected dates');
   assert.ok(series.includes('const currentByDay = aggregate(sales)'));
   assert.ok(!series.includes("from './utils'"), 'daily helper must stay self-contained for Node strip-types tests');
-  assert.ok(series.includes('const asOfDay = new Date(asOf.getFullYear()'), 'daily chart must stop at the current local calendar day');
+  assert.ok(series.includes('const asOfKey = businessDateKey(asOf, timezone)'), 'daily chart must stop at the current shop business day');
+  assert.ok(series.includes('currentKey > asOfKey'), 'daily chart must not show future business dates');
+  assert.ok(series.includes('new Date(Date.UTC(year, month - 1, day + index))'), 'daily chart must use host-timezone-independent calendar-day arithmetic');
   assert.ok(!series.includes('sales.filter('), 'daily aggregation must not rescan all sales for every day');
 });
 
