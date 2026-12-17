@@ -240,7 +240,8 @@ test('summary dashboard date windows use the selected shop timezone, not the Win
   const previousTimezone = process.env.TZ;
   process.env.TZ = 'America/Los_Angeles';
   try {
-    const now = new Date('2026-12-17T02:00:00.000Z');
+    const now = new Date();
+    const nowIso = now.toISOString();
     const shopToday = businessDateKey(now, 'Asia/Colombo');
     const laToday = businessDateKey(now, 'America/Los_Angeles');
     const [shopStart, shopEnd] = periodRange('today', undefined, undefined, 'Asia/Colombo');
@@ -249,8 +250,8 @@ test('summary dashboard date windows use the selected shop timezone, not the Win
     assert.equal(shopEnd.toISOString().slice(0, 10), shopToday);
     assert.equal(laStart.toISOString().slice(0, 10), laToday);
     assert.equal(laEnd.toISOString().slice(0, 10), laToday);
-    assert.equal(inRange('2026-12-17T02:00:00.000Z', [laStart, laEnd], 'America/Los_Angeles'), true);
-    assert.equal(inRange('2026-12-17T02:00:00.000Z', [shopStart, shopEnd], 'Asia/Colombo'), true);
+    assert.equal(inRange(nowIso, [laStart, laEnd], 'America/Los_Angeles'), true);
+    assert.equal(inRange(nowIso, [shopStart, shopEnd], 'Asia/Colombo'), true);
   } finally {
     if (previousTimezone === undefined) delete process.env.TZ;
     else process.env.TZ = previousTimezone;
