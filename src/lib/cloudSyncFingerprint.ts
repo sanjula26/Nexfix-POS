@@ -30,3 +30,32 @@ export function buildNormalizedCatalogSyncFingerprint(state: NormalizedCatalogSy
     ]),
   });
 }
+
+
+export type NormalizedCatalogSyncResult = {
+  ok: boolean;
+  error?: string;
+  customerIdMap?: Record<string, string>;
+};
+
+/**
+ * Memoize equivalent catalog reconciliations within one offline queue flush.
+ * Transient failures are deliberately not cached so the next queued operation
+ * can retry; the expected admin-only skip is stable for the current session.
+ */
+export function createNormalizedCatalogSyncCache<Result extends NormalizedCatalogSyncResult>() {
+  const entries = new Map<string, Result>();
+  const keyFor = (shopId: string, state: NormalizedCatalogSyncState) =>
+    `${shopId}:${buildNormalizedCatalogSyncFingerprint(state)}`;
+
+  return {
+    get(shopId: string, state: NormalizedCatalogSyncState): Result | undefined {
+      return entries.get(keyFor(shopId, state));
+    },
+    remember(shopId: string, state: NormalizedCatalogSyncState, result: Result): void {
+      if (result.ok || result.error === 'Catalog sync requires admin or manager access') {
+        entries.set(keyFor(shopId, state), result);
+      }
+    },
+  };
+}

@@ -3,6 +3,7 @@ import type { InventoryUnit, Product, Purchase } from './types';
 import { idbAcknowledgeQueue, idbEnqueue, idbListQueue, idbLoadState } from './db';
 import { getMachineIdentity } from './machine';
 import { getClientTimeZone, DEFAULT_BUSINESS_TIMEZONE } from './utils';
+import { createNormalizedCatalogSyncCache } from './cloudSyncFingerprint';
 import { completeSaleAtomic, addInventoryUnitsAtomic, deleteInventoryUnitAtomic, adjustBranchStockAtomic, resolveCloudSalesmanId, registerTradeInAtomic, processSaleReturnAtomic, resolveSaleReturnLines, syncStateSnapshot, downloadStateSnapshot, ensureCloudShop, syncNormalizedCatalog, requestSaleReversal, approveSaleReversal, rejectSaleReversal, receivePurchaseAtomic, processRepairDeliveryAtomic } from './cloudSync';
 
 export type Connectivity = 'online' | 'offline' | 'unknown';
@@ -94,6 +95,17 @@ export function flushSyncQueue():Promise<{flushed:number;pending:number;synced:b
     let flushed=0;
     const acknowledged:string[]=[];
     const state=await idbLoadState();
+    const catalogSyncCache = createNormalizedCatalogSyncCache<Awaited<ReturnType<typeof syncNormalizedCatalog>>>();
+    const syncCatalogOnce = async (
+      catalogState: Parameters<typeof syncNormalizedCatalog>[0],
+      shopId: string,
+    ) => {
+      const cached = catalogSyncCache.get(shopId, catalogState);
+      if (cached) return cached;
+      const result = await syncNormalizedCatalog(catalogState, shopId);
+      catalogSyncCache.remember(shopId, catalogState, result);
+      return result;
+    };
 
     for(const op of ops){
       if(op.type==='inventory_unit_delete'){
@@ -102,7 +114,7 @@ export function flushSyncQueue():Promise<{flushed:number;pending:number;synced:b
           const shop=await ensureCloudShop('Nexfix Shop');
           if(!shop.ok || !shop.shopId) break;
           if(state){
-            const catalog=await syncNormalizedCatalog({...state,units:[]},shop.shopId);
+            const catalog=await syncCatalogOnce({...state,units:[]},shop.shopId);
             if(!catalog.ok) break;
           }
           const restored=await addInventoryUnitsAtomic({shopId:shop.shopId,branchId:parsed.branchId,deviceId:parsed.deviceId,units:[parsed.unit]});
@@ -123,7 +135,7 @@ export function flushSyncQueue():Promise<{flushed:number;pending:number;synced:b
             const additions=new Map<string,number>();
             for(const unit of parsed.units||[]) if(newIds.has(unit.id)) additions.set(unit.productId,(additions.get(unit.productId)||0)+1);
             const bootstrapState={...state,units:[],products:state.products.map(product=>({...product,stock:Math.max(0,product.stock-(additions.get(product.id)||0))}))};
-            const catalog=await syncNormalizedCatalog(bootstrapState,shop.shopId);
+            const catalog=await syncCatalogOnce(bootstrapState,shop.shopId);
             if(!catalog.ok) break;
           }
           const result=await addInventoryUnitsAtomic({...parsed,shopId:shop.shopId});
@@ -139,12 +151,12 @@ export function flushSyncQueue():Promise<{flushed:number;pending:number;synced:b
           if(!shop.ok || !shop.shopId) break;
           if(parsed.baseProduct && state){
             const hasBaseProduct=state.products.some(product=>product.id===parsed.baseProduct!.id); const bootstrapState={...state,products:hasBaseProduct?state.products.map(product=>product.id===parsed.baseProduct!.id?parsed.baseProduct!:product):[...state.products,parsed.baseProduct!]};
-            const catalog=await syncNormalizedCatalog(bootstrapState,shop.shopId);
+            const catalog=await syncCatalogOnce(bootstrapState,shop.shopId);
             if(!catalog.ok) break;
           }
           const result=await adjustBranchStockAtomic({...parsed,shopId:shop.shopId});
           if(!result.ok && result.error?.includes('Product is not synced to this cloud shop yet') && state){
-            const catalog=await syncNormalizedCatalog(state,shop.shopId);
+            const catalog=await syncCatalogOnce(state,shop.shopId);
             if(!catalog.ok) break;
             // Catalog bootstrap already includes this local product's final stock.
             acknowledged.push(op.id); flushed++;
@@ -162,7 +174,7 @@ export function flushSyncQueue():Promise<{flushed:number;pending:number;synced:b
           const shop=await ensureCloudShop('Nexfix Shop');
           if(!shop.ok || !shop.shopId) break;
           if(state) {
-            const catalog=await syncNormalizedCatalog(state, shop.shopId);
+            const catalog=await syncCatalogOnce(state, shop.shopId);
             if(!catalog.ok && catalog.error !== 'Catalog sync requires admin or manager access') break;
           }
           const payments=(parsed.input.payments&&parsed.input.payments.length)
@@ -210,7 +222,7 @@ export function flushSyncQueue():Promise<{flushed:number;pending:number;synced:b
           if(!shop.ok || !shop.shopId) break;
           const catalogState=state || undefined;
           if(catalogState){
-            const catalog=await syncNormalizedCatalog(catalogState,shop.shopId);
+            const catalog=await syncCatalogOnce(catalogState,shop.shopId);
             if(!catalog.ok && catalog.error !== 'Catalog sync requires admin or manager access') break;
           }
           const result=await receivePurchaseAtomic({shopId:shop.shopId,branchId:parsed.input.purchase.branchId || state?.settings.branchId || 'local-main',deviceId:parsed.input.deviceId,purchaseId:parsed.purchaseId,purchase:parsed.input.purchase});

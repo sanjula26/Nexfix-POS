@@ -5,7 +5,7 @@ import type { POSState } from '../src/lib/types.ts';
 import { clearUpdaterCredentialsForRecovery, isUpdaterAuthorizationError } from '../src/lib/updaterErrors.ts';
 import { hasValidCustomerCreditPayment } from '../src/lib/creditPaymentBackupValidation.ts';
 import { buildCreditSettlementSyncFingerprint } from '../src/lib/creditSettlementSyncFingerprint.ts';
-import { buildNormalizedCatalogSyncFingerprint } from '../src/lib/cloudSyncFingerprint.ts';
+import { buildNormalizedCatalogSyncFingerprint, createNormalizedCatalogSyncCache } from '../src/lib/cloudSyncFingerprint.ts';
 import {
   allocateCreditPaymentFIFO,
   getOpenCreditInvoiceBalance,
@@ -499,6 +499,28 @@ test('normalized catalog sync fingerprint changes for catalog metadata, customer
   assert.notEqual(buildNormalizedCatalogSyncFingerprint({ ...base, settings: { branchId: 'branch-b' } }), baseline);
 });
 
+
+test('offline queue catalog sync cache skips duplicate state but retries transient failures', async () => {
+  const base = {
+    products: [{ id: 'product-1', name: 'Laptop', price: 100, cost: 80, stock: 4 }],
+    customers: [{ id: 'customer-1', name: 'Customer', phone: '0771234567', creditLimit: 500 }],
+    suppliers: [{ id: 'supplier-1', name: 'Supplier', phone: '0777654321' }],
+    kitItems: [],
+    settings: { branchId: 'branch-a' },
+  } as unknown as POSState;
+  const cache = createNormalizedCatalogSyncCache<{ ok: boolean; error?: string }>();
+  cache.remember('shop-a', base, { ok: true });
+  assert.deepEqual(cache.get('shop-a', base), { ok: true });
+  assert.equal(cache.get('shop-b', base), undefined);
+
+  const changed = { ...base, products: base.products.map(product => ({ ...product, price: 120 })) };
+  assert.equal(cache.get('shop-a', changed), undefined);
+
+  cache.remember('shop-a', changed, { ok: false, error: 'network timeout' });
+  assert.equal(cache.get('shop-a', changed), undefined);
+  cache.remember('shop-a', changed, { ok: false, error: 'Catalog sync requires admin or manager access' });
+  assert.equal(cache.get('shop-a', changed)?.error, 'Catalog sync requires admin or manager access');
+});
 
 test('catalog sync retry budget is not reset by unrelated POS state updates', () => {
   const appSource = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8');
