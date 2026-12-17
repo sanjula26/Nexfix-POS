@@ -220,8 +220,11 @@ export default function CommandPalette() {
           <input
             autoFocus
             className="flex-1 bg-transparent py-3.5 text-sm text-ink outline-none placeholder:text-faint"
+            role="combobox"
             aria-label="Search pages, products, IMEI and serial numbers"
             aria-controls="command-palette-results"
+            aria-expanded={open}
+            aria-activedescendant={results[active] ? `command-result-${results[active].id}` : undefined}
             aria-autocomplete="list"
             placeholder="Search pages, products, IMEI… (Ctrl+K)"
             value={q}
@@ -255,10 +258,10 @@ export default function CommandPalette() {
                   {item.hint && <span className="block text-[11px] text-faint truncate">{item.hint}</span>}
                 </span>
                 {item.path && <span className="text-[10px] text-faint font-mono hidden sm:inline">{item.path}</span>}
-              </button>
-            ))
-          )}
-        </div>
+              </div>
+            ))}
+          </div>
+        )}
         <div className="px-4 py-2 border-t border-line text-[10px] text-faint flex gap-3">
           <span>↑↓ navigate</span>
           <span>↵ open</span>
