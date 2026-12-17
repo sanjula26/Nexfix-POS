@@ -92,7 +92,7 @@ export default function CommandPalette() {
     });
 
     // Products (limit)
-    if (query.length >= 2) {
+    if (query.length >= 2 && can('page:pos')) {
       state.products
         .filter(p => p.active && (
           p.name.toLowerCase().includes(query) ||
@@ -114,7 +114,7 @@ export default function CommandPalette() {
     }
 
     // IMEI / serial lookup
-    if (query.length >= 6) {
+    if (query.length >= 6 && can('page:units')) {
       const unit = findUnitByCode?.(query);
       if (unit) {
         const prod = state.products.find(p => p.id === unit.productId);
@@ -129,7 +129,7 @@ export default function CommandPalette() {
     }
 
     return items.slice(0, 20);
-  }, [q, visibleNav, state.products, state.units, findUnitByCode]);
+  }, [q, visibleNav, state.products, state.units, findUnitByCode, can]);
 
   useEffect(() => { setActive(0); }, [q, open]);
 
