@@ -21,6 +21,7 @@ namespace Nexfix.CrystalBridge
         private const int MaxCellChars = 12000;
         private static readonly JavaScriptSerializer Json = new JavaScriptSerializer { MaxJsonLength = MaxInputBytes, RecursionLimit = 32 };
 
+        [STAThread]
         private static int Main()
         {
             try
