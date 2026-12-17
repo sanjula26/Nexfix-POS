@@ -62,6 +62,7 @@ test('quick search supports Sinhala and common transliteration aliases', () => {
 
 test('mobile navigation drawer supports Escape, focus containment, and focus return', () => {
   assert.match(layout, /aria-modal="true" aria-label="Navigation menu"/);
+  assert.match(layout, /inert=\{mobileOpen \? true : undefined\}/);
   assert.match(layout, /mobileDrawerRef/);
   assert.match(layout, /mobileMenuButtonRef/);
   assert.match(layout, /mobileDrawerWasOpenRef/);
