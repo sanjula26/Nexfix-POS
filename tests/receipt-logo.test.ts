@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { getReceiptItemTotals, isValidReceiptLogoDataUrl, MAX_RECEIPT_LOGO_DATA_URL_LENGTH, getCommittedSaleWarrantyMonths, normalizeWarrantyMonths } from '../src/lib/receiptBranding.ts';
+import { getReceiptItemTotals, isValidReceiptLogoDataUrl, MAX_RECEIPT_LOGO_DATA_URL_LENGTH, getCommittedSaleWarrantyMonths, getSaleTermsAndPolicy, normalizeWarrantyMonths } from '../src/lib/receiptBranding.ts';
 
 test('receipt logo accepts supported image data URLs within the size cap', () => {
   assert.equal(isValidReceiptLogoDataUrl('data:image/png;base64,AAAA'), true);
@@ -37,4 +37,12 @@ test('committed sale item warranty wins over later product changes, including ex
   assert.equal(getCommittedSaleWarrantyMonths(6, 12), 6);
   assert.equal(getCommittedSaleWarrantyMonths(null, 12), undefined);
   assert.equal(getCommittedSaleWarrantyMonths(undefined, 12), 12);
+});
+
+
+test('sale-time terms snapshot preserves an intentional blank policy and only falls back for legacy sales', () => {
+  assert.equal(getSaleTermsAndPolicy('  Original terms  ', 'New terms'), 'Original terms');
+  assert.equal(getSaleTermsAndPolicy('', 'New terms'), '');
+  assert.equal(getSaleTermsAndPolicy(undefined, 'Current terms'), 'Current terms');
+  assert.equal(getSaleTermsAndPolicy(null, 'Current terms'), '');
 });
