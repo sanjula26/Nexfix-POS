@@ -175,3 +175,16 @@ Official SAP compatibility references:
 - https://userapps.support.sap.com/sap/support/knowledge/en/1531955
 - https://userapps.support.sap.com/sap/support/knowledge/en/2628642
 - https://help.sap.com/docs/support_content/crystalreports/3354091173.html
+
+
+## Runtime deployment and licensing gate
+
+- SAP distinguishes the Visual Studio developer installer from the separate x64 .NET runtime redistributable. The helper targets x64, so any target PC without the matching developer installation needs the matching x64 runtime installed separately.
+- The first NexFix integration does not bundle SAP runtime installers or proprietary assemblies in the EXE. This avoids an unreviewed global Windows runtime change and keeps the public GitHub repository free of SAP binaries.
+- SAP's published runtime licensing guidance distinguishes local client applications from server/terminal-server use. NexFix's intended per-PC local desktop processing fits the client model only while reports are rendered locally on each shop PC; central/RDP/terminal-server deployments require a separate licensing review.
+- Before distributing an installer that carries the runtime, verify the current SAP redistribution terms for the exact product/support pack and include the matching runtime only through a compliant installer process.
+
+References:
+- https://pages.community.sap.com/topics/crystal-reports/visual-studio
+- https://userapps.support.sap.com/sap/support/knowledge/en/2977776
+- https://help.sap.com/docs/SAP_CRYSTAL_REPORTS%2C_DEVELOPER_VERSION_FOR_MICROSOFT_VISUAL_STUDIO/0d6684e153174710b8b2eb114bb7f843/45b2712e6e041014910aba7db0e91070.html
