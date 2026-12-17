@@ -75,7 +75,7 @@ h1,h2,h3,.font-display { font-family:var(--font-display); }
 }
 
 /* Professional A4 invoice */
-.invoice-print-area { display:none; }
+.invoice-print-area { display:block; position:fixed; left:-10000px; top:0; width:210mm; pointer-events:none; z-index:-1; }
 .invoice-page { width:210mm; min-height:297mm; box-sizing:border-box; padding:9mm; background:#fff; color:#102a43; font-family:Inter,Arial,sans-serif; }
 .invoice-header { min-height:34mm; padding:7mm 8mm; display:flex; justify-content:space-between; gap:8mm; background:linear-gradient(120deg,#062b4f,#0b5fa5 62%,#0b8ce0); color:#fff; border-radius:4mm 4mm 0 0; }
 .invoice-brand { display:flex; align-items:center; gap:4mm; min-width:0; }
@@ -101,6 +101,7 @@ h1,h2,h3,.font-display { font-family:var(--font-display); }
 .invoice-table th:nth-child(5) { width:27mm; }
 .invoice-table th:last-child { width:34mm; border-right:0; }
 .invoice-table td { padding:2.6mm 2mm; border-top:1px solid #d8e9f5; border-right:1px solid #d8e9f5; text-align:right; vertical-align:top; }
+.invoice-table tr { break-inside:avoid; page-break-inside:avoid; }
 .invoice-table td:first-child,.invoice-table td:nth-child(2) { text-align:left; }
 .invoice-table td:last-child { border-right:0; font-weight:700; }
 .invoice-table td strong { display:block; font-size:3.1mm; }
@@ -132,8 +133,31 @@ h1,h2,h3,.font-display { font-family:var(--font-display); }
   body.printing-invoice .print-area { display:none !important; visibility:hidden !important; }
   body.printing-invoice .invoice-print-area { display:block !important; position:absolute !important; inset:0 !important; width:210mm !important; min-height:297mm !important; }
   body.printing-invoice .invoice-print-area, body.printing-invoice .invoice-print-area * { visibility:visible !important; }
-  body.printing-invoice .invoice-page { width:210mm !important; min-height:297mm !important; }
-  @page { size:A4; margin:0; }
+  body.printing-invoice .invoice-page { width:210mm !important; min-height:297mm !important; page:invoice-a4; }
+  body.printing-invoice-a5 .invoice-print-area { width:148mm !important; min-height:210mm !important; }
+  body.printing-invoice-a5 .invoice-page { width:148mm !important; min-height:210mm !important; padding:6mm !important; page:invoice-a5; }
+  body.printing-invoice-a5 .invoice-header { min-height:25mm; padding:4mm; gap:3mm; }
+  body.printing-invoice-a5 .invoice-logo { width:14mm; height:14mm; flex-basis:14mm; font-size:5mm; }
+  body.printing-invoice-a5 .invoice-shop-name { font-size:6mm; }
+  body.printing-invoice-a5 .invoice-shop-subtitle { font-size:3mm; }
+  body.printing-invoice-a5 .invoice-contact { font-size:2.3mm; gap:1mm; }
+  body.printing-invoice-a5 .invoice-title-row { gap:2.5mm; margin-top:3mm; }
+  body.printing-invoice-a5 .invoice-detail-grid, body.printing-invoice-a5 .invoice-meta-grid { grid-template-columns:20mm 1fr; padding:2.5mm; font-size:2.5mm; }
+  body.printing-invoice-a5 .invoice-title { font-size:5mm; padding:2.5mm; }
+  body.printing-invoice-a5 .invoice-table { margin-top:3mm; font-size:2.25mm; }
+  body.printing-invoice-a5 .invoice-table th, body.printing-invoice-a5 .invoice-table td { padding:1.5mm 1mm; }
+  body.printing-invoice-a5 .invoice-table th:nth-child(4) { width:22mm; }
+  body.printing-invoice-a5 .invoice-table th:nth-child(5) { width:18mm; }
+  body.printing-invoice-a5 .invoice-table th:last-child { width:25mm; }
+  body.printing-invoice-a5 .invoice-summary-row, body.printing-invoice-a5 .invoice-bottom-grid { gap:2.5mm; margin-top:3mm; }
+  body.printing-invoice-a5 .invoice-total-box > div { font-size:2.35mm; padding:1.2mm 0; }
+  body.printing-invoice-a5 .invoice-terms > div:not(.invoice-section-title) { font-size:2.2mm; }
+  body.printing-invoice-a5 .invoice-signatures { margin-top:4mm; gap:8mm; }
+  body.printing-invoice-a5 .signature-line { height:6mm; }
+  body.printing-invoice-a5 .invoice-footer { margin-top:4mm; min-height:12mm; padding:3mm; font-size:2.3mm; }
+  body.printing-invoice-a5 .invoice-footer strong { font-size:2.6mm; }
+  @page invoice-a4 { size:A4 portrait; margin:0; }
+  @page invoice-a5 { size:A5 portrait; margin:0; }
 }
 
 
