@@ -72,6 +72,8 @@ const translations: Record<string, string> = Object.fromEntries([
   ["Cashier Performance", "කැෂියර් කාර්යසාධනය"],
   ["Staff Performance Comparison", "සේවක කාර්යසාධන සැසඳීම"],
   ["Payment Breakdown", "ගෙවීම් වර්ග අනුව"],
+  ["ONLINE TRANSFER", "මාර්ගගත බැංකු හුවමාරුව"],
+  ["Cash, card, bank, online transfer, mobile and credit payment totals", "මුදල්, කාඩ්පත්, බැංකු, මාර්ගගත බැංකු හුවමාරු, ජංගම සහ ණය ගෙවීම් එකතුව"],
   ["Discount & Price Override Review", "වට්ටම් සහ මිල වෙනස්කම් පරීක්ෂාව"],
   ["Sales by Hour", "පැය අනුව විකුණුම්"],
   ["Item Wise Profits", "භාණ්ඩ අනුව ලාභ"],
