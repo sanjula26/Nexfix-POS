@@ -23,6 +23,7 @@ interface NavDef {
 const NAV: NavDef[] = [
   { to: '/dashboard', label: 'Dashboard', icon: LayoutGrid, perm: 'page:dashboard', group: 'Overview' },
   { to: '/pos', label: 'POS / Sales', icon: ShoppingCart, perm: 'page:pos', group: 'Billing' },
+  { to: '/today', label: 'Mobile Sales', icon: ShoppingCart, perm: 'page:sales', group: 'Billing' },
   { to: '/quotations', label: 'Quotations', icon: FileText, perm: 'page:pos', group: 'Billing' },
   { to: '/sales', label: 'Sales History', icon: ReceiptText, perm: 'page:sales', group: 'Billing' },
   { to: '/exchanges', label: 'Exchanges', icon: ArrowLeftRight, perm: 'page:exchanges', group: 'Billing' },
@@ -40,6 +41,7 @@ const NAV: NavDef[] = [
   { to: '/grn', label: 'Goods Received Notes', icon: ClipboardList, perm: 'page:purchases', group: 'Purchasing & GRN' },
   { to: '/grn-report', label: 'GRN Report', icon: FileText, perm: 'page:purchases', group: 'Purchasing & GRN' },
   { to: '/purchase-return', label: 'Purchase Return', icon: ArrowLeftRight, perm: 'page:purchases', group: 'Purchasing & GRN' },
+  { to: '/purchase-return-report', label: 'Purchase Return Report', icon: FileText, group: 'Purchasing & GRN', adminOnly: true },
   { to: '/repairs', label: 'Repairs', icon: Wrench, perm: 'page:repairs', group: 'Services' },
   { to: '/warranty-claims', label: 'Warranty Claims', icon: ShieldCheck, perm: 'page:repairs', group: 'Services' },
   { to: '/expenses', label: 'Expenses', icon: Wallet, perm: 'page:expenses', group: 'Reports & Finance' },
@@ -51,6 +53,7 @@ const NAV: NavDef[] = [
   { to: '/permissions', label: 'Permissions', icon: KeyRound, group: 'Administration', adminOnly: true },
   { to: '/audit-log', label: 'Audit Log', icon: ScrollText, group: 'Administration', adminOnly: true },
   { to: '/csv-import', label: 'CSV Import', icon: FileText, group: 'Administration', adminOnly: true },
+  { to: '/today-links', label: 'Today Sales Links', icon: FileText, group: 'Administration', adminOnly: true },
   { to: '/settings', label: 'Settings', icon: Settings, group: 'Settings', adminOnly: true },
 ];
 
@@ -101,7 +104,7 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   const { user, viewingAs, can, switchRole, signOut, state, setAdminPrompt } = usePOS();
   const navigate = useNavigate();
   const location = useLocation();
-  const [collapsedGroups, setCollapsedGroups] = useState<string[]>([]);
+  const [collapsedGroups, setCollapsedGroups] = useState<string[]>(() => NAV_GROUPS.filter(name => name !== 'Overview' && name !== 'Billing').slice());
   const lowStock = state.products.filter(p => p.active && p.stock <= p.reorderLevel).length;
   const pendingReverseCount = (state.reverseRequests || []).filter(r => r.status === 'pending').length;
 
@@ -119,6 +122,10 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   const activeGroup = groups.find(g => g.items.some(item =>
     location.pathname === item.to || location.pathname.startsWith(`${item.to}/`)
   ))?.name;
+
+  useEffect(() => {
+    if (activeGroup) setCollapsedGroups(current => current.filter(name => name !== activeGroup));
+  }, [activeGroup]);
 
   return (
     <aside
@@ -173,8 +180,7 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
         )}
 
         {groups.map(g => {
-          const isActiveGroup = g.name === activeGroup;
-          const isExpanded = isActiveGroup || !collapsedGroups.includes(g.name);
+          const isExpanded = !collapsedGroups.includes(g.name);
           return (
             <section key={g.name} className="mb-1.5">
               <button
