@@ -1,0 +1,101 @@
+<?xml version="1.0" encoding="utf-8"?>
+<xs:schema id="NexfixCrystalData"
+  xmlns:xs="http://www.w3.org/2001/XMLSchema"
+  xmlns:msdata="urn:schemas-microsoft-com:xml-msdata"
+  attributeFormDefault="qualified"
+  elementFormDefault="qualified">
+  <xs:element name="NexfixCrystalData" msdata:IsDataSet="true" msdata:Locale="en-US">
+    <xs:complexType>
+      <xs:choice minOccurs="0" maxOccurs="unbounded">
+        <xs:element name="ReportHeader">
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element name="ReportTitle" type="xs:string" minOccurs="0" />
+              <xs:element name="Description" type="xs:string" minOccurs="0" />
+              <xs:element name="ShopName" type="xs:string" minOccurs="0" />
+              <xs:element name="BranchName" type="xs:string" minOccurs="0" />
+              <xs:element name="BusinessTimezone" type="xs:string" minOccurs="0" />
+              <xs:element name="DateRange" type="xs:string" minOccurs="0" />
+              <xs:element name="SearchFilter" type="xs:string" minOccurs="0" />
+              <xs:element name="ImportantNote" type="xs:string" minOccurs="0" />
+              <xs:element name="GeneratedAt" type="xs:dateTime" minOccurs="0" />
+              <xs:element name="Language" type="xs:string" minOccurs="0" />
+              <xs:element name="RowCount" type="xs:int" minOccurs="0" />
+              <xs:element name="Column01Header" type="xs:string" minOccurs="0" />
+              <xs:element name="Column02Header" type="xs:string" minOccurs="0" />
+              <xs:element name="Column03Header" type="xs:string" minOccurs="0" />
+              <xs:element name="Column04Header" type="xs:string" minOccurs="0" />
+              <xs:element name="Column05Header" type="xs:string" minOccurs="0" />
+              <xs:element name="Column06Header" type="xs:string" minOccurs="0" />
+              <xs:element name="Column07Header" type="xs:string" minOccurs="0" />
+              <xs:element name="Column08Header" type="xs:string" minOccurs="0" />
+              <xs:element name="Column09Header" type="xs:string" minOccurs="0" />
+              <xs:element name="Column10Header" type="xs:string" minOccurs="0" />
+              <xs:element name="Column11Header" type="xs:string" minOccurs="0" />
+              <xs:element name="Column12Header" type="xs:string" minOccurs="0" />
+              <xs:element name="Column13Header" type="xs:string" minOccurs="0" />
+              <xs:element name="Column14Header" type="xs:string" minOccurs="0" />
+              <xs:element name="Column15Header" type="xs:string" minOccurs="0" />
+              <xs:element name="Column16Header" type="xs:string" minOccurs="0" />
+              <xs:element name="Column17Header" type="xs:string" minOccurs="0" />
+              <xs:element name="Column18Header" type="xs:string" minOccurs="0" />
+              <xs:element name="Column19Header" type="xs:string" minOccurs="0" />
+              <xs:element name="Column20Header" type="xs:string" minOccurs="0" />
+              <xs:element name="Column21Header" type="xs:string" minOccurs="0" />
+              <xs:element name="Column22Header" type="xs:string" minOccurs="0" />
+              <xs:element name="Column23Header" type="xs:string" minOccurs="0" />
+              <xs:element name="Column24Header" type="xs:string" minOccurs="0" />
+              <xs:element name="Column25Header" type="xs:string" minOccurs="0" />
+              <xs:element name="Column26Header" type="xs:string" minOccurs="0" />
+              <xs:element name="Column27Header" type="xs:string" minOccurs="0" />
+              <xs:element name="Column28Header" type="xs:string" minOccurs="0" />
+              <xs:element name="Column29Header" type="xs:string" minOccurs="0" />
+              <xs:element name="Column30Header" type="xs:string" minOccurs="0" />
+              <xs:element name="Column31Header" type="xs:string" minOccurs="0" />
+              <xs:element name="Column32Header" type="xs:string" minOccurs="0" />
+            </xs:sequence>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="ReportRows">
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element name="RowNumber" type="xs:int" minOccurs="0" />
+              <xs:element name="Column01" type="xs:string" minOccurs="0" />
+              <xs:element name="Column02" type="xs:string" minOccurs="0" />
+              <xs:element name="Column03" type="xs:string" minOccurs="0" />
+              <xs:element name="Column04" type="xs:string" minOccurs="0" />
+              <xs:element name="Column05" type="xs:string" minOccurs="0" />
+              <xs:element name="Column06" type="xs:string" minOccurs="0" />
+              <xs:element name="Column07" type="xs:string" minOccurs="0" />
+              <xs:element name="Column08" type="xs:string" minOccurs="0" />
+              <xs:element name="Column09" type="xs:string" minOccurs="0" />
+              <xs:element name="Column10" type="xs:string" minOccurs="0" />
+              <xs:element name="Column11" type="xs:string" minOccurs="0" />
+              <xs:element name="Column12" type="xs:string" minOccurs="0" />
+              <xs:element name="Column13" type="xs:string" minOccurs="0" />
+              <xs:element name="Column14" type="xs:string" minOccurs="0" />
+              <xs:element name="Column15" type="xs:string" minOccurs="0" />
+              <xs:element name="Column16" type="xs:string" minOccurs="0" />
+              <xs:element name="Column17" type="xs:string" minOccurs="0" />
+              <xs:element name="Column18" type="xs:string" minOccurs="0" />
+              <xs:element name="Column19" type="xs:string" minOccurs="0" />
+              <xs:element name="Column20" type="xs:string" minOccurs="0" />
+              <xs:element name="Column21" type="xs:string" minOccurs="0" />
+              <xs:element name="Column22" type="xs:string" minOccurs="0" />
+              <xs:element name="Column23" type="xs:string" minOccurs="0" />
+              <xs:element name="Column24" type="xs:string" minOccurs="0" />
+              <xs:element name="Column25" type="xs:string" minOccurs="0" />
+              <xs:element name="Column26" type="xs:string" minOccurs="0" />
+              <xs:element name="Column27" type="xs:string" minOccurs="0" />
+              <xs:element name="Column28" type="xs:string" minOccurs="0" />
+              <xs:element name="Column29" type="xs:string" minOccurs="0" />
+              <xs:element name="Column30" type="xs:string" minOccurs="0" />
+              <xs:element name="Column31" type="xs:string" minOccurs="0" />
+              <xs:element name="Column32" type="xs:string" minOccurs="0" />
+            </xs:sequence>
+          </xs:complexType>
+        </xs:element>
+      </xs:choice>
+    </xs:complexType>
+  </xs:element>
+</xs:schema>

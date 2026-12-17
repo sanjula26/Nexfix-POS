@@ -130,3 +130,28 @@ Reviewed SAP's current public documentation before choosing the Crystal toolchai
 - SAP's product maintenance page currently lists Crystal Reports for Visual Studio mainstream maintenance through 2029 and notes 32-bit .NET runtime discontinuation after 2025; this supports keeping NexFix x64-only: https://help.sap.com/docs/SUPPORT_CONTENT/crystalreports/3354088411.html.
 
 Decision / implementation consequence: retain the previously approved VS2026 + SP40 x64 direction for the dedicated development/test PC, but do not install anything yet. First obtain the official SP40 developer installer and matching x64 runtime, inspect the development PC for existing Crystal-dependent applications, confirm .NET Framework 4.8 targeting/runtime prerequisites, and build a synthetic-data helper proof of concept. The owner's existing SP32 installation on the shop PC remains untouched. No runtime was redistributed, no installer was downloaded or executed, and no licensing conclusion beyond SAP's published category guidance is claimed.
+
+
+## Implementation update — 2026-12-17
+
+A first isolated integration layer is now implemented on branch `feature/crystal-reports-bridge-20261217` (based on the Report Center feature branch):
+
+- Added `crystal-helper/Nexfix.CrystalBridge.csproj` targeting .NET Framework 4.8 and x64. It has no compile-time SAP references; Crystal assemblies are loaded by reflection from the locally installed SAP runtime, so SAP proprietary DLLs are not copied into the public repository or CI artifacts.
+- Added a bounded JSON stdin/stdout protocol with runtime health detection and PDF rendering. It accepts explicit in-memory DataSet tables only; it does not connect to Supabase, open POS credentials, execute SQL or upload report data.
+- Added Electron main-process IPC guarded by the existing trusted-main-frame check. Renderer cannot choose helper executable, template directory, output path, connection string or SQL. Electron chooses the output path with the native Save dialog.
+- Added a single-render lock, 90-second helper timeout, 12 MB request/response limits, 25,000-row limit, 48-column per-table limit, field/type validation, report-ID allowlist, and application-controlled template manifest.
+- Added a stable generic template schema: `NexfixCrystalData` with `ReportHeader` and `ReportRows`; 32 visible report columns are supported. Report calculations and date/shop/branch filtering remain in the POS report builders.
+- Detailed ReportView now checks Crystal helper/runtime readiness and exposes Crystal PDF export only when that report ID has an actual reviewed template in the manifest.
+- Windows no-publish build, Windows QA and the manual production build workflows compile the helper before packaging. The runtime itself is intentionally not installed in CI.
+
+### Explicit remaining blocker — actual Crystal templates
+
+The template manifest currently contains no enabled reports and there are no binary `.rpt` files in the repository. The bridge and app integration therefore compile as a foundation, but Crystal PDF generation is not yet end-to-end functional. A real `.rpt` template must be authored in a licensed SAP Crystal Reports designer and tested against the documented schema before any report ID is enabled. The owner's shop-PC SP32 installation remains untouched; the approved VS2026 + SP40 x64 developer toolchain has not been installed. Do not describe Crystal as finished until a real template successfully renders a synthetic-data PDF on Windows x64, then passes Sinhala/English, date-range, multi-page, printer and shop-scope acceptance.
+
+### First implementation limits
+
+- PDF export only; Crystal XLSX/CSV/RTF/Word exports are not enabled yet.
+- The first generic schema sends formatted cell strings. Totals/calculations remain owned by NexFix's existing report builders; Crystal is responsible for report presentation and pagination.
+- Maximum 32 report columns and 25,000 rows per Crystal PDF. Wider/larger datasets continue to use the existing Excel/CSV export paths.
+- No .rpt authoring tool, SAP runtime, runtime DLL or shop data is installed/copied by CI.
+- No production release, installer publication, runtime install, main-branch merge or production data change was performed by this implementation.

@@ -11,10 +11,11 @@
     "typecheck": "tsc -p tsconfig.app.json --noEmit",
     "verify:boundaries": "node scripts/production-boundary-check.mjs",
     "test": "node --experimental-strip-types --test",
-    "test:domain": "node --experimental-strip-types --test tests/domain-invariants.test.ts tests/indexeddb-persistence.test.ts tests/electron-security.test.cjs tests/backup-validation.test.ts tests/backup-crypto.test.cjs tests/backup-manifest.test.ts tests/release-retention.test.cjs tests/supplier-purchasing-report.test.ts tests/reporting.test.ts tests/grn-reports.test.ts tests/operations-reports.test.ts tests/future-planning.test.ts tests/inventory-intelligence.test.ts tests/report-workbook.test.ts tests/system-start-date.test.ts tests/csv-export.test.ts tests/stock-catalogue.test.ts tests/profit-loss-report.test.ts tests/report-pagination.test.ts tests/report-catalog.test.ts tests/recorded-tax-report.test.ts tests/daily-report-series.test.ts tests/customer-credit-allocation.test.ts",
+    "test:domain": "node --experimental-strip-types --test tests/domain-invariants.test.ts tests/indexeddb-persistence.test.ts tests/electron-security.test.cjs tests/backup-validation.test.ts tests/backup-crypto.test.cjs tests/backup-manifest.test.ts tests/release-retention.test.cjs tests/supplier-purchasing-report.test.ts tests/reporting.test.ts tests/grn-reports.test.ts tests/operations-reports.test.ts tests/future-planning.test.ts tests/inventory-intelligence.test.ts tests/report-workbook.test.ts tests/system-start-date.test.ts tests/csv-export.test.ts tests/stock-catalogue.test.ts tests/profit-loss-report.test.ts tests/report-pagination.test.ts tests/report-catalog.test.ts tests/recorded-tax-report.test.ts tests/daily-report-series.test.ts tests/customer-credit-allocation.test.ts tests/crystal-report.test.ts",
     "preview": "vite preview",
-    "desktop:build": "npm run build && electron-builder --win --publish never",
-    "desktop:dir": "npm run build && electron-builder --win --dir --publish never"
+    "desktop:build": "npm run crystal:build && npm run build && electron-builder --win --publish never",
+    "desktop:dir": "npm run crystal:build && npm run build && electron-builder --win --dir --publish never",
+    "crystal:build": "dotnet build crystal-helper/Nexfix.CrystalBridge.csproj -c Release --output crystal-helper/out/"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.57.0",
@@ -77,7 +78,21 @@
     "portable": {
       "artifactName": "Nexfix-POS-${version}-${arch}-portable.${ext}"
     },
-    "icon": "build/icon.ico"
+    "icon": "build/icon.ico",
+    "extraResources": [
+      {
+        "from": "crystal-helper/out",
+        "to": "crystal-helper",
+        "filter": [
+          "Nexfix.CrystalBridge.exe",
+          "Nexfix.CrystalBridge.exe.config"
+        ]
+      },
+      {
+        "from": "crystal-reports/templates",
+        "to": "crystal-reports/templates"
+      }
+    ]
   },
   "overrides": {
     "fflate": "0.8.4",

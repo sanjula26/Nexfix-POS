@@ -1,0 +1,59 @@
+# NexFix Crystal template schema (version 1)
+
+The first Crystal template is intentionally generic so it can format any detailed Report Center dataset without copying POS business logic into Crystal formulas. All calculations, shop/branch scoping, date filtering, and permissions remain in NexFix POS. Crystal is a local presentation/export engine only.
+
+## Required DataSet
+
+DataSet name: NexfixCrystalData
+
+### ReportHeader (one row)
+
+| Field | Type | Meaning |
+|---|---|---|
+| ReportTitle | string | Current report title in selected language |
+| Description | string | Report description |
+| ShopName | string | Active shop |
+| BranchName | string | Active branch label |
+| BusinessTimezone | string | Shop business timezone |
+| DateRange | string | Inclusive report range or Current snapshot |
+| SearchFilter | string | Applied report search or All rows |
+| ImportantNote | string | Report note, if any |
+| GeneratedAt | datetime | Local export timestamp |
+| Language | string | en or si |
+| RowCount | int | Filtered row count |
+| Column01Header ... Column32Header | string | Column headings; unused headings are empty |
+
+### ReportRows (up to 25,000 rows)
+
+| Field | Type | Meaning |
+|---|---|---|
+| RowNumber | int | One-based row order |
+| Column01 ... Column32 | string | Already formatted cell text, preserving Sinhala, dates and Rs values |
+
+The template should use landscape orientation, repeat the report title and column headings on each page, keep rows together where practical, show page number / total pages, and support long Sinhala text without clipping. Use a readable font installed on standard Windows PCs. Do not connect the template to a database; the helper supplies the complete in-memory DataSet.
+
+## Report ID mapping
+
+The app passes the route's report ID. A template must be explicitly enabled in the manifest:
+
+    {
+      "version": 1,
+      "reports": [
+        { "id": "sales-by-hour", "fileName": "nexfix-report-table-v1.rpt" }
+      ]
+    }
+
+The filename must be a simple .rpt basename in the application-controlled template directory. Path traversal, external file paths, connection strings and arbitrary SQL are not accepted.
+
+## Acceptance
+
+Before enabling the template, compare Crystal PDF against the native NexFix report for:
+- exact filtered row count and order;
+- totals and currency values;
+- inclusive start/end date behavior and shop timezone;
+- Sinhala / English headings and Unicode text;
+- empty, one-row, multi-page and maximum-width datasets;
+- shop and branch labels;
+- no network requests or cloud writes.
+
+Do not enable a report ID until its actual .rpt file passes these checks on a Windows x64 PC with the matching SAP runtime.

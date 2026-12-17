@@ -9,6 +9,9 @@ on:
     paths:
       - 'src/**'
       - 'electron/**'
+      - 'crystal-helper/**'
+      - 'crystal-reports/**'
+      - 'docs/CRYSTAL_REPORT_TEMPLATE_SCHEMA.md'
       - 'public/**'
       - 'google-apps-script/**'
       - 'supabase/migrations/**'
@@ -122,6 +125,15 @@ jobs:
           if ($assetRefs.Count -eq 0) { throw 'No Vite asset references found in dist/index.html.' }
           if ($assetRefs | Where-Object { $_ -notmatch '^(?:\./)?assets/' }) { throw "Electron asset references must be relative. Found: $($assetRefs -join ', ')" }
           Write-Host 'Electron-safe relative asset paths verified.'
+
+      - name: Build Crystal bridge (x64 .NET Framework 4.8)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          dotnet build crystal-helper/Nexfix.CrystalBridge.csproj -c Release --output crystal-helper/out/
+          if ($LASTEXITCODE -ne 0) { throw 'Crystal bridge build failed.' }
+          if (-not (Test-Path 'crystal-helper/out/Nexfix.CrystalBridge.exe')) { throw 'Crystal bridge executable was not produced.' }
+          Write-Host 'Crystal bridge compiled. SAP runtime is intentionally not installed on CI.'
 
       - name: Build Windows installer and portable app without publishing
         run: npx electron-builder --win --publish never

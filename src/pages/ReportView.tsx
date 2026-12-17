@@ -10,6 +10,7 @@ import { paginateReportRows } from '../lib/reportPagination';
 import ReportPrintButton from '../components/ReportPrintButton';
 import { toCsv } from '../lib/csvExport';
 import { buildReportScopeMetadataRows, createReportWorkbookBlob, normalizeReportRowsForExcel } from '../lib/reportWorkbook';
+import { createCrystalReportRequest, type CrystalReportRequest } from '../lib/crystalReport';
 import { downloadXlsx } from 'excel-bridge';
 import { buildDailySalesSummary, buildPaymentMethodSummary, isRevenueBearingSale } from '../lib/reporting';
 import { buildSalesProfitForecast } from '../lib/salesProfitForecast';
@@ -101,6 +102,32 @@ export default function ReportView() {
   const [pageSize, setPageSize] = useState(50);
   const [xlsxError, setXlsxError] = useState('');
   const [isPrintReady, setIsPrintReady] = useState(false);
+  const [crystalStatus, setCrystalStatus] = useState<{
+    supported?: boolean; helperAvailable?: boolean; runtimeAvailable?: boolean;
+    engineAssemblyVersion?: string | null; availableReportIds?: string[]; error?: string;
+  } | null>(null);
+  const [crystalBusy, setCrystalBusy] = useState(false);
+  const [crystalMessage, setCrystalMessage] = useState('');
+
+  useEffect(() => {
+    const desktop = (window as Window & {
+      nexfixDesktop?: { getCrystalStatus?: () => Promise<{
+        supported?: boolean; helperAvailable?: boolean; runtimeAvailable?: boolean;
+        engineAssemblyVersion?: string | null; availableReportIds?: string[]; error?: string;
+      }> };
+    }).nexfixDesktop;
+    if (!desktop?.getCrystalStatus) {
+      setCrystalStatus({ supported: false, helperAvailable: false, runtimeAvailable: false, availableReportIds: [], error: 'Crystal Reports is available in the Windows desktop build only.' });
+      return;
+    }
+    let active = true;
+    void desktop.getCrystalStatus().then(result => {
+      if (active) setCrystalStatus(result);
+    }).catch(error => {
+      if (active) setCrystalStatus({ supported: true, helperAvailable: false, runtimeAvailable: false, availableReportIds: [], error: error instanceof Error ? error.message : 'Crystal Reports status check failed.' });
+    });
+    return () => { active = false; };
+  }, []);
 
   useEffect(() => {
     if (!isPrintReady) return;
@@ -878,6 +905,47 @@ export default function ReportView() {
     }
   };
 
+  const exportCrystalPdf = async () => {
+    setCrystalMessage('');
+    const desktop = (window as Window & {
+      nexfixDesktop?: {
+        exportCrystalPdf?: (payload: CrystalReportRequest) => Promise<{ ok?: boolean; cancelled?: boolean; fileName?: string; error?: string }>;
+      };
+    }).nexfixDesktop;
+    if (!desktop?.exportCrystalPdf) {
+      setCrystalMessage('Crystal PDF export is available only in the Windows desktop app.');
+      return;
+    }
+    setCrystalBusy(true);
+    try {
+      const dateRange = isCurrentSnapshot
+        ? 'Current snapshot'
+        : (from || 'All recorded dates') + ' to ' + (to || 'No end date');
+      const request = createCrystalReportRequest({
+        reportId,
+        title: displayDataset.title,
+        description: displayDataset.description,
+        shopName: state.settings.shopName || 'Shop name not configured',
+        branchName: state.settings.branchId || 'Main / local branch',
+        businessTimezone,
+        dateRange,
+        searchFilter: deferredSearch.trim() || 'All rows',
+        importantNote: displayDataset.note || '',
+        generatedAt: new Date().toISOString(),
+        language,
+        columns: displayDataset.columns,
+        rows: translateRowsForExport(),
+      });
+      const result = await desktop.exportCrystalPdf(request);
+      if (result?.ok) setCrystalMessage('Crystal PDF saved: ' + (result.fileName || 'PDF'));
+      else if (!result?.cancelled) setCrystalMessage(result?.error || 'Crystal PDF export could not be completed.');
+    } catch (error) {
+      setCrystalMessage(error instanceof Error ? error.message : 'Crystal PDF export could not be completed.');
+    } finally {
+      setCrystalBusy(false);
+    }
+  };
+
   const exportCsv=()=>{
     const exportRows = translateRowsForExport();
     downloadFile('NexFix-'+reportType+'-'+exportPeriod+'.csv',toCsv([displayDataset.columns,...exportRows]),'text/csv;charset=utf-8');
@@ -904,7 +972,19 @@ export default function ReportView() {
 
   return (
     <div className="report-print">
-      <PageHeading chip={tReport("Reports",language)} chipTone="violet" title={headingTitle} sub={headingDescription} actions={<div className="flex flex-wrap gap-2"><div className="inline-flex rounded-lg border border-line p-1" aria-label="Report language"><button type="button" className={"px-2 py-1 text-xs rounded "+(language==="en"?"bg-violet-600 text-white":"text-sub")} onClick={()=>setLanguage("en")}>English</button><button type="button" className={"px-2 py-1 text-xs rounded "+(language==="si"?"bg-violet-600 text-white":"text-sub")} onClick={()=>setLanguage("si")}>සිංහල</button></div>{!isResultsStale ? <ReportPrintButton label={tReport("Print all filtered rows / Save PDF",language)} onClick={() => setIsPrintReady(true)}/> : <span className="px-2 py-2 text-xs text-sub" aria-live="polite">{tReport("Updating results...",language)}</span>}<button className="btn btn-outline" onClick={exportExcel} disabled={!filtered.length || isResultsStale}><Download size={14}/> {tReport("Excel (.xlsx)",language)}</button><button className="btn btn-outline" onClick={exportCsv} disabled={!filtered.length || isResultsStale}><Download size={14}/> {tReport("CSV (opens in Excel)",language)}</button><button className="btn btn-outline" onClick={exportJson} disabled={!filtered.length || isResultsStale}><Download size={14}/> JSON</button><button className="btn btn-outline" onClick={exportHtml} disabled={!filtered.length || isResultsStale}><Download size={14}/> HTML</button></div>}/>
+      <PageHeading chip={tReport("Reports",language)} chipTone="violet" title={headingTitle} sub={headingDescription} actions={<div className="flex flex-wrap gap-2"><div className="inline-flex rounded-lg border border-line p-1" aria-label="Report language"><button type="button" className={"px-2 py-1 text-xs rounded "+(language==="en"?"bg-violet-600 text-white":"text-sub")} onClick={()=>setLanguage("en")}>English</button><button type="button" className={"px-2 py-1 text-xs rounded "+(language==="si"?"bg-violet-600 text-white":"text-sub")} onClick={()=>setLanguage("si")}>සිංහල</button></div>{!isResultsStale ? <ReportPrintButton label={tReport("Print all filtered rows / Save PDF",language)} onClick={() => setIsPrintReady(true)}/> : <span className="px-2 py-2 text-xs text-sub" aria-live="polite">{tReport("Updating results...",language)}</span>}{crystalStatus?.availableReportIds?.includes(reportType) && <button className="btn btn-outline" onClick={exportCrystalPdf} disabled={!filtered.length || isResultsStale || crystalBusy || displayDataset.columns.length > 32 || filtered.length > 25000}><FileBarChart size={14}/> {crystalBusy ? 'Crystal…' : 'Crystal PDF'}</button>}<button className="btn btn-outline" onClick={exportExcel} disabled={!filtered.length || isResultsStale}><Download size={14}/> {tReport("Excel (.xlsx)",language)}</button><button className="btn btn-outline" onClick={exportCsv} disabled={!filtered.length || isResultsStale}><Download size={14}/> {tReport("CSV (opens in Excel)",language)}</button><button className="btn btn-outline" onClick={exportJson} disabled={!filtered.length || isResultsStale}><Download size={14}/> JSON</button><button className="btn btn-outline" onClick={exportHtml} disabled={!filtered.length || isResultsStale}><Download size={14}/> HTML</button></div>}/>
+      {crystalStatus && <div className="card p-3 mb-4 text-xs text-sub" role="status">
+        <strong className="text-main">Crystal Reports:</strong>{' '}
+        {crystalStatus.helperAvailable
+          ? crystalStatus.runtimeAvailable
+            ? 'SAP Crystal x64 runtime detected' + (crystalStatus.engineAssemblyVersion ? ' (' + crystalStatus.engineAssemblyVersion + ')' : '')
+            : 'Bridge found, but the SAP Crystal x64 .NET runtime was not detected'
+          : (crystalStatus.error || 'Crystal bridge is not available in this build')}
+        {crystalStatus.runtimeAvailable && (!crystalStatus.availableReportIds || crystalStatus.availableReportIds.length === 0)
+          ? ' · No reviewed .rpt templates are installed yet. Native Excel, CSV and Print / PDF remain available.'
+          : ''}
+      </div>}
+      {crystalMessage && <div className="mb-4 rounded-lg border border-violet-500/30 bg-violet-500/5 px-3 py-2 text-sm text-violet-700" role="status">{crystalMessage}</div>}
       {xlsxError && <div className="mb-4 rounded-lg border border-rose-500/30 bg-rose-500/5 px-3 py-2 text-sm text-rose-600" role="alert">{xlsxError}</div>}
       {!isCurrentSnapshot && <div className="card p-4 mb-5 flex flex-wrap items-end gap-3 no-print">
         <label className="text-xs font-semibold text-sub">{tReport(isPlanningHistory ? "History from" : "From date",language)}<input type="date" className="input mt-1" value={from} max={to} onChange={event=>setFrom(event.target.value)}/></label>
