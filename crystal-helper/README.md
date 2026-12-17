@@ -19,7 +19,7 @@ A render request contains:
 - outputPath: a path selected by Electron's native Save dialog
 - tables: explicit typed DataSet tables (max 8 tables, 48 columns per table, 25,000 rows total, 12 MB request)
 
-Only PDF export is enabled in this first bridge. The Electron main process serializes jobs (one render at a time), applies a timeout and validates the trusted renderer. The helper never connects to Supabase, opens POS credentials, executes SQL or uploads report data.
+The helper supports PDF, Excel 97-2003, RTF and Word 97-2003 exports. It can also open the native CrystalReportViewer Windows Forms window, whose built-in toolbar provides page navigation, print and additional export options. The Electron main process serializes jobs (one render at a time), applies a timeout and validates the trusted renderer. The helper never connects to Supabase, opens POS credentials, executes SQL or uploads report data.
 
 ## Template status
 
