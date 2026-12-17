@@ -23,7 +23,7 @@ test('navigation keeps the task-based groups and quick access destinations', () 
   for (const group of ['Overview', 'Billing', 'Inventory', 'Credit', 'Purchasing & GRN', 'Services', 'Reports & Finance', 'Administration', 'Settings']) {
     assert.ok(layout.includes(`'${group}'`), `missing navigation group ${group}`);
   }
-  for (const path of ['/pos', '/inventory', '/credit-settle', '/grn', '/reports']) {
+  for (const path of ['/pos', '/inventory', '/credit-settle', '/grn', '/reports', '/mobile-dashboard']) {
     assert.ok(layout.includes(`to: '${path}'`), `missing quick access destination ${path}`);
   }
 });
@@ -43,4 +43,15 @@ test('command palette is an accessible modal search dialog with keyboard focus h
   assert.match(palette, /aria-selected=\{i === active\}/);
   assert.match(palette, /previousFocusRef/);
   assert.match(palette, /onDialogKeyDown/);
+});
+
+test('quick search keeps the same permission gates as protected routes', () => {
+  assert.match(palette, /if \(n\.adminOnly && user\?\.role !== 'admin'\) return false/);
+  assert.match(palette, /if \(n\.perm && !can\(n\.perm\)\) return false/);
+});
+
+test('quick search supports Sinhala and common transliteration aliases', () => {
+  for (const term of ['බිල්', 'තොග', 'ණය', 'භාණ්ඩ ලැබීම්', 'සැකසුම්']) {
+    assert.ok(palette.includes(term), `missing Sinhala search alias ${term}`);
+  }
 });
