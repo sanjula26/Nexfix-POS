@@ -1,5 +1,5 @@
 import type { Exchange, PaymentMethod, Sale } from './types';
-import { dkey, saleBusinessDateKey } from './utils.ts';
+import { businessDateKey, DEFAULT_BUSINESS_TIMEZONE, saleBusinessDateKey } from './utils.ts';
 
 /** True only for bill statuses that contribute to recognized sales revenue. */
 export function isRevenueBearingSale(sale: Pick<Sale, 'status'>): boolean {
@@ -54,6 +54,7 @@ export function buildDailySalesSummary(
   exchanges: Exchange[],
   from: string,
   to: string,
+  timezone = DEFAULT_BUSINESS_TIMEZONE,
 ): DailySalesSummary[] {
   const days = new Map<string, DailySalesSummary>();
   const getDay = (day: string) => {
@@ -67,7 +68,7 @@ export function buildDailySalesSummary(
   };
 
   for (const sale of sales) {
-    const saleDay = saleBusinessDateKey(sale);
+    const saleDay = saleBusinessDateKey(sale, timezone);
     // Fully exchanged bills have all original items returned; replacements are separate sales.
     const includedStatus = sale.status === 'completed' || sale.status === 'refunded';
     if (saleDay && includedStatus && inRange(saleDay, from, to)) {
@@ -84,7 +85,7 @@ export function buildDailySalesSummary(
     }
 
     for (const refund of sale.refunds || []) {
-      const refundDay = dkey(refund.date);
+      const refundDay = businessDateKey(refund.date, timezone);
       if (refundDay && inRange(refundDay, from, to)) getDay(refundDay).refunds += amount(refund.amount);
     }
   }
@@ -92,7 +93,7 @@ export function buildDailySalesSummary(
   for (const exchange of exchanges) {
     const refund = amount(exchange.refund);
     if (refund <= 0) continue;
-    const refundDay = dkey(exchange.date);
+    const refundDay = businessDateKey(exchange.date, timezone);
     if (refundDay && inRange(refundDay, from, to)) getDay(refundDay).refunds += refund;
   }
 
