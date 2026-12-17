@@ -10,13 +10,22 @@ const retentionScript = fs.readFileSync(path.join(root, 'scripts', 'retain-priva
 const supabaseRetentionScript = fs.readFileSync(path.join(root, 'scripts', 'retain-private-supabase-chunks.ps1'), 'utf8');
 const qaWorkflow = fs.readFileSync(path.join(root, '.github', 'workflows', 'windows-no-publish-qa.yml'), 'utf8');
 
-test('production release automatically runs two-version retention only after active release verification', () => {
+test('production release publishes installer bytes to R2 only and retains R2 versions after metadata verification', () => {
+  const r2Upload = releaseWorkflow.indexOf('- name: Publish Windows release to private Cloudflare R2');
+  const metadata = releaseWorkflow.indexOf('- name: Publish private Windows release metadata');
   const verify = releaseWorkflow.indexOf('- name: Verify private Windows release');
-  const cleanup = releaseWorkflow.indexOf('- name: Automatically retain active and previous private release in Supabase and R2');
+  const cleanup = releaseWorkflow.indexOf('- name: Automatically retain active and previous private R2 releases');
   const tag = releaseWorkflow.indexOf('- name: Create release tag after private release verification');
-  assert.ok(verify >= 0 && cleanup > verify && tag > cleanup, 'retention must run after release verification and before tag creation');
-  assert.match(releaseWorkflow, /scripts\/retain-private-supabase-chunks\.ps1" -Apply/);
+  assert.ok(r2Upload >= 0 && metadata > r2Upload && verify > metadata && cleanup > verify && tag > cleanup,
+    'R2 upload, metadata publication, verification, R2 retention and tag creation must remain ordered');
+  assert.match(releaseWorkflow, /aws s3api put-object/);
+  assert.match(releaseWorkflow, /aws s3api head-object/);
+  assert.match(releaseWorkflow, /SHA-512 verification failed/);
+  assert.match(releaseWorkflow, /rpc\/publish_desktop_release/);
   assert.match(releaseWorkflow, /scripts\/retain-private-r2-installers\.ps1" -Apply/);
+  assert.doesNotMatch(releaseWorkflow, /scripts\/retain-private-supabase-chunks\.ps1" -Apply/);
+  assert.doesNotMatch(releaseWorkflow, /Publish legacy compatibility chunks to private Supabase Storage/);
+  assert.doesNotMatch(releaseWorkflow, /storage\/v1\/upload|tus-js-client/);
   assert.doesNotMatch(releaseWorkflow, /confirm_private_retention_cleanup/);
 });
 
@@ -118,16 +127,6 @@ test('owner phone link registry sync uses apikey-only auth for opaque Supabase k
   assert.match(ownerSyncWorkflow, /if \[\[ "\$\{SUPABASE_SERVICE_ROLE_KEY\}" == eyJ\* \]\]; then/);
   assert.match(ownerSyncWorkflow, /Authorization: Bearer \$\{SUPABASE_SERVICE_ROLE_KEY\}/);
 });
-test('Supabase legacy chunk upload verification uses server-safe API-key headers', () => {
-  const uploadStep = releaseWorkflow.match(/- name: Publish legacy compatibility chunks to private Supabase Storage[\s\S]*?(?=\n      - name: Verify private Windows release)/)?.[0] ?? '';
-  assert.ok(uploadStep, 'production workflow must contain the legacy chunk upload and verification step');
-  assert.match(uploadStep, /apikey = \$supabaseApiKey/);
-  assert.match(uploadStep, /'User-Agent' = 'Nexfix-GitHub-Action\/1\.0'/);
-  assert.match(uploadStep, /if \(\$supabaseApiKey\.StartsWith\('eyJ'/);
-  assert.match(uploadStep, /\$storageHeaders\.Authorization = "Bearer \$supabaseApiKey"/);
-  assert.doesNotMatch(uploadStep, /Authorization = "Bearer \$env:SUPABASE_SERVICE_ROLE_KEY"/);
-});
-
 test('production publishing is manual-only, main-only, and explicitly confirmed', () => {
   const triggerBlock = releaseWorkflow.match(/^on:\r?\n([\s\S]*?)\r?\n\r?\nconcurrency:/m)?.[1] ?? '';
   assert.match(triggerBlock, /^\s+workflow_dispatch:/m);
@@ -163,27 +162,26 @@ test('Windows packaging step receives no private storage credentials or unused b
 });
 
 
-test('private upload tools are prepared before R2 and Supabase credentials are exposed', () => {
+test('production upload tools are prepared before R2 credentials and Supabase is metadata-only', () => {
   const prepareStart = releaseWorkflow.indexOf('- name: Prepare private release upload tools');
   const r2Start = releaseWorkflow.indexOf('- name: Publish Windows release to private Cloudflare R2');
-  const supabaseStart = releaseWorkflow.indexOf('- name: Publish legacy compatibility chunks to private Supabase Storage');
-  const verifyStart = releaseWorkflow.indexOf('- name: Verify private Windows release', supabaseStart);
-  assert.ok(prepareStart >= 0 && prepareStart < r2Start, 'upload tools must be installed before R2 credentials are exposed');
-  assert.ok(r2Start >= 0 && supabaseStart > r2Start, 'R2 upload must precede Supabase compatibility upload');
-  assert.ok(verifyStart > supabaseStart, 'Supabase upload step must have a bounded end');
-  const r2Step = releaseWorkflow.slice(r2Start, supabaseStart);
-  const supabaseStep = releaseWorkflow.slice(supabaseStart, verifyStart);
-  for (const step of [r2Step, supabaseStep]) {
-    assert.doesNotMatch(step, /choco install|npm install|npm ci|npm exec|npx /i);
-  }
+  const metadataStart = releaseWorkflow.indexOf('- name: Publish private Windows release metadata');
+  const verifyStart = releaseWorkflow.indexOf('- name: Verify private Windows release');
+  assert.ok(prepareStart >= 0 && prepareStart < r2Start, 'AWS CLI must be installed before R2 credentials are exposed');
+  assert.ok(metadataStart > r2Start && verifyStart > metadataStart, 'database metadata publication must follow R2 upload and precede verification');
   const prepareStep = releaseWorkflow.slice(prepareStart, r2Start);
+  const r2Step = releaseWorkflow.slice(r2Start, metadataStart);
+  const metadataStep = releaseWorkflow.slice(metadataStart, verifyStart);
   assert.match(prepareStep, /choco install awscli/);
-  assert.match(prepareStep, /GITHUB_PATH/, 'AWS CLI path must persist to later credential-bearing release steps');
+  assert.match(prepareStep, /GITHUB_PATH/);
   assert.doesNotMatch(prepareStep, /secrets\./, 'tool preparation must not receive private credentials');
-  assert.match(prepareStep, /npm install --no-save --no-package-lock --ignore-scripts tus-js-client@4/);
-  assert.match(releaseWorkflow.slice(prepareStart, r2Start), /choco install awscli/);
+  assert.doesNotMatch(prepareStep, /npm install|tus-js-client/);
+  assert.doesNotMatch(r2Step, /choco install|npm install|npm ci|npm exec|npx /i);
+  assert.match(r2Step, /R2_ACCESS_KEY_ID/);
+  assert.match(metadataStep, /SUPABASE_SERVICE_ROLE_KEY/);
+  assert.match(metadataStep, /rpc\/publish_desktop_release/);
+  assert.doesNotMatch(metadataStep, /storage\/v1|tus-js-client/);
 });
-
 
 test('manual retention prepares AWS CLI before exposing private storage credentials', () => {
   const checkoutStart = retentionWorkflow.indexOf('uses: actions/checkout@v7');
