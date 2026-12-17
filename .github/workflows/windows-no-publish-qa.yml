@@ -163,7 +163,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          dotnet build crystal-helper/Nexfix.CrystalBridge.csproj -c Release -p:OutputPath=crystal-helper/out/
+          dotnet build crystal-helper/Nexfix.CrystalBridge.csproj -c Release --output crystal-helper/out/
           if ($LASTEXITCODE -ne 0) { throw 'Crystal bridge build failed.' }
           if (-not (Test-Path 'crystal-helper/out/Nexfix.CrystalBridge.exe')) { throw 'Crystal bridge executable was not produced.' }
           Write-Host 'Crystal bridge compiled. SAP runtime is intentionally not installed on CI.'
