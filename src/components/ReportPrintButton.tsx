@@ -21,7 +21,7 @@ export default function ReportPrintButton({ label = 'Print / Save PDF', onClick 
         <FileDown size={14} /> {label}
       </button>
       <span className="hidden print:block text-xs text-slate-700">
-        {state.settings.shopName || 'NexFix POS'} · Generated {printedAt}
+        {state.settings.shopName || 'NexFix POS'} · Branch {state.settings.branchId || 'Not set / local default'} · {state.settings.businessTimezone || 'Asia/Colombo'} · Generated {printedAt}
       </span>
     </span>
   );
