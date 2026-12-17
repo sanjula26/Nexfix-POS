@@ -28,3 +28,8 @@ dist-ssr
 
 # TypeScript
 *.tsbuildinfo
+
+# Generated Crystal bridge build output
+crystal-helper/out/
+crystal-helper/bin/
+crystal-helper/obj/
