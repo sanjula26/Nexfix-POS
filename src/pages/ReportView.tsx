@@ -471,7 +471,7 @@ export default function ReportView() {
       }
       case 'quotation-conversion': {
         const rows = buildQuotationConversionRows(
-          state.quotations || [], state.sales || [], from, to, reportNow,
+          state.quotations || [], state.sales || [], from, to, reportNow, businessTimezone,
         );
         return {
           title: 'Quotation Conversion & Status',
@@ -766,7 +766,7 @@ export default function ReportView() {
         };
       }
       case 'customer-credit-ageing': {
-        const rows = buildCustomerCreditOutstandingRows(state.sales || [], state.customerCreditPayments || [], from, to, today);
+        const rows = buildCustomerCreditOutstandingRows(state.sales || [], state.customerCreditPayments || [], from, to, today, businessTimezone);
         return {
           title: 'Customer Credit Ageing by Invoice Date',
           description: 'Open customer credit balances grouped into age bands calculated from each invoice date.',
