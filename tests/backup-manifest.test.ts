@@ -77,8 +77,8 @@ test('Google Apps Script diagnostics responds through the renderer JSONP callbac
   const end = source.indexOf("if (p.action === 'updateShopMetadata')", start);
   assert.ok(start >= 0 && end > start, 'diagnostics handler must exist before updateShopMetadata');
   const handler = source.slice(start, end);
-  assert.match(source, /function jsonpOrJson\\(payload, callback\\)/);
-  assert.match(handler, /jsonpOrJson\\(unauthorized\\('Unauthorized: API key mismatch'\\),\\s*p\\.callback\\)/);
-  assert.match(handler, /jsonpOrJson\\(ok\\(diagnostics\\),\\s*p\\.callback\\)/);
-  assert.match(handler, /jsonpOrJson\\(fail\\(diagnosticError\\),\\s*p\\.callback\\)/);
+  assert.match(source, /function jsonpOrJson\(payload, callback\)/);
+  assert.match(handler, /jsonpOrJson\(unauthorized\('Unauthorized: API key mismatch'\),\s*p\.callback\)/);
+  assert.match(handler, /jsonpOrJson\(ok\(diagnostics\),\s*p\.callback\)/);
+  assert.match(handler, /jsonpOrJson\(fail\(diagnosticError\),\s*p\.callback\)/);
 });
