@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, useCallback } from 'react';
+import { useEffect, useMemo, useState, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Search, LayoutGrid, ShoppingCart, Package, Cpu, Wrench, Users, Truck,
@@ -61,6 +61,15 @@ export default function CommandPalette() {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState('');
   const [active, setActive] = useState(0);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
+
+  const openPalette = useCallback(() => {
+    const activeElement = document.activeElement;
+    previousFocusRef.current = activeElement instanceof HTMLElement ? activeElement : null;
+    setOpen(true);
+    setQ('');
+  }, []);
 
   const visibleNav = useMemo(() => {
     return NAV_ITEMS.filter(n => {
@@ -127,22 +136,46 @@ export default function CommandPalette() {
     const onKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
-        setOpen(o => !o);
-        setQ('');
+        if (open) setOpen(false);
+        else openPalette();
       }
       if (e.key === 'Escape' && open) {
         e.preventDefault();
         setOpen(false);
       }
     };
-    const onOpen = () => { setOpen(true); setQ(''); };
+    const onOpen = () => openPalette();
     window.addEventListener('keydown', onKey);
     window.addEventListener('nexfix:open-palette', onOpen as EventListener);
     return () => {
       window.removeEventListener('keydown', onKey);
       window.removeEventListener('nexfix:open-palette', onOpen as EventListener);
     };
+  }, [open, openPalette]);
+
+  useEffect(() => {
+    if (open) return;
+    const previous = previousFocusRef.current;
+    if (previous?.isConnected) previous.focus();
+    previousFocusRef.current = null;
   }, [open]);
+
+  const onDialogKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (event.key !== 'Tab') return;
+    const focusable = dialogRef.current?.querySelectorAll<HTMLElement>(
+      'input:not([disabled]), button:not([disabled])',
+    );
+    if (!focusable?.length) return;
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    if (event.shiftKey && document.activeElement === first) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault();
+      first.focus();
+    }
+  };
 
   const go = useCallback((item: Item) => {
     if (item.path) navigate(item.path);
@@ -173,12 +206,22 @@ export default function CommandPalette() {
   return (
     <div className="fixed inset-0 z-[100] flex items-start justify-center pt-[12vh] px-4">
       <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={() => setOpen(false)} />
-      <div className="relative w-full max-w-lg rounded-2xl border border-line bg-surface shadow-2xl overflow-hidden">
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Search pages and products"
+        onKeyDown={onDialogKeyDown}
+        className="relative w-full max-w-lg rounded-2xl border border-line bg-surface shadow-2xl overflow-hidden"
+      >
         <div className="flex items-center gap-2.5 px-4 border-b border-line">
           <Search size={16} className="text-faint shrink-0" />
           <input
             autoFocus
             className="flex-1 bg-transparent py-3.5 text-sm text-ink outline-none placeholder:text-faint"
+            aria-label="Search pages, products, IMEI and serial numbers"
+            aria-controls="command-palette-results"
+            aria-autocomplete="list"
             placeholder="Search pages, products, IMEI… (Ctrl+K)"
             value={q}
             onChange={e => setQ(e.target.value)}
@@ -187,7 +230,7 @@ export default function CommandPalette() {
             <X size={14} />
           </button>
         </div>
-        <div className="max-h-[50vh] overflow-y-auto py-2">
+        <div id="command-palette-results" role="listbox" aria-label="Search results" className="max-h-[50vh] overflow-y-auto py-2">
           {results.length === 0 ? (
             <div className="px-4 py-8 text-center text-sm text-faint">No matches</div>
           ) : (
@@ -195,7 +238,9 @@ export default function CommandPalette() {
               <button
                 key={item.id}
                 type="button"
-                className={`w-full flex items-center gap-3 px-4 py-2.5 text-left transition-colors ${
+                role="option"
+                aria-selected={i === active}
+                className={`w-full flex items-center gap-3 px-4 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-violet-500 ${
                   i === active ? 'bg-violet-500/10 text-ink' : 'text-sub hover:bg-raised'
                 }`}
                 onMouseEnter={() => setActive(i)}
