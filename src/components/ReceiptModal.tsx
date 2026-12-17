@@ -4,7 +4,7 @@ import { toBlob } from 'html-to-image';
 import { Modal } from './ui';
 import { usePOS } from '../lib/store';
 import { fmtRs, fmtDateTime, PAYMENT_LABEL, POINT_VALUE, openWhatsAppLink, normalizeWhatsAppPhone } from '../lib/utils';
-import { getReceiptItemTotals, isValidReceiptLogoDataUrl } from '../lib/receiptBranding';
+import { getReceiptItemTotals, getSaleTermsAndPolicy, isValidReceiptLogoDataUrl } from '../lib/receiptBranding';
 import SaleInvoiceSheet from './SaleInvoiceSheet';
 import type { Sale } from '../lib/types';
 
@@ -20,7 +20,7 @@ export function getSaleTenderPayments(sale: Sale) {
 
 export function ReceiptSheet({ sale, forPrint }: { sale: Sale; forPrint?: boolean }) {
   const { state } = usePOS(); const st = state.settings;
-  const termsAndPolicy = sale.termsAndPolicy?.trim() || st.invoiceTerms?.trim();
+  const termsAndPolicy = getSaleTermsAndPolicy(sale.termsAndPolicy, st.invoiceTerms);
   const customer = sale.customerId ? state.customers.find(item => item.id === sale.customerId) : undefined;
   return <div className={forPrint ? 'print-area' : 'w-full'} style={{ fontFamily: 'JetBrains Mono, ui-monospace, monospace' }}><div className={`${forPrint ? 'w-[72mm]' : 'w-full'} bg-white text-black p-5 text-[12px] leading-relaxed`}>
     <div className="text-center break-words"><div className="flex justify-center mb-1.5">{isValidReceiptLogoDataUrl(st.receiptLogoDataUrl) ? <img src={st.receiptLogoDataUrl} alt={`${st.shopName} logo`} className="max-w-[34mm] max-h-[16mm] object-contain" /> : <span className="w-8 h-8 rounded-lg bg-black text-white flex items-center justify-center"><Globe size={15} /></span>}</div><div className="font-bold text-[15px] tracking-wide">{st.shopName.toUpperCase()}</div>{st.tagline && <div className="text-[9px] font-semibold">{st.tagline}</div>}{st.address && <div className="text-[10px]">{st.address}</div>}{st.phone && <div className="text-[10px]">Tel: {st.phone}</div>}{st.email && <div className="text-[10px]">{st.email}</div>}{st.taxRegistrationNo && <div className="text-[10px]">Tax Reg. No: {st.taxRegistrationNo}</div>}</div>
@@ -100,7 +100,7 @@ export function buildWhatsAppText(sale: Sale, shop: { shopName: string; tagline?
   }
 
   if (sale.note) lines.push(`Note: ${sale.note}`);
-  const termsAndPolicy = sale.termsAndPolicy?.trim() || shop.invoiceTerms?.trim();
+  const termsAndPolicy = getSaleTermsAndPolicy(sale.termsAndPolicy, shop.invoiceTerms);
   if (termsAndPolicy) {
     lines.push('');
     lines.push('*TERMS & POLICY*');
