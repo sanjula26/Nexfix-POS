@@ -415,7 +415,7 @@ export default function ReportView() {
         const historyDays = Number.isFinite(fromMs) && Number.isFinite(toMs) && toMs >= fromMs
           ? Math.max(1, Math.min(3650, Math.floor((toMs - fromMs) / 86400000) + 1))
           : 90;
-        const plan = buildFuturePlanning((state.products || []).filter(product => product.active && !product.isService), state.sales || [], state.exchanges || [], reportNow, historyDays, 14, 30);
+        const plan = buildFuturePlanning((state.products || []).filter(product => product.active && !product.isService), state.sales || [], state.exchanges || [], reportNow, historyDays, 14, 30, businessTimezone);
         return {
           title: 'Future Stock & Demand Planning',
           description: 'Evidence-aware 30/60/90-day product demand and reorder planning from retained completed sales.',
@@ -778,7 +778,7 @@ export default function ReportView() {
       default:
         return {title:'Report not found',description:'Choose a report from the Report Center.',columns:['Status'],rows:[]};
     }
-  }, [deferredFrom,deferredTo,deferredReportType,state.customers,state.customerCreditPayments,state.exchanges,state.expenses,state.inventoryTransactions,state.products,state.purchaseReturns,state.purchases,state.repairs,state.reverseRequests,state.audit,state.sales,state.sessions,state.supplierPayments,state.suppliers,state.units,state.warrantyClaims,state.quotations,state.held,state.users,today]);
+  }, [deferredFrom,deferredTo,deferredReportType,state.customers,state.customerCreditPayments,state.exchanges,state.expenses,state.inventoryTransactions,state.products,state.purchaseReturns,state.purchases,state.repairs,state.reverseRequests,state.audit,state.sales,state.sessions,state.supplierPayments,state.suppliers,state.units,state.warrantyClaims,state.quotations,state.held,state.users,today,businessTimezone]);
 
   const displayDataset = useMemo<Dataset>(() => ({
     ...dataset,
