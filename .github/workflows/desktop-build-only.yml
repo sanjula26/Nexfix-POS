@@ -93,6 +93,12 @@ jobs:
           }
           Write-Host 'Private R2 retention PowerShell syntax verified.'
 
+      - name: Test Windows compatibility assessment matrix
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & "$env:GITHUB_WORKSPACE/tests/windows-compatibility-preflight.test.ps1"
+
       - name: Run read-only Windows 10/11 compatibility preflight (CI host report-only)
         shell: pwsh
         run: |
