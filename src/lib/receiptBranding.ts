@@ -13,3 +13,9 @@ export function getReceiptItemTotals(items: ReadonlyArray<{ price: number; qty: 
   const lineDiscountTotal = items.reduce((sum, item) => sum + Math.max(0, Number(item.discount) || 0), 0);
   return { grossTotal, lineDiscountTotal, subtotal: Math.max(0, grossTotal - lineDiscountTotal) };
 }
+
+/** Snapshot a valid, positive product warranty duration onto the sale line. */
+export function normalizeWarrantyMonths(value: unknown): number | undefined {
+  const months = Number(value);
+  return Number.isInteger(months) && months > 0 ? months : undefined;
+}
