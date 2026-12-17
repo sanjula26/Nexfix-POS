@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import {
   Search, LayoutGrid, ShoppingCart, Package, Cpu, Wrench, Users, Truck,
   ClipboardList, ReceiptText, ArrowLeftRight, Wallet, BarChart3, Tags,
-  Settings, ScrollText, UserCog, X,
+  Settings, ScrollText, UserCog, X, Landmark, KeyRound, ShieldCheck, FileText,
 } from 'lucide-react';
 import { usePOS } from '../lib/store';
 
@@ -19,22 +19,37 @@ type Item = {
 };
 
 const NAV_ITEMS: Item[] = [
-  { id: 'dash', label: 'Dashboard', path: '/', icon: LayoutGrid, perm: 'page:dashboard', keywords: 'home overview' },
-  { id: 'pos', label: 'POS / Sales', path: '/pos', icon: ShoppingCart, perm: 'page:pos', keywords: 'bill checkout sell' },
-  { id: 'inv', label: 'Inventory', path: '/inventory', icon: Package, perm: 'page:inventory', keywords: 'products stock sku' },
-  { id: 'units', label: 'IMEI / Serial Units', path: '/units', icon: Cpu, perm: 'page:units', keywords: 'imei serial traceability' },
-  { id: 'rep', label: 'Repairs', path: '/repairs', icon: Wrench, perm: 'page:repairs', keywords: 'service job fix' },
-  { id: 'cust', label: 'Customers', path: '/customers', icon: Users, perm: 'page:customers' },
-  { id: 'sup', label: 'Suppliers', path: '/suppliers', icon: Truck, perm: 'page:suppliers' },
-  { id: 'po', label: 'Purchases', path: '/purchases', icon: ClipboardList, perm: 'page:purchases' },
-  { id: 'sales', label: 'Sales History', path: '/sales', icon: ReceiptText, perm: 'page:sales' },
-  { id: 'ex', label: 'Exchanges', path: '/exchanges', icon: ArrowLeftRight, perm: 'page:exchanges' },
-  { id: 'exp', label: 'Expenses', path: '/expenses', icon: Wallet, perm: 'page:expenses' },
-  { id: 'rep2', label: 'Reports', path: '/reports', icon: BarChart3, perm: 'page:reports' },
-  { id: 'tags', label: 'Price Tags', path: '/price-tags', icon: Tags, perm: 'page:pricetags' },
-  { id: 'users', label: 'Users', path: '/users', icon: UserCog, adminOnly: true },
-  { id: 'audit', label: 'Audit Log', path: '/audit-log', icon: ScrollText, adminOnly: true },
-  { id: 'set', label: 'Settings', path: '/settings', icon: Settings, adminOnly: true },
+  { id: 'dash', label: 'Dashboard', path: '/dashboard', hint: 'Overview', icon: LayoutGrid, perm: 'page:dashboard', keywords: 'home overview' },
+  { id: 'pos', label: 'POS / Sales', path: '/pos', hint: 'Billing', icon: ShoppingCart, perm: 'page:pos', keywords: 'bill billing checkout invoice sell' },
+  { id: 'quotations', label: 'Quotations', path: '/quotations', hint: 'Billing', icon: FileText, perm: 'page:pos', keywords: 'quote estimate' },
+  { id: 'sales', label: 'Sales History', path: '/sales', hint: 'Billing', icon: ReceiptText, perm: 'page:sales', keywords: 'invoice bills receipts history' },
+  { id: 'exchanges', label: 'Exchanges', path: '/exchanges', hint: 'Billing', icon: ArrowLeftRight, perm: 'page:exchanges', keywords: 'returns refund exchange' },
+  { id: 'inv', label: 'Inventory', path: '/inventory', hint: 'Inventory', icon: Package, perm: 'page:inventory', keywords: 'products stock sku items' },
+  { id: 'kits', label: 'Kits / BOM', path: '/kits', hint: 'Inventory', icon: Package, perm: 'page:inventory', keywords: 'kit bundle bill of materials' },
+  { id: 'units', label: 'IMEI / Serial Units', path: '/units', hint: 'Inventory', icon: Cpu, perm: 'page:units', keywords: 'imei serial traceability' },
+  { id: 'low-stock', label: 'Low Stock / Reorder', path: '/low-stock', hint: 'Inventory', icon: Package, perm: 'page:reports', keywords: 'reorder minimum stock' },
+  { id: 'tags', label: 'Price Tags', path: '/price-tags', hint: 'Inventory', icon: Tags, perm: 'page:pricetags', keywords: 'barcode label print' },
+  { id: 'customers', label: 'Customers', path: '/customers', hint: 'Credit', icon: Users, perm: 'page:customers', keywords: 'customer debtor' },
+  { id: 'credit-settle', label: 'Credit Settle', path: '/credit-settle', hint: 'Credit', icon: Landmark, perm: 'page:customers', keywords: 'credit payment settle outstanding balance' },
+  { id: 'credit-statements', label: 'Credit Statements', path: '/credit-statements', hint: 'Credit', icon: ReceiptText, perm: 'page:customers', keywords: 'customer statement ledger due' },
+  { id: 'suppliers', label: 'Suppliers', path: '/suppliers', hint: 'Purchasing & GRN', icon: Truck, perm: 'page:suppliers', keywords: 'vendor supplier' },
+  { id: 'supplier-payments', label: 'Supplier Payments', path: '/supplier-payments', hint: 'Purchasing & GRN', icon: Wallet, perm: 'page:suppliers', keywords: 'supplier due payment' },
+  { id: 'purchases', label: 'Purchases', path: '/purchases', hint: 'Purchasing & GRN', icon: ClipboardList, perm: 'page:purchases', keywords: 'purchase order' },
+  { id: 'grn', label: 'Goods Received Notes', path: '/grn', hint: 'Purchasing & GRN', icon: ClipboardList, perm: 'page:purchases', keywords: 'goods received note stock receive' },
+  { id: 'grn-report', label: 'GRN Report', path: '/grn-report', hint: 'Purchasing & GRN', icon: FileText, perm: 'page:purchases', keywords: 'goods received report' },
+  { id: 'purchase-return', label: 'Purchase Return', path: '/purchase-return', hint: 'Purchasing & GRN', icon: ArrowLeftRight, perm: 'page:purchases', keywords: 'supplier return' },
+  { id: 'repairs', label: 'Repairs', path: '/repairs', hint: 'Services', icon: Wrench, perm: 'page:repairs', keywords: 'service job fix' },
+  { id: 'warranty', label: 'Warranty Claims', path: '/warranty-claims', hint: 'Services', icon: ShieldCheck, perm: 'page:repairs', keywords: 'warranty claim' },
+  { id: 'expenses', label: 'Expenses', path: '/expenses', hint: 'Reports & Finance', icon: Wallet, perm: 'page:expenses', keywords: 'cost expense' },
+  { id: 'reports', label: 'Reports', path: '/reports', hint: 'Reports & Finance', icon: BarChart3, perm: 'page:reports', keywords: 'analytics profit sales stock report center' },
+  { id: 'commission', label: 'Salesman Commission', path: '/salesman-commission', hint: 'Reports & Finance', icon: Users, perm: 'page:reports', keywords: 'commission staff' },
+  { id: 'cashier-balances', label: 'Cashier Balance Report', path: '/cashier-balances', hint: 'Reports & Finance', icon: Landmark, perm: 'page:pos', keywords: 'cashier cash balance' },
+  { id: 'day-close', label: 'Day Close Report', path: '/day-close-report', hint: 'Reports & Finance', icon: BarChart3, adminOnly: true, keywords: 'closing z report daily close' },
+  { id: 'users', label: 'Users', path: '/users', hint: 'Administration', icon: UserCog, adminOnly: true, keywords: 'staff accounts employees' },
+  { id: 'permissions', label: 'Permissions', path: '/permissions', hint: 'Administration', icon: KeyRound, adminOnly: true, keywords: 'roles access rights' },
+  { id: 'audit', label: 'Audit Log', path: '/audit-log', hint: 'Administration', icon: ScrollText, adminOnly: true, keywords: 'activity history security' },
+  { id: 'csv-import', label: 'CSV Import', path: '/csv-import', hint: 'Administration', icon: FileText, adminOnly: true, keywords: 'import excel spreadsheet' },
+  { id: 'settings', label: 'Settings', path: '/settings', hint: 'Settings', icon: Settings, adminOnly: true, keywords: 'configuration preferences backup' },
 ];
 
 export default function CommandPalette() {
