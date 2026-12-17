@@ -12,12 +12,18 @@ const bearer = (req: Request) => { const v=req.headers.get("authorization")||"";
 function base64Url(bytes: Uint8Array) { let s=""; for(const b of bytes)s+=String.fromCharCode(b); return btoa(s).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/g,""); }
 async function sha256(value:string) { return base64Url(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(value)))); }
 async function userId(req:Request) { const token=bearer(req); if(!token) throw new Error("Missing authorization"); const {data,error}=await admin.auth.getUser(token); if(error||!data.user) throw new Error("Invalid authorization"); return data.user.id; }
-function bounds(date:string,tz:string) {
-  const safe=/^\d{4}-\d{2}-\d{2}$/.test(date)?date:new Date().toISOString().slice(0,10);
-  if(!tz)return {start:safe+"T00:00:00.000Z",end:safe+"T23:59:59.999Z"};
-  const offset=(d:Date)=>{const p=new Intl.DateTimeFormat("en-US",{timeZone:tz,year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle:"h23"}).formatToParts(d);const n=(t:string)=>Number(p.find(x=>x.type===t)?.value||0);return Math.round((Date.UTC(n("year"),n("month")-1,n("day"),n("hour"),n("minute"),n("second"))-d.getTime())/60000);};
-  const conv=(time:string)=>{const g=new Date(safe+"T"+time+"Z");return new Date(g.getTime()-offset(g)*60000).toISOString();};
-  return {start:conv("00:00:00.000"),end:conv("23:59:59.999")};
+function validBusinessDate(value:string):boolean {
+  const match=/^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if(!match)return false;
+  const year=Number(match[1]),month=Number(match[2]),day=Number(match[3]);
+  if(month<1||month>12||day<1||day>31)return false;
+  const date=new Date(Date.UTC(year,month-1,day));
+  return date.getUTCFullYear()===year&&date.getUTCMonth()===month-1&&date.getUTCDate()===day;
+}
+function businessToday():string {
+  const parts=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Colombo",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date());
+  const part=(type:string)=>parts.find(value=>value.type===type)?.value||"";
+  return `${part("year")}-${part("month")}-${part("day")}`;
 }
 async function create(req:Request) {
   const uid=await userId(req), body=await req.json().catch(()=>({})), shopId=String(body.shopId||"").trim();
@@ -103,7 +109,8 @@ async function read(req:Request) {
       : activityUpdate.is("last_used_at",null);
     await activityUpdate;
   }
-  const {start,end}=bounds((u.searchParams.get("date")||"").trim(),(u.searchParams.get("tz")||"").trim());
+  const requestedDate=(u.searchParams.get("date")||"").trim();
+  const date=validBusinessDate(requestedDate)?requestedDate:businessToday();
   const requestedLimit=Number(u.searchParams.get("limit")||200);
   const pageSize=Number.isFinite(requestedLimit)?Math.min(500,Math.max(1,Math.floor(requestedLimit))):200;
   const cursorDate=(u.searchParams.get("cursorDate")||"").trim();
@@ -112,8 +119,8 @@ async function read(req:Request) {
   // not a physical sales-table column. Keep this API query strictly scoped
   // by the authorized shop and requested date.
   let salesQuery=admin.from("sales")
-    .select("id,shop_id,bill_no,customer_id,customer_name,cashier_id,cashier_name,subtotal,discount,tax,shipping,total,amount_paid,change_amount,profit,points_earned,points_redeemed,status,note,created_at")
-    .eq("shop_id",g.shop_id).gte("created_at",start).lte("created_at",end)
+    .select("id,shop_id,bill_no,customer_id,customer_name,cashier_id,cashier_name,subtotal,discount,tax,shipping,total,amount_paid,change_amount,profit,points_earned,points_redeemed,status,note,created_at,business_date,business_timezone,client_created_at,client_timezone,client_bill_no,time_source,server_received_at,clock_anomaly_detected")
+    .eq("shop_id",g.shop_id).eq("business_date",date)
     .order("created_at",{ascending:false}).order("id",{ascending:false});
   if(cursorDate && cursorId){
     if(!/^\d{4}-\d{2}-\d{2}T/.test(cursorDate) || cursorId.length>100) return json({ok:false,error:"Invalid sales cursor"},400);
@@ -132,6 +139,6 @@ async function read(req:Request) {
   const im=new Map<string,any[]>(), pm=new Map<string,any[]>();
   for(const x of items){const a=im.get(x.sale_id)||[];a.push({productId:String(x.product_id),name:String(x.name||"Item"),qty:Number(x.qty||0),price:Number(x.price||0),cost:Number(x.cost||0),discount:Number(x.discount||0),priceOverridden:x.price_overridden===true||undefined,warrantyMonths:Number(x.warranty_months||0)||undefined,unitIds:Array.isArray(x.unit_ids)&&x.unit_ids.length?x.unit_ids.map(String):undefined});im.set(x.sale_id,a);}
   for(const x of pays){const a=pm.get(x.sale_id)||[];a.push({method:String(x.method),amount:Number(x.amount||0)});pm.set(x.sale_id,a);}
-  return json({ok:true,shopId:g.shop_id,authorizedDeviceId:g.device_id,date:u.searchParams.get("date")||"",count:pageSales.length,hasMore,nextCursor:next?{date:String(next.created_at),id:String(next.id)}:null,sales:pageSales.map(s=>{const legs=pm.get(s.id)||[];return {id:String(s.id),billNo:String(s.bill_no||""),date:String(s.created_at),cashierId:String(s.cashier_id||""),cashierName:String(s.cashier_name||""),customerId:s.customer_id?String(s.customer_id):undefined,customerName:String(s.customer_name||"Walk-in customer"),items:im.get(s.id)||[],subtotal:Number(s.subtotal||0),discount:Number(s.discount||0),tax:Number(s.tax||0),shipping:Number(s.shipping||0),total:Number(s.total||0),amountPaid:Number(s.amount_paid||0),change:Number(s.change_amount||0),profit:Number(s.profit||0),pointsEarned:Number(s.points_earned||0)||undefined,pointsRedeemed:Number(s.points_redeemed||0)||undefined,note:s.note?String(s.note):undefined,status:String(s.status||"completed"),payment:legs[0]?.method||"cash",payments:legs.length>1?legs:undefined};})});
+  return json({ok:true,shopId:g.shop_id,authorizedDeviceId:g.device_id,date:u.searchParams.get("date")||"",count:pageSales.length,hasMore,nextCursor:next?{date:String(next.created_at),id:String(next.id)}:null,sales:pageSales.map(s=>{const legs=pm.get(s.id)||[];const timeSource=String(s.time_source||"legacy_server_recorded");const eventDate=timeSource==="offline_device_unverified"&&s.client_created_at?String(s.client_created_at):String(s.created_at);return {id:String(s.id),billNo:String(s.bill_no||""),date:eventDate,businessDate:String(s.business_date||date),businessTimezone:String(s.business_timezone||"Asia/Colombo"),clientCreatedAt:s.client_created_at?String(s.client_created_at):undefined,clientTimezone:s.client_timezone?String(s.client_timezone):undefined,clientBillNo:s.client_bill_no?String(s.client_bill_no):undefined,timeSource,serverReceivedAt:s.server_received_at?String(s.server_received_at):undefined,clockAnomalyDetected:s.clock_anomaly_detected===true,cashierId:String(s.cashier_id||""),cashierName:String(s.cashier_name||""),customerId:s.customer_id?String(s.customer_id):undefined,customerName:String(s.customer_name||"Walk-in customer"),items:im.get(s.id)||[],subtotal:Number(s.subtotal||0),discount:Number(s.discount||0),tax:Number(s.tax||0),shipping:Number(s.shipping||0),total:Number(s.total||0),amountPaid:Number(s.amount_paid||0),change:Number(s.change_amount||0),profit:Number(s.profit||0),pointsEarned:Number(s.points_earned||0)||undefined,pointsRedeemed:Number(s.points_redeemed||0)||undefined,note:s.note?String(s.note):undefined,status:String(s.status||"completed"),payment:legs[0]?.method||"cash",payments:legs.length>1?legs:undefined};})});
 }
 Deno.serve(async req=>{if(req.method==="OPTIONS")return new Response("ok",{headers:cors});try{if(req.method==="GET")return await read(req);if(req.method==="POST")return (req.headers.get("x-nexfix-action")||"").toLowerCase()==="revoke"?await revoke(req):await create(req);return json({ok:false,error:"Method not allowed"},405);}catch(e){return json({ok:false,error:e instanceof Error?e.message:"Request failed"},500);}});
