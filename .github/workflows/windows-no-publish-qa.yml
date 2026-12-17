@@ -8,8 +8,8 @@ on:
     paths:
       - 'src/**'
       - 'tests/**'
-      - 'scripts/check-windows10-compatibility.ps1'
-      - 'docs/WINDOWS_10_COMPATIBILITY.md'
+      - 'scripts/check-windows-compatibility.ps1'
+      - 'docs/WINDOWS_COMPATIBILITY.md'
       - 'electron/**'
       - 'crystal-helper/**'
       - 'crystal-reports/**'
@@ -101,11 +101,11 @@ jobs:
           }
           Write-Host 'Private Supabase retention PowerShell syntax verified.'
 
-      - name: Run read-only Windows 10 compatibility preflight (CI host report-only)
+      - name: Run read-only Windows 10/11 compatibility preflight (CI host report-only)
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          & "$env:GITHUB_WORKSPACE/scripts/check-windows10-compatibility.ps1" -ReportOnly
+          & "$env:GITHUB_WORKSPACE/scripts/check-windows-compatibility.ps1" -ReportOnly
 
       - name: Validate local Windows test-build script syntax
         shell: pwsh
