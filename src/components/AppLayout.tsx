@@ -101,7 +101,7 @@ function Clock() {
   );
 }
 
-function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
+function Sidebar({ onNavigate, id }: { onNavigate?: () => void; id?: string }) {
   const { user, viewingAs, can, switchRole, signOut, state, setAdminPrompt } = usePOS();
   const navigate = useNavigate();
   const location = useLocation();
@@ -518,6 +518,17 @@ export default function AppLayout() {
 
   useEffect(() => { setMobileOpen(false); }, [location.pathname]);
   useEffect(() => {
+    if (!mobileOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        setMobileOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [mobileOpen]);
+  useEffect(() => {
     const desktop = (window as Window & {
       nexfixDesktop?: {
         onExitRequest?: (listener: () => void) => () => void;
@@ -644,18 +655,18 @@ export default function AppLayout() {
       >
       <div className="hidden lg:block h-full"><Sidebar /></div>
       {mobileOpen && (
-        <div className="lg:hidden fixed inset-0 z-50 flex">
-          <div className="absolute inset-0 bg-black/60" onClick={() => setMobileOpen(false)} />
+        <div className="lg:hidden fixed inset-0 z-50 flex" role="dialog" aria-modal="true" aria-label="Navigation menu">
+          <button type="button" className="absolute inset-0 bg-black/60" onClick={() => setMobileOpen(false)} aria-label="Close navigation menu" />
           <div className="relative h-full">
-            <Sidebar onNavigate={() => setMobileOpen(false)} />
-            <button className="absolute top-4 -right-11 icon-btn !bg-black/40 !text-white" onClick={() => setMobileOpen(false)}><X size={18} /></button>
+            <Sidebar id="mobile-navigation-drawer" onNavigate={() => setMobileOpen(false)} />
+            <button type="button" className="absolute top-4 -right-11 icon-btn !bg-black/40 !text-white" onClick={() => setMobileOpen(false)} aria-label="Close navigation menu" title="Close navigation menu"><X size={18} /></button>
           </div>
         </div>
       )}
 
       <div className="flex-1 flex flex-col min-w-0">
         <header className="shrink-0 h-16 bg-surface/85 backdrop-blur border-b border-line flex items-center gap-3 px-4 sm:px-6 z-20 print:hidden">
-          <button className="icon-btn lg:hidden" onClick={() => setMobileOpen(true)} aria-label="Menu"><Menu size={18} /></button>
+          <button type="button" className="icon-btn lg:hidden" onClick={() => setMobileOpen(true)} aria-label="Menu" aria-haspopup="dialog" aria-expanded={mobileOpen} aria-controls="mobile-navigation-drawer"><Menu size={18} /></button>
           <div className="flex items-center gap-2.5 min-w-0">
             <span className="w-1 h-6 rounded-full bg-gradient-to-b from-violet-500 to-indigo-500" />
             <h1 className="font-display font-extrabold text-[15px] sm:text-[17px] text-ink truncate tracking-tight">{title}</h1>
