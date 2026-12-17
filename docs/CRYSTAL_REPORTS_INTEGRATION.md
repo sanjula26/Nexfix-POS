@@ -155,3 +155,22 @@ The template manifest currently contains no enabled reports and there are no bin
 - Maximum 32 report columns and 25,000 rows per Crystal PDF. Wider/larger datasets continue to use the existing Excel/CSV export paths.
 - No .rpt authoring tool, SAP runtime, runtime DLL or shop data is installed/copied by CI.
 - No production release, installer publication, runtime install, main-branch merge or production data change was performed by this implementation.
+
+
+## Crystal template/runtime compatibility gate — 2026-12-17
+
+A further SAP compatibility check changes the template authoring decision. SAP's KB 1219045 states that Crystal report files are forward-compatible, while functions exclusive to a newer designer may not exist in an older runtime; SAP KB 1531955 says loading a report created by a newer version in an older report engine is not recommended or supported and may cause missing pages/fields or layout/data-connection errors.
+
+The owner-confirmed installed runtime is SP32, file version 13.0.32.4286. Therefore:
+
+- For the first live Crystal templates, the safe default is to author with a matching SP32 developer toolchain and test on the existing SP32 x64 runtime.
+- If the project chooses the previously preferred VS2026 + SP40 authoring toolchain, the x64 runtime must be upgraded to a compatible SP40 build on **every target POS PC** before SP40-authored templates are enabled. Do not assume SP40-authored .rpt files will run correctly on SP32.
+- Do not install either toolchain or change the shop PC as part of this code-only work. Confirm the chosen development/test machine and coordinated client runtime plan first.
+- The helper now returns the Crystal engine file version (for example 13.0.32.4286). Each future manifest entry may set `minimumRuntimeVersion`; the helper hides templates when the installed runtime file version is older than the template's declared minimum.
+- SAP's current VS compatibility matrix lists Visual Studio 2022 with SP32 and higher; the SP40 release documentation separately confirms the VS2026 integration. See the official references below.
+
+Official SAP compatibility references:
+- https://userapps.support.sap.com/sap/support/knowledge/en/1219045
+- https://userapps.support.sap.com/sap/support/knowledge/en/1531955
+- https://userapps.support.sap.com/sap/support/knowledge/en/2628642
+- https://help.sap.com/docs/support_content/crystalreports/3354091173.html
