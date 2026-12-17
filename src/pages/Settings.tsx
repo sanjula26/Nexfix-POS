@@ -1118,12 +1118,12 @@ export default function Settings() {
             </div>
             <Field label="Receipt footer"><textarea className="input min-h-[70px] resize-none" value={form.receiptFooter ?? ''} onChange={set('receiptFooter')} /></Field>
             <div className="grid sm:grid-cols-2 gap-4">
-              <Field label="Invoice title"><input className="input" value={form.invoiceTitle ?? ''} onChange={set('invoiceTitle')} placeholder="SALES INVOICE" /></Field>
+              <Field label="Invoice title" hint="This is a general sales invoice template, not an IRD-compliant VAT Tax Invoice. Do not use the TAX INVOICE title unless the current IRD requirements are met."><input className="input" value={form.invoiceTitle ?? ''} onChange={set('invoiceTitle')} placeholder="SALES INVOICE" /></Field>
               <Field label="Invoice subtitle"><input className="input" value={form.invoiceSubtitle ?? ''} onChange={set('invoiceSubtitle')} placeholder="COMPUTER & PHONE SHOP" /></Field>
-              <Field label="Tax registration number" hint="Enter only if registered; do not label ordinary receipts as tax invoices."><input className="input" value={form.taxRegistrationNo ?? ''} onChange={set('taxRegistrationNo')} /></Field>
+              <Field label="Supplier TIN / tax registration number" hint="For VAT-registered shops, enter the supplier's 9-digit TIN from the IRD registration. This field alone does not make the invoice a compliant Tax Invoice."><input className="input" value={form.taxRegistrationNo ?? ''} onChange={set('taxRegistrationNo')} /></Field>
               <Field label="Invoice tax label"><input className="input" value={form.invoiceTaxLabel ?? ''} onChange={set('invoiceTaxLabel')} placeholder="VAT / Tax" /></Field>
             </div>
-            <Field label="Bill terms & policy (80mm, A4, A5 & WhatsApp)" hint="Each shop can write its own warranty, exchange, return and service policy in Sinhala, Tamil or English. For applicable electrical/electronic goods, include the warranty period, conditions and responsible party in the required languages."><textarea className="input min-h-[96px] resize-y" value={form.invoiceTerms ?? ''} onChange={set('invoiceTerms')} placeholder="Warranty conditions, exchange/return policy, exclusions and service instructions…" /></Field>
+            <Field label="Bill terms & policy (80mm, A4, A5 & WhatsApp)" hint="Each shop can write its own warranty, exchange, return and service policy. For applicable electrical/electronic goods, Direction No. 37 requires at least 6 months; Direction No. 60 requires warranty-certificate conditions in Sinhala, Tamil and English. Enter all three language versions."><textarea className="input min-h-[96px] resize-y" value={form.invoiceTerms ?? ''} onChange={set('invoiceTerms')} placeholder="Warranty conditions, exchange/return policy, exclusions and service instructions…" /></Field>
             <Field label="Invoice footer"><textarea className="input min-h-[64px] resize-y" value={form.invoiceFooter ?? ''} onChange={set('invoiceFooter')} placeholder="Thank you for your purchase!" /></Field>
           </div>
         </div>
