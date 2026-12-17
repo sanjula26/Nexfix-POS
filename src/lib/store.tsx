@@ -23,7 +23,7 @@ import { calculateDayEndTotals } from './dayEnd';
 import { addInventoryUnitsAtomic, deleteInventoryUnitAtomic, adjustBranchStockAtomic, completeSaleAtomic, ensureCloudShop, refreshCloudBranchStock, getCloudBranchStockQuantity, resolveCloudSalesmanId, registerTradeInAtomic, syncNormalizedCatalog, ensureCloudCustomerForSale, processSaleReturnAtomic, processPurchaseReturnAtomic, processRepairDeliveryAtomic, resolveSaleReturnLines, requestSaleReversal, approveSaleReversal, rejectSaleReversal, listSaleReversalRequests, receivePurchaseAtomic, getCloudShopId, resolveCloudBranchId } from './cloudSync';
 import { restoreCloudSession, supabase, supabaseConfigured } from './supabase';
 import { getCachedBranchStock, invalidateCachedBranchStockProduct, isStaleBranchStockConflict, hasCachedBranchStock, hasMultipleCachedBranches, applyBranchStockDeltas, getDefaultBranchId, getPOSBranchId, shouldReadBranchStockProductFallback } from './branchStock';
-import { normalizeWarrantyMonths } from './receiptBranding';
+import { getCommittedSaleWarrantyMonths, normalizeWarrantyMonths } from './receiptBranding';
 
 
 const STORE_KEY = 'nexfix_pos_v2';
@@ -2186,7 +2186,7 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
         priceOverridden: item.price_overridden === true || undefined, unitIds: ids.length ? ids : undefined,
         imeis: ids.map(id => unitRows.get(id)?.imei).filter(Boolean) as string[],
         serials: ids.map(id => unitRows.get(id)?.serial).filter(Boolean) as string[],
-        warrantyMonths: normalizeWarrantyMonths(item.warranty_months !== undefined ? item.warranty_months : product?.warranty_months),
+        warrantyMonths: getCommittedSaleWarrantyMonths(item.warranty_months, product?.warranty_months),
       };
     });
     const paymentRows: PaymentLeg[] = committed.payments.map(p => ({ method: String(p.method) as PaymentMethod, amount: n(p.amount) }));
