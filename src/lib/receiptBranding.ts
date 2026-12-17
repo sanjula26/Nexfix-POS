@@ -1,0 +1,9 @@
+/** Small, shop-scoped logo data URL validation for receipt branding. */
+export const MAX_RECEIPT_LOGO_DATA_URL_LENGTH = 180 * 1024;
+
+export function isValidReceiptLogoDataUrl(value: unknown): value is string {
+  return typeof value === 'string'
+    && value.length > 0
+    && value.length <= MAX_RECEIPT_LOGO_DATA_URL_LENGTH
+    && /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+=*$/.test(value);
+}
