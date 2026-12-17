@@ -756,7 +756,7 @@ export default function Reports() {
       { label: 'Category Wise Sales', detail: 'Sales totals grouped by product category', path: '/reports/view/category-wise-sales', permission: 'page:reports', icon: Boxes },
       { label: 'Cashier Performance', detail: 'Bills, units, sales and recorded profit by cashier', path: '/reports/view/cashier-wise-sales', permission: 'page:reports', icon: Users },
       { label: 'Staff Performance Comparison', detail: 'Compare cashier sales, recorded profit and refund activity year over year', path: '/reports/view/cashier-period-comparison', permission: 'page:reports', icon: GitCompareArrows },
-      { label: 'Payment Breakdown', detail: 'Cash, card, bank, mobile and credit payment totals', path: '/reports/view/payment-breakdown', permission: 'page:reports', icon: Wallet },
+      { label: 'Payment Breakdown', detail: 'Cash, card, bank, online transfer, mobile and credit payment totals', path: '/reports/view/payment-breakdown', permission: 'page:reports', icon: Wallet },
       { label: 'Sales by Hour', detail: 'Find the busiest hours using completed bills', path: '/reports/view/sales-by-hour', permission: 'page:reports', icon: CalendarDays },
       { label: 'Quotation Conversion & Status', detail: 'Track quote values, validity, status and converted invoice references by quote date', path: '/reports/view/quotation-conversion', permission: 'page:reports', icon: FileSpreadsheet },
       { label: 'Held Sales Register', detail: 'Review active parked carts, their items, customer, estimated line value and age', path: '/reports/view/held-sales-register', permission: 'page:reports', icon: ClipboardList },
