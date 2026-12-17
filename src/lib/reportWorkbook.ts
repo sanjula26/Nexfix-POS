@@ -3,6 +3,15 @@ import type { CellStyle, ExcelData, CellValue } from 'excel-bridge';
 
 export type ReportCell = string | number | boolean | Date | null;
 
+/** Stable shop/branch context included with exported reports for traceability. */
+export function buildReportScopeMetadataRows(scope: { shopName?: string; branchId?: string; businessTimezone?: string }): [string, string][] {
+  return [
+    ['Shop', scope.shopName?.trim() || 'Shop name not configured'],
+    ['Configured branch ID', scope.branchId?.trim() || 'Not set / local default'],
+    ['Business timezone', scope.businessTimezone?.trim() || 'Asia/Colombo'],
+  ];
+}
+
 export interface ReportSheetInput {
   name: string;
   headers: string[];
