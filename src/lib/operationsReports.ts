@@ -920,9 +920,9 @@ export function buildCashierPeriodComparison(
   timezone = DEFAULT_BUSINESS_TIMEZONE,
 ): CashierPeriodComparison | null {
   const eventDays = [
-    ...sales.flatMap(sale => [saleBusinessDateKey(sale), ...(sale.refunds || []).map(refund => refund.date)]),
-    ...exchanges.map(exchange => exchange.date),
-  ].map(value => dkey(value)).filter(validReportDay);
+    ...sales.flatMap(sale => [saleBusinessDateKey(sale, timezone), ...(sale.refunds || []).map(refund => businessDateKey(refund.date, timezone))]),
+    ...exchanges.map(exchange => businessDateKey(exchange.date, timezone)),
+  ].filter(validReportDay);
   if (!eventDays.length && (!validReportDay(from) || !validReportDay(to))) return null;
 
   const sortedEventDays = [...eventDays].sort();
