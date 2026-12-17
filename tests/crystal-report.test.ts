@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { readFileSync } from 'node:fs';
 import { createCrystalReportRequest } from '../src/lib/crystalReport.ts';
 
 const base = {
@@ -39,4 +40,11 @@ test('Crystal adapter rejects unsafe report IDs, malformed rows and wide dataset
 test('Crystal adapter rejects oversized row counts and cell values', () => {
   assert.throws(() => createCrystalReportRequest({ ...base, rows: Array.from({ length: 25001 }, () => base.rows[0]) }), /25,000 rows/);
   assert.throws(() => createCrystalReportRequest({ ...base, rows: [['x'.repeat(12001), 1, 2]] }), /cell is too large/);
+});
+
+
+test('Crystal generic templates are accepted by both preview and export IPC gates', () => {
+  const main = readFileSync(new URL('../electron/main.cjs', import.meta.url), 'utf8');
+  const genericAllowlistChecks = main.match(/!health\.availableReportIds\.includes\(reportId\) && !health\.availableReportIds\.includes\('\*'\)/g) || [];
+  assert.equal(genericAllowlistChecks.length, 2, 'both Crystal export and viewer preview must accept a compatible generic template');
 });
