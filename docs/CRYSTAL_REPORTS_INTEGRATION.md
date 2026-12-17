@@ -222,3 +222,10 @@ Official references:
 - SAP developer installer vs runtime MSI: https://userapps.support.sap.com/sap/support/knowledge/en/2977776
 - SAP official software download portal: https://origin.softwaredownloads.sap.com/public/site/index.html
 - Microsoft VS2022 release history: https://learn.microsoft.com/en-us/visualstudio/releases/2022/release-history
+
+## Generic template authoring specification — 2026-12-17
+
+- Added `crystal-reports/templates/TEMPLATE_AUTHORING_SPEC.md` as the designer handoff for `nexfix-report-table-v1.rpt`. It documents the exact `NexfixCrystalData` DataSet contract, the one-row `ReportHeader`, zero-to-25,000-row `ReportRows`, all 32 dynamic column slots, page layout, repeated headings, Sinhala/English font checks, wide-report limits, SP32 runtime floor and the acceptance checklist.
+- Added Crystal regression tests that compare the XSD field names/order to the TypeScript adapter, check that manifest-enabled report files physically exist, and ensure the authoring specification stays aligned with the contract.
+- The new Markdown document is a specification, **not** a binary Crystal `.rpt`. The generic `.rpt` remains uncreated and the manifest must remain disabled until a licensed SAP designer authors it and it passes real SP32 x64 runtime tests.
+- No SAP installer/runtime was installed, no shop PC was changed, and no Crystal report was rendered. Existing native Print/Save PDF, XLSX and CSV remain the supported fallback.
