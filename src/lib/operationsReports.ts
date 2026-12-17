@@ -4,7 +4,7 @@ import type { SupplierPayment } from './supplierPayments.ts';
 import type { InventoryTransaction } from './inventoryLedger.ts';
 import { getOpenCreditInvoiceBalance } from './customerCredit.ts';
 import { buildDailySalesSummary, isRevenueBearingSale } from './reporting.ts';
-import { businessDateKey, DEFAULT_BUSINESS_TIMEZONE, dkey, PAYMENT_LABEL, saleBusinessDateKey } from './utils.ts';
+import { businessDateKey, DEFAULT_BUSINESS_TIMEZONE, PAYMENT_LABEL, saleBusinessDateKey } from './utils.ts';
 
 const inRange = (value: string, from: string, to: string, timezone = DEFAULT_BUSINESS_TIMEZONE) => {
   const day = businessDateKey(value, timezone);
