@@ -1,4 +1,4 @@
-import type { POSState } from './types';
+import type { POSState, Settings } from './types';
 
 type NormalizedCatalogSyncState = Pick<POSState, 'products' | 'customers' | 'suppliers' | 'kitItems' | 'settings'>;
 
@@ -58,4 +58,19 @@ export function createNormalizedCatalogSyncCache<Result extends NormalizedCatalo
       }
     },
   };
+}
+
+/** Fingerprint only the shop branding and bill-template settings that must reach other POS devices. */
+export function buildReceiptBrandingSyncFingerprint(settings: Pick<Settings,
+  'shopName' | 'tagline' | 'address' | 'phone' | 'email' | 'receiptFooter' |
+  'invoiceTitle' | 'invoiceSubtitle' | 'invoiceTerms' | 'invoiceFooter' |
+  'invoiceCurrency' | 'invoiceTaxLabel' | 'invoiceShowTax' | 'taxRegistrationNo' |
+  'invoicePlaceOfSupply' | 'receiptLogoDataUrl' | 'exchangeDays'
+>): string {
+  return JSON.stringify([
+    settings.shopName, settings.tagline, settings.address, settings.phone, settings.email,
+    settings.receiptFooter, settings.invoiceTitle, settings.invoiceSubtitle, settings.invoiceTerms,
+    settings.invoiceFooter, settings.invoiceCurrency, settings.invoiceTaxLabel, settings.invoiceShowTax,
+    settings.taxRegistrationNo, settings.invoicePlaceOfSupply, settings.receiptLogoDataUrl, settings.exchangeDays,
+  ]);
 }
