@@ -203,7 +203,7 @@ function setupAutoUpdater(){
     // authorization headers.
     configureUpdaterCredentials();
     autoUpdater.autoDownload=false;
-    // The private gateway reconstructs the full NSIS installer from protected chunks.
+    // The private gateway resolves the active release to a short-lived private Cloudflare R2 URL.
     // Do not let electron-updater request a blockmap/differential payload that the
     // gateway does not publish.
     autoUpdater.disableDifferentialDownload=true;
