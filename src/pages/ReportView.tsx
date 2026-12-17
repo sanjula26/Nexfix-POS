@@ -35,7 +35,7 @@ const htmlEscape = (value: unknown) => String(value ?? '').replace(/[&<>"']/g, c
 const money = (value: number) => fmtRs(Number.isFinite(value) ? value : 0);
 const dateText = (value: string) => value ? fmtDate(value) : '—';
 const shiftDateKey = (key: string, days: number): string => {
-  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(key)) return '';
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(key)) return '';
   const [year, month, day] = key.split('-').map(Number);
   const date = new Date(Date.UTC(year, month - 1, day + days));
   return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}-${String(date.getUTCDate()).padStart(2, '0')}`;
@@ -116,25 +116,26 @@ export default function ReportView() {
     warrantyClaims: state.warrantyClaims,
     purchaseReturns: state.purchaseReturns,
     grns: state.grns,
-  }, state.settings.systemStartDate, reportNow), [
+  }, state.settings.systemStartDate, reportNow, businessTimezone), [
     state.sales, state.purchases, state.expenses, state.products, state.customers,
     state.suppliers, state.units, state.repairs, state.warrantyClaims,
-    state.purchaseReturns, state.grns, state.settings.systemStartDate, reportNow,
+    state.purchaseReturns, state.grns, state.settings.systemStartDate, reportNow, businessTimezone,
   ]);
   const isPlanningHistory = reportType === 'future-planning';
   const isCurrentSnapshot = ['item-wise-stock', 'expired-items', 'balance-overview'].includes(reportType);
   const [filters, setFilters] = useState(() => ({
     reportType,
+    businessTimezone,
     ...getReportDateDefaults(reportType, reportNow, reportSystemStartDate, businessTimezone),
     search: '',
   }));
 
   // Reset filters only when the route's report type changes. This guarded render-time
   // update avoids a cascading effect render and keeps each report's default window in sync.
-  if (filters.reportType !== reportType) {
+  if (filters.reportType !== reportType || filters.businessTimezone !== businessTimezone) {
     setPage(1);
     setPageSize(50);
-    setFilters({ reportType, ...getReportDateDefaults(reportType, reportNow, reportSystemStartDate, businessTimezone), search: '' });
+    setFilters({ reportType, businessTimezone, ...getReportDateDefaults(reportType, reportNow, reportSystemStartDate, businessTimezone), search: '' });
   }
 
   const { from, to, search } = filters;
