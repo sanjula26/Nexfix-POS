@@ -23,6 +23,7 @@ import { calculateDayEndTotals } from './dayEnd';
 import { addInventoryUnitsAtomic, deleteInventoryUnitAtomic, adjustBranchStockAtomic, completeSaleAtomic, ensureCloudShop, refreshCloudBranchStock, getCloudBranchStockQuantity, resolveCloudSalesmanId, registerTradeInAtomic, syncNormalizedCatalog, ensureCloudCustomerForSale, processSaleReturnAtomic, processPurchaseReturnAtomic, processRepairDeliveryAtomic, resolveSaleReturnLines, requestSaleReversal, approveSaleReversal, rejectSaleReversal, listSaleReversalRequests, receivePurchaseAtomic, getCloudShopId, resolveCloudBranchId } from './cloudSync';
 import { restoreCloudSession, supabase, supabaseConfigured } from './supabase';
 import { getCachedBranchStock, invalidateCachedBranchStockProduct, isStaleBranchStockConflict, hasCachedBranchStock, hasMultipleCachedBranches, applyBranchStockDeltas, getDefaultBranchId, getPOSBranchId, shouldReadBranchStockProductFallback } from './branchStock';
+import { normalizeWarrantyMonths } from './receiptBranding';
 
 
 const STORE_KEY = 'nexfix_pos_v2';
@@ -1682,6 +1683,8 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
         unitIds: l.unitIds,
         imeis: matchedUnits.map(u => u.imei).filter(Boolean) as string[],
         serials: matchedUnits.map(u => u.serial).filter(Boolean) as string[],
+        // Snapshot the catalog warranty at sale time so offline bills and later reprints retain it.
+        warrantyMonths: normalizeWarrantyMonths(p.warrantyMonths),
       });
     }
     // Validate component availability after aggregating all kit lines and
@@ -2182,7 +2185,7 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
         priceOverridden: item.price_overridden === true || undefined, unitIds: ids.length ? ids : undefined,
         imeis: ids.map(id => unitRows.get(id)?.imei).filter(Boolean) as string[],
         serials: ids.map(id => unitRows.get(id)?.serial).filter(Boolean) as string[],
-        warrantyMonths: product ? n(product.warranty_months) || undefined : undefined,
+        warrantyMonths: normalizeWarrantyMonths(product?.warranty_months),
       };
     });
     const paymentRows: PaymentLeg[] = committed.payments.map(p => ({ method: String(p.method) as PaymentMethod, amount: n(p.amount) }));
