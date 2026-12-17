@@ -15,7 +15,7 @@
     "preview": "vite preview",
     "desktop:build": "npm run crystal:build && npm run build && electron-builder --win --publish never",
     "desktop:dir": "npm run crystal:build && npm run build && electron-builder --win --dir --publish never",
-    "crystal:build": "dotnet build crystal-helper/Nexfix.CrystalBridge.csproj -c Release -p:OutputPath=crystal-helper/out/"
+    "crystal:build": "dotnet build crystal-helper/Nexfix.CrystalBridge.csproj -c Release --output crystal-helper/out/"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.57.0",
