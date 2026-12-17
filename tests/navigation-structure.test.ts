@@ -55,6 +55,12 @@ test('quick search keeps the same permission gates as protected routes', () => {
   assert.match(palette, /if \(n\.perm && !can\(n\.perm\)\) return false/);
 });
 
+test('dynamic product and IMEI search results respect destination permissions', () => {
+  assert.match(palette, /if \(query\.length >= 2 && can\('page:pos'\)\)/);
+  assert.match(palette, /if \(query\.length >= 6 && can\('page:units'\)\)/);
+  assert.match(palette, /findUnitByCode, can\]/);
+});
+
 test('quick search supports Sinhala and common transliteration aliases', () => {
   for (const term of ['බිල්', 'තොග', 'ණය', 'භාණ්ඩ ලැබීම්', 'සැකසුම්']) {
     assert.ok(palette.includes(term), `missing Sinhala search alias ${term}`);
