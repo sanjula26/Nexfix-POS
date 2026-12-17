@@ -7,3 +7,9 @@ export function isValidReceiptLogoDataUrl(value: unknown): value is string {
     && value.length <= MAX_RECEIPT_LOGO_DATA_URL_LENGTH
     && /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+=*$/.test(value);
 }
+
+export function getReceiptItemTotals(items: ReadonlyArray<{ price: number; qty: number; discount?: number }>) {
+  const grossTotal = items.reduce((sum, item) => sum + Math.max(0, Number(item.price) || 0) * Math.max(0, Number(item.qty) || 0), 0);
+  const lineDiscountTotal = items.reduce((sum, item) => sum + Math.max(0, Number(item.discount) || 0), 0);
+  return { grossTotal, lineDiscountTotal, subtotal: Math.max(0, grossTotal - lineDiscountTotal) };
+}
