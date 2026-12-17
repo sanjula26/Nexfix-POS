@@ -685,7 +685,7 @@ export default function AppLayout() {
         aria-hidden={adminPrompt}
         className={`flex h-full w-full transition-all duration-300 ${adminPrompt ? 'pointer-events-none select-none blur-[6px] saturate-[0.65] scale-[0.992] opacity-70' : ''}`}
       >
-      <div className="hidden lg:block h-full"><Sidebar /></div>
+      <div className="hidden lg:block h-full" inert={mobileOpen ? true : undefined} aria-hidden={mobileOpen}><Sidebar /></div>
       {mobileOpen && (
         <div className="lg:hidden fixed inset-0 z-50 flex" role="dialog" aria-modal="true" aria-label="Navigation menu">
           <button type="button" tabIndex={-1} aria-hidden="true" className="absolute inset-0 bg-black/60" onClick={() => setMobileOpen(false)} aria-label="Close navigation menu" />
@@ -696,7 +696,7 @@ export default function AppLayout() {
         </div>
       )}
 
-      <div className="flex-1 flex flex-col min-w-0">
+      <div className="flex-1 flex flex-col min-w-0" inert={mobileOpen ? true : undefined} aria-hidden={mobileOpen}>
         <header className="shrink-0 h-16 bg-surface/85 backdrop-blur border-b border-line flex items-center gap-3 px-4 sm:px-6 z-20 print:hidden">
           <button ref={mobileMenuButtonRef} type="button" className="icon-btn lg:hidden" onClick={() => setMobileOpen(true)} aria-label="Menu" aria-haspopup="dialog" aria-expanded={mobileOpen} aria-controls={mobileOpen ? 'mobile-navigation-drawer' : undefined}><Menu size={18} /></button>
           <div className="flex items-center gap-2.5 min-w-0">
