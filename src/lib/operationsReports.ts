@@ -18,9 +18,9 @@ const hoursBetween = (from: string, to: string): number | null => {
   if (!Number.isFinite(start) || !Number.isFinite(end)) return null;
   return Math.max(0, Math.round((end - start) / 3600000));
 };
-const daysBetween = (from: string, to: string): number => {
-  const startDay = dkey(from);
-  const endDay = dkey(to);
+const daysBetween = (from: string, to: string, timezone = DEFAULT_BUSINESS_TIMEZONE): number => {
+  const startDay = businessDateKey(from, timezone);
+  const endDay = businessDateKey(to, timezone);
   if (!startDay || !endDay) return 0;
   // Compare calendar days in UTC so daylight-saving transitions cannot
   // turn a one-day interval into 23 or 25 hours in the local timezone.
@@ -40,7 +40,7 @@ export interface DiscountOverrideReviewRow {
 
 /** Audit view of recorded discount/price-override flags; it does not infer approval. */
 export function buildDiscountOverrideRows(sales: readonly Sale[], from: string, to: string, timezone = DEFAULT_BUSINESS_TIMEZONE): DiscountOverrideReviewRow[] {
-  return sales.filter(sale => inRange(saleBusinessDateKey(sale), from, to)).flatMap(sale => {
+  return sales.filter(sale => inRange(saleBusinessDateKey(sale, timezone), from, to, timezone)).flatMap(sale => {
     const reviewedItems = sale.items.filter(item => item.priceOverridden || safeMoney(item.discount) > 0);
     const billDiscount = safeMoney(sale.discount);
     if (!reviewedItems.length && billDiscount <= 0) return [];
@@ -76,7 +76,7 @@ export interface RepairOperationsRow {
   partsCost: number; labourAmount: number;
 }
 export function buildRepairOperationsRows(repairs: readonly RepairJob[], from: string, to: string, now: string, timezone = DEFAULT_BUSINESS_TIMEZONE): RepairOperationsRow[] {
-  return repairs.filter(job => inRange(job.receivedAt, from, to)).map(job => ({
+  return repairs.filter(job => inRange(job.receivedAt, from, to, timezone)).map(job => ({
     id: job.id,
     jobNo: job.jobNo,
     receivedAt: job.receivedAt,
@@ -100,7 +100,7 @@ export interface WarrantyClaimReportRow {
   daysToClose: number | null; by: string;
 }
 export function buildWarrantyClaimRows(claims: readonly WarrantyClaim[], from: string, to: string, timezone = DEFAULT_BUSINESS_TIMEZONE): WarrantyClaimReportRow[] {
-  return claims.filter(claim=>inRange(claim.createdAt,from,to)).map(claim=>({
+  return claims.filter(claim=>inRange(claim.createdAt,from,to,timezone)).map(claim=>({
     id:claim.id, claimNo:claim.claimNo, createdAt:claim.createdAt,
     customerName:claim.customerName||'—', productName:claim.productName,
     imeiOrSerial:claim.imeiOrSerial||'', issue:claim.issueDescription,
@@ -115,7 +115,7 @@ export interface WarrantyExpiryReportRow {
 }
 export function buildWarrantyExpiryRows(units: readonly InventoryUnit[], products: readonly Product[], from: string, to: string, today: string, timezone = DEFAULT_BUSINESS_TIMEZONE): WarrantyExpiryReportRow[] {
   const productNames = new Map(products.map(product => [product.id, product.name]));
-  return units.filter(unit=>Boolean(unit.warrantyExpiresAt)&&inRange(unit.warrantyExpiresAt||'',from,to)).map(unit=>({
+  return units.filter(unit=>Boolean(unit.warrantyExpiresAt)&&inRange(unit.warrantyExpiresAt||'',from,to,timezone)).map(unit=>({
     id:unit.id,
     productName:productNames.get(unit.productId)||'Unknown product',
     imeiOrSerial:[unit.imei,unit.serial].filter(Boolean).join(' / '),
@@ -134,7 +134,7 @@ export interface ImeiTraceReportRow {
 }
 export function buildImeiTraceRows(units: readonly InventoryUnit[], products: readonly Product[], from: string, to: string, timezone = DEFAULT_BUSINESS_TIMEZONE): ImeiTraceReportRow[] {
   const productNames = new Map(products.map(product => [product.id, product.name]));
-  return units.filter(unit=>(Boolean(unit.imei)||Boolean(unit.serial))&&inRange(unit.createdAt,from,to)).map(unit=>({
+  return units.filter(unit=>(Boolean(unit.imei)||Boolean(unit.serial))&&inRange(unit.createdAt,from,to,timezone)).map(unit=>({
     id:unit.id, productName:productNames.get(unit.productId)||'Unknown product',
     imei:unit.imei||'', serial:unit.serial||'', status:unit.status, purchaseId:unit.purchaseId||'',
     saleBillNo:unit.saleBillNo||'', createdAt:unit.createdAt, soldAt:unit.soldAt||'',
@@ -148,7 +148,7 @@ export interface DaySessionReportRow {
   closedBy: string; branchId: string;
 }
 export function buildDaySessionRows(sessions: readonly DaySession[], from: string, to: string, timezone = DEFAULT_BUSINESS_TIMEZONE): DaySessionReportRow[] {
-  return sessions.filter(session=>inRange(session.date,from,to)).map(session=>{
+  return sessions.filter(session=>inRange(session.date,from,to,timezone)).map(session=>{
     const variance = Number.isFinite(session.variance) ? Number(session.variance) :
       typeof session.closing==='number' && typeof session.expected==='number' ? session.closing-session.expected : null;
     return {
@@ -166,7 +166,7 @@ export interface ExpenseReportRow {
   paymentMethod: string; by: string; branchId: string;
 }
 export function buildExpenseRows(expenses: readonly Expense[], from: string, to: string, timezone = DEFAULT_BUSINESS_TIMEZONE): ExpenseReportRow[] {
-  return expenses.filter(expense=>inRange(expense.date,from,to)).map(expense=>({
+  return expenses.filter(expense=>inRange(expense.date,from,to,timezone)).map(expense=>({
     id:expense.id, date:expense.date, category:expense.category, note:expense.note,
     amount:safeMoney(expense.amount), paymentMethod:expense.paymentMethod||'Unspecified',
     by:expense.by, branchId:expense.branchId||'',
@@ -186,7 +186,7 @@ export function buildCustomerCreditCollectionRows(
   timezone = DEFAULT_BUSINESS_TIMEZONE,
 ): CustomerCreditCollectionRow[] {
   const customerNames = new Map(customers.map(customer => [customer.id, customer.name]));
-  return payments.filter(payment => inRange(payment.date, from, to)).map(payment => {
+  return payments.filter(payment => inRange(payment.date, from, to, timezone)).map(payment => {
     const allocations = payment.allocations || [];
     const allocatedAmount = allocations.reduce((sum, allocation) => sum + safeMoney(allocation.amount), 0);
     const tenderLegs = payment.methods?.length ? payment.methods : [{ method: payment.method, amount: payment.amount }];
@@ -216,7 +216,7 @@ export interface CustomerCreditOutstandingRow {
   outstanding: number; lastCollectionAt: string; daysSinceInvoice: number;
 }
 export function buildCustomerCreditOutstandingRows(sales: readonly Sale[], payments: readonly CustomerCreditPayment[], from: string, to: string, today: string, timezone = DEFAULT_BUSINESS_TIMEZONE): CustomerCreditOutstandingRow[] {
-  return sales.filter(sale=>sale.status==='completed'&&Boolean(sale.customerId)&&inRange(saleBusinessDateKey(sale),from,to)).map(sale=>{
+  return sales.filter(sale=>sale.status==='completed'&&Boolean(sale.customerId)&&inRange(saleBusinessDateKey(sale, timezone),from,to,timezone)).map(sale=>{
     const allocations=payments.flatMap(payment=>(payment.allocations||[]).filter(allocation=>allocation.saleId===sale.id).map(allocation=>({date:payment.date,amount:allocation.amount})));
     const settledAmount=allocations.reduce((sum,allocation)=>sum+safeMoney(allocation.amount),0);
     const outstanding=getOpenCreditInvoiceBalance(sale,payments);
@@ -225,7 +225,7 @@ export function buildCustomerCreditOutstandingRows(sales: readonly Sale[], payme
       invoiceTotal:safeMoney(sale.total), amountPaid:safeMoney(sale.amountPaid),
       settledAmount, outstanding,
       lastCollectionAt:allocations.map(item=>item.date).sort().slice(-1)[0]||'',
-      daysSinceInvoice:Math.max(0,daysBetween(sale.date,today)),
+      daysSinceInvoice:Math.max(0,daysBetween(saleBusinessDateKey(sale, timezone) || sale.date,today,timezone)),
     };
   }).filter(row=>row.outstanding>0.009).sort((a,b)=>b.invoiceDate.localeCompare(a.invoiceDate));
 }
@@ -274,7 +274,7 @@ export function buildCustomerStatementRows(
 ): CustomerStatementActivityRow[] {
   const rows: CustomerStatementActivityRow[] = [];
   for (const sale of sales) {
-    if (sale.status !== 'completed' || !sale.customerId || !inRange(saleBusinessDateKey(sale), from, to)) continue;
+    if (sale.status !== 'completed' || !sale.customerId || !inRange(saleBusinessDateKey(sale, timezone), from, to, timezone)) continue;
     rows.push({
       id: sale.id + ':invoice', date: saleBusinessDateKey(sale) || sale.date, customerId: sale.customerId,
       customerName: sale.customerName || 'Unknown customer', eventType: 'Invoice',
@@ -291,7 +291,7 @@ export function buildCustomerStatementRows(
     });
   }
   for (const payment of payments) {
-    if (!payment.customerId || !inRange(payment.date, from, to)) continue;
+    if (!payment.customerId || !inRange(payment.date, from, to, timezone)) continue;
     const allocations = (payment.allocations || []).filter(item => safeMoney(item.amount) > 0);
     for (const allocation of allocations) rows.push({
       id: payment.id + ':' + allocation.saleId, date: payment.date, customerId: payment.customerId,
@@ -369,10 +369,10 @@ export function buildSupplierPayableAgeingRows(
       id: purchase.id, supplierId: purchase.supplierId, supplierName: purchase.supplierName,
       purchaseOrder: purchase.poNo, supplierInvoiceNo: purchase.supplierInvoiceNo || '',
       receivedAt, invoiceTotal: safeMoney(purchase.total), returnValue, linkedPayments,
-      outstanding, daysSinceReceived: Math.max(0, daysBetween(receivedAt, today)),
+      outstanding, daysSinceReceived: Math.max(0, daysBetween(receivedAt, today, timezone)),
       ageBand: getSupplierPayableAgeingBand(Math.max(0, daysBetween(receivedAt, today))),
     };
-  }).filter(row => row.outstanding > 0.009 && inRange(row.receivedAt, from, to))
+  }).filter(row => row.outstanding > 0.009 && inRange(row.receivedAt, from, to, timezone))
     .sort((a, b) => b.receivedAt.localeCompare(a.receivedAt) || a.supplierName.localeCompare(b.supplierName));
 }
 
@@ -432,7 +432,7 @@ export function buildCustomerSalesReturnRows(
     if (!sale.customerId) continue;
     const row = getRow(sale.customerId, sale.customerName);
     if (isRevenueBearingSale(sale)) {
-      if (inRange(saleBusinessDateKey(sale), from, to)) {
+      if (inRange(saleBusinessDateKey(sale, timezone), from, to, timezone)) {
         row.salesBills += 1;
         row.unitsSold += sale.items.reduce((sum, item) => sum + safeQty(item.qty), 0);
         row.grossSales += safeMoney(sale.total);
@@ -440,14 +440,14 @@ export function buildCustomerSalesReturnRows(
       }
     }
     for (const refund of sale.refunds || []) {
-      if (!inRange(refund.date, from, to)) continue;
+      if (!inRange(refund.date, from, to, timezone)) continue;
       row.refundEvents += 1;
       row.refundAmount += safeMoney(refund.amount);
     }
   }
 
   for (const payment of payments) {
-    if (!payment.customerId || !inRange(payment.date, from, to)) continue;
+    if (!payment.customerId || !inRange(payment.date, from, to, timezone)) continue;
     const row = getRow(payment.customerId, '');
     row.creditCollections += safeMoney(payment.amount);
     if (!row.lastCollectionAt || payment.date > row.lastCollectionAt) row.lastCollectionAt = payment.date;
@@ -515,7 +515,7 @@ export function buildRefundReversalRows(
 
   for (const sale of sales) {
     for (const refund of sale.refunds || []) {
-      if (!inRange(refund.date, from, to)) continue;
+      if (!inRange(refund.date, from, to, timezone)) continue;
       const amount = safeMoney(refund.amount);
       const cashAmount = Number.isFinite(refund.cashAmount)
         ? safeMoney(refund.cashAmount)
@@ -550,7 +550,7 @@ export function buildRefundReversalRows(
       const eventDate = request.status === 'pending'
         ? request.requestedAt
         : request.reviewedAt || request.requestedAt;
-      if (!inRange(eventDate, from, to)) continue;
+      if (!inRange(eventDate, from, to, timezone)) continue;
       rows.push({
         id: 'reversal:' + request.id,
         eventDate,
@@ -602,7 +602,7 @@ export function buildStockAdjustmentRows(
 ): StockAdjustmentReportRow[] {
   const productNames = new Map(products.map(product => [product.id, product.name]));
   return transactions
-    .filter(tx => (tx.type === 'STOCK_ADJUSTMENT' || tx.type === 'UNIT_DELETE') && inRange(tx.occurredAt, from, to))
+    .filter(tx => (tx.type === 'STOCK_ADJUSTMENT' || tx.type === 'UNIT_DELETE') && inRange(tx.occurredAt, from, to, timezone))
     .map(tx => ({
       id: tx.id,
       date: tx.occurredAt,
@@ -657,7 +657,7 @@ export function buildRepairPartsConsumptionRows(
     repairPartsByJob.set(repair.id, partsByProduct);
   }
   return transactions
-    .filter(tx => tx.type === 'REPAIR_PARTS' && inRange(tx.occurredAt, from, to))
+    .filter(tx => tx.type === 'REPAIR_PARTS' && inRange(tx.occurredAt, from, to, timezone))
     .map(tx => {
       const job = tx.referenceId ? repairById.get(tx.referenceId) : undefined;
       const partName = tx.referenceId ? repairPartsByJob.get(tx.referenceId)?.get(tx.productId) : undefined;
@@ -721,7 +721,7 @@ export function buildSupplierAccountStatementRows(
   purchases.forEach(purchase => {
     if (purchase.status !== 'received' || !Number.isFinite(purchase.total) || purchase.total < 0) return;
     const date = purchase.processedAt || purchase.date;
-    if (!dkey(date)) return;
+    if (!businessDateKey(date, timezone)) return;
     add({
       id: 'purchase:' + purchase.id, supplierId: purchase.supplierId,
       supplierName: names.get(purchase.supplierId) || purchase.supplierName,
@@ -731,7 +731,7 @@ export function buildSupplierAccountStatementRows(
     });
   });
   purchaseReturns.forEach(item => {
-    if (!Number.isFinite(item.total) || item.total <= 0 || !dkey(item.date)) return;
+    if (!Number.isFinite(item.total) || item.total <= 0 || !businessDateKey(item.date, timezone)) return;
     add({
       id: 'return:' + item.id, supplierId: item.supplierId,
       supplierName: names.get(item.supplierId) || item.supplierName,
@@ -741,7 +741,7 @@ export function buildSupplierAccountStatementRows(
     });
   });
   payments.forEach(payment => {
-    if (!Number.isFinite(payment.amount) || payment.amount <= 0 || !dkey(payment.date)) return;
+    if (!Number.isFinite(payment.amount) || payment.amount <= 0 || !businessDateKey(payment.date, timezone)) return;
     add({
       id: 'payment:' + payment.id, supplierId: payment.supplierId,
       supplierName: names.get(payment.supplierId) || payment.supplierId,
@@ -755,11 +755,11 @@ export function buildSupplierAccountStatementRows(
   const output: SupplierAccountStatementRow[] = [];
   [...names.entries()].sort((a, b) => a[1].localeCompare(b[1])).forEach(([supplierId, supplierName]) => {
     const events = (eventsBySupplier.get(supplierId) || []).sort((a, b) =>
-      dkey(a.date).localeCompare(dkey(b.date)) || a.priority - b.priority || a.reference.localeCompare(b.reference) || a.id.localeCompare(b.id));
+      businessDateKey(a.date, timezone).localeCompare(businessDateKey(b.date, timezone)) || a.priority - b.priority || a.reference.localeCompare(b.reference) || a.id.localeCompare(b.id));
     const opening = from
-      ? events.filter(event => dkey(event.date) < from).reduce((sum, event) => sum + event.debit - event.credit, 0)
+      ? events.filter(event => businessDateKey(event.date, timezone) < from).reduce((sum, event) => sum + event.debit - event.credit, 0)
       : 0;
-    const periodEvents = events.filter(event => inRange(event.date, from, to));
+    const periodEvents = events.filter(event => inRange(event.date, from, to, timezone));
     if (!periodEvents.length && Math.abs(opening) < 0.005) return;
     let balance = Math.round(opening * 100) / 100;
     if (from) output.push({
@@ -1106,7 +1106,7 @@ export function buildQuotationConversionRows(
   }
 
   return quotations
-    .filter(quote => inRange(quote.createdAt, from, to))
+    .filter(quote => inRange(quote.createdAt, from, to, timezone))
     .map(quote => {
       const convertedSale = convertedSaleByQuoteNo.get(quote.quoteNo);
       const validUntilTime = quote.validUntil ? Date.parse(quote.validUntil) : Number.NaN;
@@ -1172,7 +1172,7 @@ export function buildHeldSalesRows(
   const salesmanNames = new Map(users.map(user => [user.id, user.name]));
 
   return heldSales
-    .filter(held => inRange(held.heldAt, from, to))
+    .filter(held => inRange(held.heldAt, from, to, timezone))
     .map(held => {
       const lines = held.lines || [];
       const allPricesKnown = lines.every(line => Number.isFinite(line.price));
@@ -1229,7 +1229,7 @@ export function buildExchangeRegisterRows(
   timezone = DEFAULT_BUSINESS_TIMEZONE,
 ): ExchangeRegisterReportRow[] {
   return exchanges
-    .filter(exchange => inRange(exchange.date, from, to))
+    .filter(exchange => inRange(exchange.date, from, to, timezone))
     .map(exchange => ({
       id: exchange.id,
       exchangeNo: exchange.exNo,
