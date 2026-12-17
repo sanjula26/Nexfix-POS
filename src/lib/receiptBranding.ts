@@ -19,3 +19,8 @@ export function normalizeWarrantyMonths(value: unknown): number | undefined {
   const months = Number(value);
   return Number.isInteger(months) && months > 0 ? months : undefined;
 }
+
+/** Prefer the warranty stored on the committed sale item; only fall back for legacy responses that omit the field. */
+export function getCommittedSaleWarrantyMonths(saleItemValue: unknown, productFallback: unknown): number | undefined {
+  return normalizeWarrantyMonths(saleItemValue !== undefined ? saleItemValue : productFallback);
+}
