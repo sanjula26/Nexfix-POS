@@ -2,7 +2,7 @@
 -- Synthetic users only; transaction is rolled back and hosted Supabase is untouched.
 begin;
 
-select plan(10);
+select plan(11);
 
 insert into auth.users (
   id, aud, role, email, encrypted_password,
