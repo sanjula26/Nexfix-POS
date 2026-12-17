@@ -3,7 +3,7 @@ import { ClipboardList, Download, PackageCheck, Clock4 } from 'lucide-react';
 import ReportPrintButton from '../components/ReportPrintButton';
 import { usePOS } from '../lib/store';
 import { Badge, EmptyState, PageHeading, SearchInput } from '../components/ui';
-import { dkey, downloadFile, fmtDate, fmtRs, inRange, periodRange, type PeriodKey } from '../lib/utils';
+import { DEFAULT_BUSINESS_TIMEZONE, dkey, downloadFile, fmtDate, fmtRs, inRange, periodRange, shiftBusinessDateKey, type PeriodKey } from '../lib/utils';
 import { buildSupplierPurchasingSummary } from '../lib/supplierPurchasingReport';
 import { getEffectiveSystemStartDate } from '../lib/systemStart';
 import { buildPurchaseCostHistoryRows, buildSupplierReturnReportRows, getPurchaseReportDate } from '../lib/grnReports';
@@ -19,42 +19,44 @@ const PERIODS: Array<{ key: PeriodKey; label: string }> = [
 
 export default function GRNReport() {
   const { state, user } = usePOS();
+  const businessTimezone = state.settings.businessTimezone || DEFAULT_BUSINESS_TIMEZONE;
+  const rangeDayKey = (value: Date) => value.toISOString().slice(0, 10);
   const [period, setPeriod] = useState<PeriodKey>('month');
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState<'all' | 'pending' | 'received'>('all');
   const [custom, setCustom] = useState(() => {
-    const today = new Date();
-    return { from: dkey(new Date(today.getTime() - 29 * 86400000)), to: dkey(today) };
+    const today = dkey(new Date(), businessTimezone);
+    return { from: shiftBusinessDateKey(today, -29), to: today };
   });
-  const [from, to] = useMemo(() => periodRange(period, custom, getEffectiveSystemStartDate(state, state.settings.systemStartDate)), [period, custom, state]);
+  const [from, to] = useMemo(() => periodRange(period, custom, getEffectiveSystemStartDate(state, state.settings.systemStartDate, undefined, businessTimezone), businessTimezone), [period, custom, state, businessTimezone]);
 
   const rows = useMemo(() => {
     const q = search.trim().toLowerCase();
     return [...state.purchases]
-      .filter(p => inRange(getPurchaseReportDate(p), [from, to]))
+      .filter(p => inRange(getPurchaseReportDate(p), [from, to], businessTimezone))
       .filter(p => status === 'all' || p.status === status)
       .filter(p => !q || p.poNo.toLowerCase().includes(q) || p.supplierName.toLowerCase().includes(q) || (p.supplierInvoiceNo || '').toLowerCase().includes(q))
       .sort((a, b) => +new Date(getPurchaseReportDate(b)) - +new Date(getPurchaseReportDate(a)));
-  }, [from, search, state.purchases, status, to]);
+  }, [from, search, state.purchases, status, to, businessTimezone]);
 
   const received = rows.filter(p => p.status === 'received');
   const pending = rows.filter(p => p.status === 'pending');
   const supplierSummary = useMemo(() => user?.role === 'admin'
     ? buildSupplierPurchasingSummary(
       state.purchases.filter(p => inRange(getPurchaseReportDate(p), [from, to])),
-      (state.purchaseReturns || []).filter(r => inRange(r.date, [from, to])),
-      (state.supplierPayments || []).filter(p => inRange(p.date, [from, to])),
+      (state.purchaseReturns || []).filter(r => inRange(r.date, [from, to], businessTimezone)),
+      (state.supplierPayments || []).filter(p => inRange(p.date, [from, to], businessTimezone)),
       state.suppliers,
     )
-    : [], [from, state.purchaseReturns, state.purchases, state.supplierPayments, state.suppliers, to, user?.role]);
+    : [], [from, state.purchaseReturns, state.purchases, state.supplierPayments, state.suppliers, to, user?.role, businessTimezone]);
 
   const costRows = useMemo(() => {
     const q = search.trim().toLowerCase();
     return buildPurchaseCostHistoryRows(state.purchases, state.purchaseReturns || [])
-      .filter(row => inRange(row.date, [from, to]))
+      .filter(row => inRange(row.date, [from, to], businessTimezone))
       .filter(row => !q || [row.productName, row.productId, row.poNo, row.supplierName, row.supplierInvoiceNo].some(value => value.toLowerCase().includes(q)))
       .sort((a, b) => +new Date(b.date) - +new Date(a.date));
-  }, [from, search, state.purchaseReturns, state.purchases, to]);
+  }, [from, search, state.purchaseReturns, state.purchases, to, businessTimezone]
 
   const returnRows = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -62,7 +64,7 @@ export default function GRNReport() {
       .filter(row => inRange(row.date, [from, to]))
       .filter(row => !q || [row.dnNo, row.poNo, row.supplierName, row.productName, row.productId, row.reason, row.by].some(value => value.toLowerCase().includes(q)))
       .sort((a, b) => +new Date(b.date) - +new Date(a.date));
-  }, [from, search, state.purchaseReturns, to]);
+  }, [from, search, state.purchaseReturns, to, businessTimezone]
 
   const purchaseQty = costRows.reduce((sum, row) => sum + row.purchaseQty, 0);
   const returnedQty = costRows.reduce((sum, row) => sum + row.returnedQty, 0);
@@ -84,7 +86,7 @@ export default function GRNReport() {
         row.paymentValue.toFixed(2), row.netPayableMovement.toFixed(2),
       ]),
     ];
-    downloadFile(`Supplier-Purchasing-Summary-${dkey(from)}-to-${dkey(to)}.csv`, toCsv(lines), 'text/csv;charset=utf-8');
+    downloadFile(`Supplier-Purchasing-Summary-${rangeDayKey(from)}-to-${rangeDayKey(to)}.csv`, toCsv(lines), 'text/csv;charset=utf-8');
   };
 
   const exportPurchaseCostCsv = () => {
