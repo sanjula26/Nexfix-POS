@@ -20,7 +20,8 @@ type Item = {
 
 const NAV_ITEMS: Item[] = [
   { id: 'dash', label: 'Dashboard', path: '/dashboard', hint: 'Overview', icon: LayoutGrid, perm: 'page:dashboard', keywords: 'home overview' },
-  { id: 'pos', label: 'POS / Sales', path: '/pos', hint: 'Billing', icon: ShoppingCart, perm: 'page:pos', keywords: 'bill billing checkout invoice sell' },
+  { id: 'pos', label: 'POS / Sales', path: '/pos', hint: 'Billing', icon: ShoppingCart, perm: 'page:pos', keywords: 'bill billing biling checkout invoice sell' },
+  { id: 'today', label: 'Mobile Sales', path: '/today', hint: 'Billing', icon: ShoppingCart, perm: 'page:sales', keywords: 'today mobile sales' },
   { id: 'quotations', label: 'Quotations', path: '/quotations', hint: 'Billing', icon: FileText, perm: 'page:pos', keywords: 'quote estimate' },
   { id: 'sales', label: 'Sales History', path: '/sales', hint: 'Billing', icon: ReceiptText, perm: 'page:sales', keywords: 'invoice bills receipts history' },
   { id: 'exchanges', label: 'Exchanges', path: '/exchanges', hint: 'Billing', icon: ArrowLeftRight, perm: 'page:exchanges', keywords: 'returns refund exchange' },
@@ -38,6 +39,7 @@ const NAV_ITEMS: Item[] = [
   { id: 'grn', label: 'Goods Received Notes', path: '/grn', hint: 'Purchasing & GRN', icon: ClipboardList, perm: 'page:purchases', keywords: 'goods received note stock receive' },
   { id: 'grn-report', label: 'GRN Report', path: '/grn-report', hint: 'Purchasing & GRN', icon: FileText, perm: 'page:purchases', keywords: 'goods received report' },
   { id: 'purchase-return', label: 'Purchase Return', path: '/purchase-return', hint: 'Purchasing & GRN', icon: ArrowLeftRight, perm: 'page:purchases', keywords: 'supplier return' },
+  { id: 'purchase-return-report', label: 'Purchase Return Report', path: '/purchase-return-report', hint: 'Purchasing & GRN', icon: FileText, adminOnly: true, keywords: 'purchase return report' },
   { id: 'repairs', label: 'Repairs', path: '/repairs', hint: 'Services', icon: Wrench, perm: 'page:repairs', keywords: 'service job fix' },
   { id: 'warranty', label: 'Warranty Claims', path: '/warranty-claims', hint: 'Services', icon: ShieldCheck, perm: 'page:repairs', keywords: 'warranty claim' },
   { id: 'expenses', label: 'Expenses', path: '/expenses', hint: 'Reports & Finance', icon: Wallet, perm: 'page:expenses', keywords: 'cost expense' },
@@ -49,6 +51,7 @@ const NAV_ITEMS: Item[] = [
   { id: 'permissions', label: 'Permissions', path: '/permissions', hint: 'Administration', icon: KeyRound, adminOnly: true, keywords: 'roles access rights' },
   { id: 'audit', label: 'Audit Log', path: '/audit-log', hint: 'Administration', icon: ScrollText, adminOnly: true, keywords: 'activity history security' },
   { id: 'csv-import', label: 'CSV Import', path: '/csv-import', hint: 'Administration', icon: FileText, adminOnly: true, keywords: 'import excel spreadsheet' },
+  { id: 'today-links', label: 'Today Sales Links', path: '/today-links', hint: 'Administration', icon: FileText, adminOnly: true, keywords: 'mobile today sales share links' },
   { id: 'settings', label: 'Settings', path: '/settings', hint: 'Settings', icon: Settings, adminOnly: true, keywords: 'configuration preferences backup' },
 ];
 
