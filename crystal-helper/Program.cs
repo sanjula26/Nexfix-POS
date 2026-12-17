@@ -14,7 +14,7 @@ namespace Nexfix.CrystalBridge
     {
         private const int MaxInputBytes = 12 * 1024 * 1024;
         private const int MaxTables = 8;
-        private const int MaxColumns = 32;
+        private const int MaxColumns = 48;
         private const int MaxRows = 25000;
         private const int MaxCellChars = 12000;
         private static readonly JavaScriptSerializer Json = new JavaScriptSerializer { MaxJsonLength = MaxInputBytes, RecursionLimit = 32 };
