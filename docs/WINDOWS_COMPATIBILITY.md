@@ -10,8 +10,8 @@ The target is the broadest feasible Windows 10/11 coverage, with capability dete
 
 ## What the current application stack permits
 
-- The repository currently packages Electron **44.x** for Windows **x64**. Electron's platform documentation says Windows 10 and later; Electron 44 no longer ships Windows 32-bit (ia32) binaries. Therefore the current production package cannot run as a native 32-bit Windows application.
-- Windows 10/11 x64 is the primary target. Windows 11 ARM64 may be able to run the x64 package through Windows emulation, but NexFix does not currently build or acceptance-test a native ARM64 package; treat ARM64 as best-effort until tested on real hardware.
+- The lockfile currently resolves Electron **44.11.4**, which embeds Chromium **152.x**, and the Windows package is **x64**. Chromium 152 requires Windows 10 version **1809 / build 17763 or later**. Therefore the current production package cannot support Windows 10 releases earlier than 1809, even though the original owner request was to cover every Windows 10 release. Electron 44 also no longer ships Windows 32-bit (ia32) binaries.
+- Windows 10 x64 build 17763+ (1809+) and Windows 11 x64 are the primary compatibility candidates. Windows 11 ARM64 may be able to run the x64 package through Windows emulation, but NexFix does not currently build or acceptance-test a native ARM64 package; treat it as best-effort. Windows 10 ARM64 is not an advertised target for the current x64-only package.
 - Do not silently downgrade Electron to support old 32-bit Windows: Electron 44 is the current dependency line and Electron 43's 32-bit support is time-limited. Any legacy architecture decision needs a separate security and maintenance review.
 - Do not use an OS edition check (Home/Pro/Enterprise) as a POS blocker unless a specific Windows API or deployment feature demonstrably requires it.
 
@@ -19,12 +19,12 @@ The target is the broadest feasible Windows 10/11 coverage, with capability dete
 
 | Windows target | POS treatment | Verification status |
 | --- | --- | --- |
-| Windows 10 x64, any release | Compatibility candidate; no hard-coded 22H2/build gate. Very old builds may lack current Chromium security updates or APIs and need direct testing. | Not yet tested on every release |
+| Windows 10 x64, build 17763 / version 1809 and later | Compatibility candidate; no 22H2 or Pro-edition gate. Actual releases still need testing. | Not yet tested on every release |\n| Windows 10 x64, earlier than build 17763 / version 1809 | Not compatible with the current Electron 44 / Chromium 152 runtime. Supporting it would require a separately maintained older runtime line with a significant security/maintenance trade-off; do not promise it. | Unsupported by current runtime |
 | Windows 11 x64, any release | Primary compatibility candidate; no fixed release-number gate. | Current hosted CI is not a Windows 11 client acceptance test |
-| Windows 11 ARM64 | Best-effort x64 emulation only; native ARM64 package not currently produced. | Not verified |
+| Windows 11 ARM64 | Best-effort x64 emulation only; native ARM64 package not currently produced. | Not verified |\n| Windows 10 ARM64 | Not targeted by the current x64-only package. | Not verified / unsupported |
 | Windows 10/11 32-bit x86 | Not supported by the current Electron 44 package. | Unsupported by current package architecture |
 
-Important legacy caveat: Chromium's published platform messaging identifies Windows 10 version 1809 (build 17763) as a compatibility boundary for newer Chromium releases, and Chrome 160 is the final Chrome version supporting earlier Windows 10 builds. Electron 44 currently embeds Chromium 152, but future Electron/Chromium upgrades can raise the minimum. Do not promise that every historical Windows 10 build will continue to run future NexFix releases. Keep old-build testing separate from current supported/security-maintained OS testing.
+Important legacy caveat: Chromium's own Windows installer message says Windows 10 version 1809 or higher is required. Electron 44 embeds Chromium 152. Chrome 160 is the final Chrome version planned to support earlier Windows 10 builds, but Electron 44 already bundles Chromium 152, so the current NexFix runtime floor is Windows 10 1809/build 17763. Future Electron/Chromium upgrades may raise the minimum further. Do not promise every historical Windows 10 build can run the current app.
 
 ## Crystal Reports is optional
 
@@ -44,7 +44,7 @@ Run from PowerShell in the repository folder:
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\check-windows-compatibility.ps1
 ```
 
-The script reports Windows edition/version/build, CPU architecture, optional .NET Framework status, and detected SAP Crystal x64 runtime. It deliberately does not reject Windows 10 because it is older than 22H2, and it does not require Pro edition, .NET, or Crystal for base POS. It makes no registry, system, application, or shop-data changes.
+The script reports Windows edition/version/build, CPU architecture, optional .NET Framework status, and detected SAP Crystal x64 runtime. It does not require Pro edition, .NET, or Crystal for base POS. It reports Windows 10 builds earlier than 17763/1809 as incompatible with the current Electron 44 / Chromium 152 package; this is a verified runtime boundary, not a product-policy gate. It does not impose Windows 10 22H2. It makes no registry, system, application, or shop-data changes.
 
 On GitHub's hosted Windows runner, CI uses `-ReportOnly`. That proves the script can execute and report the runner; it does not prove Windows 10 or Windows 11 client acceptance.
 
@@ -52,7 +52,7 @@ On GitHub's hosted Windows runner, CI uses `-ReportOnly`. That proves the script
 
 Before calling broad Windows compatibility complete, run install/launch and core feature tests on actual machines or clean VMs representing:
 
-1. Windows 10 x64 legacy releases still present in the intended customer base (include 1809/LTSC where relevant, and 21H2/22H2).
+1. Windows 10 x64 version 1809/build 17763 and later releases still present in the intended customer base (include 1809/LTSC where relevant, and 21H2/22H2). Treat pre-1809 as unsupported by the current Electron runtime.
 2. Windows 11 x64 releases in active use (include 21H2 onward where test images are available).
 3. Windows 11 ARM64 separately, only if owner wants ARM hardware support.
 
