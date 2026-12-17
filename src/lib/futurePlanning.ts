@@ -1,9 +1,13 @@
 import type { Exchange, Product, Sale } from './types';
+import { businessDateKey, DEFAULT_BUSINESS_TIMEZONE, saleBusinessDateKey } from './utils.ts';
 
 export type ForecastConfidence = 'high' | 'medium' | 'low' | 'insufficient-history';
 
-const localDateKey = (date: Date): string =>
-  date.getFullYear() + '-' + String(date.getMonth() + 1).padStart(2, '0') + '-' + String(date.getDate()).padStart(2, '0');
+const shiftDateKey = (key: string, days: number): string => {
+  const [year, month, day] = key.split('-').map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day + days));
+  return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}-${String(date.getUTCDate()).padStart(2, '0')}`;
+};
 
 export interface ProductDemandPlan {
   productId: string;
@@ -56,24 +60,21 @@ export function buildFuturePlanning(
   historyDays = 90,
   leadTimeDays = 14,
   targetCoverDays = 30,
+  timezone = DEFAULT_BUSINESS_TIMEZONE,
 ): FuturePlanningSummary {
   const safeDays = Number.isFinite(historyDays) ? Math.max(1, Math.floor(historyDays)) : 90;
   const safeLead = Number.isFinite(leadTimeDays) ? Math.max(0, Math.floor(leadTimeDays)) : 14;
   const safeCover = Number.isFinite(targetCoverDays) ? Math.max(1, Math.floor(targetCoverDays)) : 30;
-  const end = new Date(asOf.getFullYear(), asOf.getMonth(), asOf.getDate(), 23, 59, 59, 999);
-  // Use local calendar arithmetic so DST changes do not shift the lookback
-  // boundary into an adjacent day or truncate its first day.
-  const start = new Date(asOf.getFullYear(), asOf.getMonth(), asOf.getDate() - (safeDays - 1), 0, 0, 0, 0);
-  const startMs = start.getTime();
-  const endMs = end.getTime();
+  const endDay = businessDateKey(asOf, timezone);
+  const startDay = shiftDateKey(endDay, -(safeDays - 1));
 
   const returnedByLine = new Map<string, number>();
   // Legacy returns have no item index, so index them by bill and product once.
   // This avoids scanning every legacy return for every sale during long history reports.
   const legacyReturnsByBill = new Map<string, Map<string, number>>();
   for (const exchange of exchanges) {
-    const returnedAt = Date.parse(exchange.date);
-    if (!Number.isFinite(returnedAt) || returnedAt < startMs || returnedAt > endMs) continue;
+    const returnedDay = businessDateKey(exchange.date, timezone);
+    if (!returnedDay || returnedDay < startDay || returnedDay > endDay) continue;
     for (const item of exchange.items || []) {
       const qty = Number.isFinite(item.qty) && item.qty > 0 ? item.qty : 0;
       if (Number.isInteger(item.itemIdx) && item.itemIdx! >= 0) {
@@ -93,9 +94,8 @@ export function buildFuturePlanning(
   const totals = new Map<string, { units: number; revenue: number; sellingDays: Set<string> }>();
   for (const sale of sales) {
     if (sale.status !== 'completed') continue;
-    const soldAt = Date.parse(sale.date);
-    if (!Number.isFinite(soldAt) || soldAt < startMs || soldAt > endMs) continue;
-    const day = localDateKey(new Date(soldAt));
+    const day = saleBusinessDateKey(sale, timezone);
+    if (!day || day < startDay || day > endDay) continue;
     const remainingLegacyReturns = new Map(legacyReturnsByBill.get(sale.billNo) || []);
     for (let index = 0; index < sale.items.length; index++) {
       const item = sale.items[index];
@@ -123,7 +123,7 @@ export function buildFuturePlanning(
     const unitCost = validCost ? product.cost : null;
     const stockCostValue = unitCost === null ? null : stock * unitCost;
     const daysCover = average > 0 ? stock / average : null;
-    const stockout = daysCover === null ? null : new Date(end.getTime() + daysCover * 86400000);
+    const stockout = daysCover === null ? null : shiftDateKey(endDay, Math.ceil(daysCover));
     const reorderTarget = average * (safeLead + safeCover);
     const suggested = Math.max(0, Math.ceil(reorderTarget - stock));
     const sellingDays = total.sellingDays.size;
@@ -148,7 +148,7 @@ export function buildFuturePlanning(
       activeSellingDays: sellingDays, averageUnitsPerDay: average,
       forecast30Days: average * 30, forecast60Days: average * 60,
       forecast90Days: average * 90, daysOfStockCover: daysCover,
-      estimatedStockoutDate: stockout && Number.isFinite(stockout.getTime()) ? stockout.toISOString() : null,
+      estimatedStockoutDate: stockout,
       suggestedReorderQty: suggested,
       estimatedCashToReorder: unitCost === null ? null : suggested * unitCost,
       confidence, confidenceReason,
@@ -158,7 +158,7 @@ export function buildFuturePlanning(
   const inDays = (row: ProductDemandPlan, days: number) =>
     row.daysOfStockCover !== null && row.daysOfStockCover <= days && row.averageUnitsPerDay > 0;
   return {
-    from: localDateKey(start), to: localDateKey(end), historyDays: safeDays, rows,
+    from: startDay, to: endDay, historyDays: safeDays, rows,
     likelyStockouts30Days: rows.filter(row => inDays(row, 30)),
     likelyStockouts60Days: rows.filter(row => inDays(row, 60)),
     noRecentSales: rows.filter(row => row.unitsSold === 0),
