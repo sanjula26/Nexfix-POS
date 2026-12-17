@@ -3,7 +3,7 @@ import { useParams } from 'react-router-dom';
 import { Download, FileBarChart } from 'lucide-react';
 import { usePOS } from '../lib/store';
 import { EmptyState, PageHeading, SearchInput } from '../components/ui';
-import { businessDateKey, DEFAULT_BUSINESS_TIMEZONE, downloadFile, fmtDate, fmtRs, PAYMENT_LABEL, saleBusinessDateKey } from '../lib/utils';
+import { businessDateKey, DEFAULT_BUSINESS_TIMEZONE, downloadFile, fmtRs, PAYMENT_LABEL, saleBusinessDateKey } from '../lib/utils';
 import { getEffectiveSystemStartDate } from '../lib/systemStart';
 import { useReportLanguage, tReport } from '../lib/reportLanguage';
 import { paginateReportRows } from '../lib/reportPagination';
@@ -33,7 +33,6 @@ const htmlEscape = (value: unknown) => String(value ?? '').replace(/[&<>"']/g, c
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
 }[character] || character));
 const money = (value: number) => fmtRs(Number.isFinite(value) ? value : 0);
-const dateText = (value: string) => value ? fmtDate(value) : '—';
 const shiftDateKey = (key: string, days: number): string => {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(key)) return '';
   const [year, month, day] = key.split('-').map(Number);
@@ -86,7 +85,8 @@ const buildReportGlossary = (dataset: Dataset): { term: string; meaning: string 
 export default function ReportView() {
   const { reportType = '' } = useParams();
   const { state } = usePOS();
-  const businessTimezone = state.settings.businessTimezone || DEFAULT_BUSINESS_TIMEZONE;
+  const configuredTimezone = state.settings.businessTimezone || DEFAULT_BUSINESS_TIMEZONE;
+  const businessTimezone = businessDateKey(new Date(), configuredTimezone) ? configuredTimezone : DEFAULT_BUSINESS_TIMEZONE;
   const reportDayKey = (value: Date | string) => businessDateKey(value, businessTimezone);
   const dateText = (value: string) => {
     if (!value) return '—';
