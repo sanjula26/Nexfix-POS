@@ -2186,7 +2186,7 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
         priceOverridden: item.price_overridden === true || undefined, unitIds: ids.length ? ids : undefined,
         imeis: ids.map(id => unitRows.get(id)?.imei).filter(Boolean) as string[],
         serials: ids.map(id => unitRows.get(id)?.serial).filter(Boolean) as string[],
-        warrantyMonths: normalizeWarrantyMonths(product?.warranty_months),
+        warrantyMonths: normalizeWarrantyMonths(item.warranty_months !== undefined ? item.warranty_months : product?.warranty_months),
       };
     });
     const paymentRows: PaymentLeg[] = committed.payments.map(p => ({ method: String(p.method) as PaymentMethod, amount: n(p.amount) }));
