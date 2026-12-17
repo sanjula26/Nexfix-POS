@@ -1,6 +1,6 @@
 import type { Sale } from './types';
 import { isRevenueBearingSale } from './reporting.ts';
-import { DEFAULT_BUSINESS_TIMEZONE, dkey, saleBusinessDateKey } from './utils.ts';
+import { businessDateKey, DEFAULT_BUSINESS_TIMEZONE, saleBusinessDateKey } from './utils.ts';
 
 export type SalesProfitForecastConfidence = 'high' | 'medium' | 'low' | 'insufficient-history';
 
@@ -24,7 +24,7 @@ export interface SalesProfitForecast {
   confidenceReason: string;
 }
 
-const dateKey = (value: string): string => dkey(value);
+const dateKey = (value: Date | string, timezone: string): string => businessDateKey(value, timezone);
 
 const money = (value: number): number =>
   Number.isFinite(value) ? Math.round(value * 100) / 100 : 0;
@@ -44,7 +44,7 @@ export function buildSalesProfitForecast(
     const day = saleBusinessDateKey(sale);
     return !earliest || day < earliest ? day : earliest;
   }, '');
-  const today = dateKey(new Date().toISOString());
+  const today = dateKey(new Date(), timezone);
   const end = to || today;
   const start = from || earliestSale || end;
   const startMs = Date.parse(start + 'T00:00:00');
