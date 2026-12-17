@@ -55,7 +55,7 @@ export function deriveSystemStartDate(state: SystemStartState, fallback = new Da
     if (typeof sale.date !== 'string') continue;
     const raw = sale.date.trim();
     const datePrefix = raw.slice(0, 10);
-    if (/^\\d{4}-\\d{2}-\\d{2}/.test(raw) && !isValidDateKey(datePrefix)) continue;
+    if (/^\d{4}-\d{2}-\d{2}/.test(raw) && !isValidDateKey(datePrefix)) continue;
     const key = isValidDateKey(datePrefix)
       ? datePrefix
       : dateKey(new Date(raw), sale.businessTimezone || timezone);
