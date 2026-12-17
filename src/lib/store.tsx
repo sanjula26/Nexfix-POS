@@ -1769,6 +1769,7 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
       salesmanId: input.salesmanId || undefined,
       machineId: machine.id, machineName: machine.name,
       note: input.note?.trim() || undefined,
+      termsAndPolicy: s.settings.invoiceTerms?.trim() || undefined,
       customerId: cust?.id, customerName: cust?.name || 'Walk-in customer',
       items, subtotal, discount, tax, shipping: shipping || undefined, total,
       payment: balanceDue > 0.009 ? 'credit' : (legs[0]?.method || input.payment),
@@ -2216,6 +2217,7 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
       payments: paymentRows.filter(p => p.method !== 'credit').length > 0 ? paymentRows.filter(p => p.method !== 'credit') : undefined,
       pointsRedeemed: n(row.points_redeemed) || undefined, pointsEarned: n(row.points_earned) || undefined,
       note: row.note ? String(row.note) : undefined,
+      termsAndPolicy: stateRef.current.settings.invoiceTerms?.trim() || undefined,
       tradeIn: tradeIn ? { ...tradeIn, value: tradeInValue, imei: tradeIn.imei?.trim() || undefined, serial: tradeIn.serial?.trim() || undefined, unitId: tradeInUnitId } : undefined, amountPaid: n(row.amount_paid), change: n(row.change_amount),
       profit: n(row.profit), status: 'completed',
     };
