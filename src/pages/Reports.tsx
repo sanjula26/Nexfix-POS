@@ -22,7 +22,7 @@ import { buildDailyReportSeries } from '../lib/dailyReportSeries';
 import { buildSalesProfitForecast } from '../lib/salesProfitForecast';
 import { buildPaymentMethodSummary, isRevenueBearingSale } from '../lib/reporting';
 import { toCsv } from '../lib/csvExport';
-import { createReportWorkbookBlob } from '../lib/reportWorkbook';
+import { buildReportScopeMetadataRows, createReportWorkbookBlob } from '../lib/reportWorkbook';
 import { downloadXlsx } from 'excel-bridge';
 import { buildPurchaseCostHistoryRows, buildSupplierReturnReportRows, getPurchaseReportDate } from '../lib/grnReports';
 import {
@@ -373,7 +373,7 @@ export default function Reports() {
           headers: ['Metric', 'Value', 'Unit'],
           rows: [
             ['Reporting period', rangeText, ''],
-            ['Business timezone', businessTimezone, 'IANA timezone'],
+            ...buildReportScopeMetadataRows(state.settings).map(([label, value]) => [label, value, '']),
             ['Comparison period', compareText || 'Not selected', ''],
             ['Sales period comparison window', salesPeriodComparison ? salesPeriodComparison.periodDays : 'Not available', 'Calendar days'],
             ['Sales period comparison current', salesPeriodComparison ? salesPeriodComparison.currentFrom + ' to ' + salesPeriodComparison.currentTo : 'Not available', ''],
