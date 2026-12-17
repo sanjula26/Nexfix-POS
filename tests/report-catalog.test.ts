@@ -69,6 +69,21 @@ test('Report Center date range memo only tracks date-bearing data and system-sta
   assert.ok(!reports.includes('[period, custom, state]'), 'unrelated POS state updates must not invalidate the date range memo');
 });
 
+test('other date-filtered pages pass the active shop timezone through their shared date helpers', () => {
+  const grn = read('../src/pages/GRNReport.tsx');
+  const sales = read('../src/pages/SalesHistory.tsx');
+  const dashboard = read('../src/pages/Dashboard.tsx');
+  const expenses = read('../src/pages/Expenses.tsx');
+  assert.ok(grn.includes('periodRange(period, custom, getEffectiveSystemStartDate(state, state.settings.systemStartDate, undefined, businessTimezone), businessTimezone)'));
+  assert.ok(grn.includes('inRange(getPurchaseReportDate(p), [from, to], businessTimezone)'));
+  assert.ok(sales.includes('saleBusinessDateKey(s, businessTimezone)'));
+  assert.ok(sales.includes('periodRange(range === \'all\' ? \'all\' : range, undefined, getEffectiveSystemStartDate(state, state.settings.systemStartDate, undefined, businessTimezone), businessTimezone)'));
+  assert.ok(dashboard.includes('periodRange(\'today\', undefined, undefined, businessTimezone)'));
+  assert.ok(dashboard.includes('inRange(saleBusinessDateKey(s, businessTimezone), range, businessTimezone)'));
+  assert.ok(expenses.includes('inRange(e.date, periodRange(\'month\', undefined, undefined, businessTimezone), businessTimezone)'));
+  assert.ok(expenses.includes('dkey(e.date, businessTimezone)'));
+});
+
 test('summary Report Center filters sales by saved business date and passes shop timezone to exports', () => {
   const reports = read('../src/pages/Reports.tsx');
   assert.ok(reports.includes('saleBusinessDateKey(s, businessTimezone) >= rangeDayKey(from)'));
