@@ -1,5 +1,5 @@
 import type { Sale } from './types';
-import { saleBusinessDateKey } from './utils.ts';
+import { DEFAULT_BUSINESS_TIMEZONE, saleBusinessDateKey } from './utils.ts';
 import { isRevenueBearingSale } from './reporting.ts';
 
 export interface RecordedTaxBill {
@@ -28,12 +28,12 @@ const finite = (value: number) => Number.isFinite(value) ? value : 0;
 const inRange = (date: string, from: string, to: string) => Boolean(date) && (!from || date >= from) && (!to || date <= to);
 
 /** Summarizes only the tax amounts saved on recognized POS sales; it is not a VAT return. */
-export function buildRecordedTaxSummary(sales: Sale[], from: string, to: string): RecordedTaxSummary {
+export function buildRecordedTaxSummary(sales: Sale[], from: string, to: string, timezone = DEFAULT_BUSINESS_TIMEZONE): RecordedTaxSummary {
   const rows = sales
-    .filter(sale => isRevenueBearingSale(sale) && inRange(saleBusinessDateKey(sale), from, to))
+    .filter(sale => isRevenueBearingSale(sale) && inRange(saleBusinessDateKey(sale, timezone), from, to))
     .map(sale => ({
       id: sale.id,
-      date: saleBusinessDateKey(sale),
+      date: saleBusinessDateKey(sale, timezone),
       billNo: sale.billNo,
       customerName: sale.customerName || 'Walk-in',
       cashierName: sale.cashierName || '—',
