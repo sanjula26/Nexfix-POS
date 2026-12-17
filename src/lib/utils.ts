@@ -28,7 +28,7 @@ export const getClientTimeZone = (): string => {
   try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'unknown'; }
   catch { return 'unknown'; }
 };
-export const dkey = (value: Date | string) => businessDateKey(value);
+export const dkey = (value: Date | string, timezone = DEFAULT_BUSINESS_TIMEZONE) => businessDateKey(value, timezone);
 export const fmtDate=(iso:string)=>{const d=new Date(iso);return Number.isFinite(d.getTime())?new Intl.DateTimeFormat('en-GB',{timeZone:DEFAULT_BUSINESS_TIMEZONE,day:'2-digit',month:'short',year:'numeric'}).format(d):'';};
 export const fmtTime=(iso:string)=>{const d=new Date(iso);return Number.isFinite(d.getTime())?new Intl.DateTimeFormat('en-GB',{timeZone:DEFAULT_BUSINESS_TIMEZONE,hour:'2-digit',minute:'2-digit'}).format(d):'';};
 export const fmtDateTime=(iso:string)=>`${fmtDate(iso)} · ${fmtTime(iso)}`;
@@ -43,8 +43,8 @@ const firstOfMonthKey=(key:string)=>validDateKey(key)?`${key.slice(0,7)}-01`:'';
 const firstOfYearKey=(key:string)=>validDateKey(key)?`${key.slice(0,4)}-01-01`:'';
 const mondayOfWeekKey=(key:string)=>{if(!validDateKey(key))return'';const [y,m,d]=key.split('-').map(Number);const date=new Date(Date.UTC(y,m-1,d));const day=(date.getUTCDay()+6)%7;return shiftDateKey(key,-day);};
 const dateRangeFromKeys=(from:string,to:string):[Date,Date]=>[new Date(`${from}T00:00:00.000Z`),new Date(`${to}T00:00:00.000Z`)];
-export const periodRange=(key:PeriodKey,custom?:{from:string;to:string},systemStartDate?:string):[Date,Date]=>{
-  const today=dkey(new Date());
+export const periodRange=(key:PeriodKey,custom?:{from:string;to:string},systemStartDate?:string,timezone=DEFAULT_BUSINESS_TIMEZONE):[Date,Date]=>{
+  const today=dkey(new Date(),timezone);
   const monthStart=firstOfMonthKey(today);
   const yearStart=firstOfYearKey(today);
   switch(key){
@@ -61,7 +61,7 @@ export const periodRange=(key:PeriodKey,custom?:{from:string;to:string},systemSt
     default:return dateRangeFromKeys(today,today);
   }
 };
-export const inRange=(value:string,[from,to]:[Date,Date])=>{const day=dkey(value),start=dkey(from),end=dkey(to);return !!day&&!!start&&!!end&&day>=start&&day<=end;};
+export const inRange=(value:string,[from,to]:[Date,Date],timezone=DEFAULT_BUSINESS_TIMEZONE)=>{const day=dkey(value,timezone),start=Number.isFinite(from.getTime())?from.toISOString().slice(0,10):'',end=Number.isFinite(to.getTime())?to.toISOString().slice(0,10):'';return !!day&&!!start&&!!end&&day>=start&&day<=end;};
 export const PAYMENT_LABEL:Record<string,string>={cash:'CASH',card:'CARD',bank:'BANK',online_transfer:'ONLINE TRANSFER',mobile:'MOBILE',credit:'CREDIT'};
 export const POINT_VALUE=20;export const POINT_EARN_DIV=1000;export const pointsForRs=(rs:number)=>Math.floor(rs/POINT_EARN_DIV);
 import type { Sale, PaymentLeg } from './types';
