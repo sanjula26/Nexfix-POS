@@ -141,7 +141,7 @@ A first isolated integration layer is now implemented on branch `feature/crystal
 - Added Electron main-process IPC guarded by the existing trusted-main-frame check. Renderer cannot choose helper executable, template directory, output path, connection string or SQL. Electron chooses the output path with the native Save dialog.
 - Added a single-render lock, 90-second helper timeout, 12 MB request/response limits, 25,000-row limit, 48-column per-table limit, field/type validation, report-ID allowlist, and application-controlled template manifest.
 - Added a stable generic template schema: `NexfixCrystalData` with `ReportHeader` and `ReportRows`; 32 visible report columns are supported. Report calculations and date/shop/branch filtering remain in the POS report builders.
-- Detailed ReportView now checks Crystal helper/runtime readiness and exposes Crystal PDF export only when that report ID has an actual reviewed template in the manifest.
+- Detailed ReportView now checks Crystal helper/runtime readiness and exposes the native Crystal Viewer plus PDF and Excel export actions only when that report ID has an actual reviewed template in the manifest. The Crystal Viewer toolbar provides page navigation, print and its supported export formats.
 - Windows no-publish build, Windows QA and the manual production build workflows compile the helper before packaging. The runtime itself is intentionally not installed in CI.
 
 ### Explicit remaining blocker — actual Crystal templates
@@ -150,7 +150,7 @@ The template manifest currently contains no enabled reports and there are no bin
 
 ### First implementation limits
 
-- PDF export only; Crystal XLSX/CSV/RTF/Word exports are not enabled yet.
+- Quick exports are PDF, Excel 97-2003, RTF and Word 97-2003. The native Crystal Viewer adds its built-in print and supported export toolbar. CSV and modern XLSX are not enabled as direct Crystal quick exports; NexFix's native Excel/CSV remain available.
 - The first generic schema sends formatted cell strings. Totals/calculations remain owned by NexFix's existing report builders; Crystal is responsible for report presentation and pagination.
 - Maximum 32 report columns and 25,000 rows per Crystal PDF. Wider/larger datasets continue to use the existing Excel/CSV export paths.
 - No .rpt authoring tool, SAP runtime, runtime DLL or shop data is installed/copied by CI.
