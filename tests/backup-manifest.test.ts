@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { readFileSync } from 'node:fs';
 import {
   isValidGoogleBackupManifest,
   MAX_GOOGLE_BACKUP_BYTES,
@@ -67,4 +68,29 @@ test('rejects null, arrays and non-object manifests', () => {
   assert.equal(isValidGoogleBackupManifest(null), false);
   assert.equal(isValidGoogleBackupManifest([]), false);
   assert.equal(isValidGoogleBackupManifest('manifest'), false);
+});
+
+
+test('Google Apps Script diagnostics responds through the renderer JSONP callback', () => {
+  const source = readFileSync(new URL('../google-apps-script/Code.gs', import.meta.url), 'utf8');
+  const start = source.indexOf("if (p.action === 'diagnostics')");
+  const end = source.indexOf("if (p.action === 'updateShopMetadata')", start);
+  assert.ok(start >= 0 && end > start, 'diagnostics handler must exist before updateShopMetadata');
+  const handler = source.slice(start, end);
+  assert.match(source, /function jsonpOrJson\(payload, callback\)/);
+  assert.match(handler, /jsonpOrJson\(unauthorized\('Unauthorized: API key mismatch'\),\s*p\.callback\)/);
+  assert.match(handler, /jsonpOrJson\(ok\(diagnostics\),\s*p\.callback\)/);
+  assert.match(handler, /jsonpOrJson\(fail\(diagnosticError\),\s*p\.callback\)/);
+});
+
+
+test('Google Drive client and Apps Script deployment versions stay aligned', () => {
+  const server = readFileSync(new URL('../google-apps-script/Code.gs', import.meta.url), 'utf8');
+  const client = readFileSync(new URL('../src/lib/driveSync.ts', import.meta.url), 'utf8');
+  const serverVersion = /var VERSION = '([^']+)'/.exec(server)?.[1];
+  const clientVersion = /const EXPECTED_GOOGLE_SCRIPT_VERSION = '([^']+)'/.exec(client)?.[1];
+  assert.ok(serverVersion, 'Apps Script must declare its API version');
+  assert.ok(clientVersion, 'POS client must declare its expected API version');
+  assert.equal(serverVersion, '3.3.2');
+  assert.equal(clientVersion, serverVersion, 'POS and Apps Script versions must match');
 });
