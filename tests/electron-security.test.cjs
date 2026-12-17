@@ -18,6 +18,10 @@ const mainSource = fs.readFileSync(
   path.join(__dirname, '..', 'electron', 'main.cjs'),
   'utf8',
 );
+const crystalHelperSource = fs.readFileSync(
+  path.join(__dirname, '..', 'crystal-helper', 'Program.cs'),
+  'utf8',
+);
 
 test('packaged navigation trusts only the exact renderer entrypoint', () => {
   const rendererPath = path.resolve('/nexfix-test/app/dist/index.html');
@@ -199,8 +203,9 @@ test('Crystal bridge IPC handlers reject untrusted renderers and do not expose a
     assert.match(mainSource.slice(start, start + 500), /isTrustedRenderer\(event\)/);
   }
   assert.match(mainSource, /dialog\.showSaveDialog/);
-  assert.match(mainSource, /CrystalReportViewer/);
-  assert.match(mainSource, /ExportToDisk/);
+  assert.match(crystalHelperSource, /CrystalReportViewer/);
+  assert.match(crystalHelperSource, /ExportToDisk/);
+  assert.match(crystalHelperSource, /Application\.Run\(form\)/);
   assert.match(mainSource, /Object\.prototype\.hasOwnProperty\.call\(formats, format\)/);
   assert.match(mainSource, /getCrystalTemplatesDirectory\(\)/);
   assert.doesNotMatch(mainSource, /payload\.templatesDirectory|payload\.outputPath|payload\.connectionString|payload\.sql/);
