@@ -111,7 +111,7 @@ This clarification is based on the currently published SAP licensing table and i
 - Crystal embedded-engine limit of three simultaneous user requests: https://pages.community.sap.com/topics/crystal-reports/faq
 - Embedded engine request limit and RAS architecture notes: https://pages.community.sap.com/topics/crystal-reports/faq
 
-## Current verified state
+## Pre-integration checkpoint — 2026-12-16
 
 - NexFix already has native report views and exports; see src/pages/Reports.tsx, src/pages/ReportView.tsx, src/lib/reportWorkbook.ts, and the report regression tests.
 - Electron main/preload are CommonJS (electron/main.cjs, electron/preload.cjs), sandboxed, context-isolated, and use trusted-renderer checks for privileged IPC.
