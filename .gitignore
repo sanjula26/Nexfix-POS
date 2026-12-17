@@ -33,3 +33,8 @@ dist-ssr
 crystal-helper/out/
 crystal-helper/bin/
 crystal-helper/obj/
+
+# Generated Crystal bridge build output
+crystal-helper/out/
+crystal-helper/bin/
+crystal-helper/obj/
