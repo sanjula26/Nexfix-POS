@@ -586,7 +586,7 @@ ipcMain.handle('crystal:export', async(event, payload)=>{
     rtf: { extension: 'rtf', label: 'Rich Text Format' },
     doc: { extension: 'doc', label: 'Word 97-2003 document' },
   };
-  const selectedFormat = formats[format];
+  const selectedFormat = Object.prototype.hasOwnProperty.call(formats, format) ? formats[format] : null;
   if(!/^[A-Za-z0-9_-]{1,80}$/.test(reportId) || !selectedFormat || !Array.isArray(tables) || tables.length < 1 || tables.length > 8){
     return { ok: false, error: 'Invalid Crystal report request or export format.' };
   }
