@@ -125,7 +125,7 @@ export default function ReceiptModal({ sale, preferredWhatsAppPhone, onClose, on
     <div className="bg-raised rounded-2xl p-4 max-h-[46vh] overflow-y-auto border border-line"><ReceiptSheet sale={sale}/></div>
     <div className="flex flex-col sm:flex-row gap-2.5 mt-5">
       <button className="btn btn-primary flex-1" onClick={()=>window.print()}><Printer size={15}/> Print 80mm</button>
-      <button type="button" className="btn btn-soft flex-1" onClick={()=>{document.body.classList.add('printing-invoice');const cleanup=()=>document.body.classList.remove('printing-invoice');window.addEventListener('afterprint',cleanup,{once:true});window.print();}}><Printer size={15}/> A4 / Save PDF</button>
+      <button type="button" className="btn btn-soft flex-1" onClick={()=>{document.body.classList.add('printing-invoice');let fallback=0;const cleanup=()=>{window.clearTimeout(fallback);document.body.classList.remove('printing-invoice');};window.addEventListener('afterprint',cleanup,{once:true});fallback=window.setTimeout(cleanup,60000);window.print();}}><Printer size={15}/> A4 / Save PDF</button>
       <button type="button" className="btn flex-1 !text-white" onClick={openWhatsApp} style={{background:'linear-gradient(135deg,#25d366,#128c7e)',boxShadow:'0 8px 20px -6px rgba(18,140,126,.5)'}}><MessageCircle size={15}/> WhatsApp receipt</button>
       <button className="btn btn-soft flex-1" onClick={()=>{onClose();onNewSale?.();}}><Plus size={15}/> New sale</button>
     </div>
