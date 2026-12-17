@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { getReceiptItemTotals, isValidReceiptLogoDataUrl, MAX_RECEIPT_LOGO_DATA_URL_LENGTH, normalizeWarrantyMonths } from '../src/lib/receiptBranding.ts';
+import { getReceiptItemTotals, isValidReceiptLogoDataUrl, MAX_RECEIPT_LOGO_DATA_URL_LENGTH, getCommittedSaleWarrantyMonths, normalizeWarrantyMonths } from '../src/lib/receiptBranding.ts';
 
 test('receipt logo accepts supported image data URLs within the size cap', () => {
   assert.equal(isValidReceiptLogoDataUrl('data:image/png;base64,AAAA'), true);
@@ -31,4 +31,10 @@ test('product warranty is normalized and snapshotted only when it is a positive 
   assert.equal(normalizeWarrantyMonths(-1), undefined);
   assert.equal(normalizeWarrantyMonths(1.5), undefined);
   assert.equal(normalizeWarrantyMonths(undefined), undefined);
+});
+
+test('committed sale item warranty wins over later product changes, including explicit no-warranty snapshots', () => {
+  assert.equal(getCommittedSaleWarrantyMonths(6, 12), 6);
+  assert.equal(getCommittedSaleWarrantyMonths(null, 12), undefined);
+  assert.equal(getCommittedSaleWarrantyMonths(undefined, 12), 12);
 });
