@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { Plus, Trash2, Wallet, TrendingDown, PieChart } from 'lucide-react';
 import { usePOS } from '../lib/store';
 import { SearchInput, Badge, Modal, Field, EmptyState, PageHeading } from '../components/ui';
-import { fmtRs, fmtDateTime, periodRange, inRange } from '../lib/utils';
+import { fmtRs, fmtDateTime, periodRange, inRange, dkey, DEFAULT_BUSINESS_TIMEZONE } from '../lib/utils';
 
 const CATS = ['Rent', 'Electricity', 'Water', 'Internet', 'Salary', 'Transport', 'Packing', 'Marketing', 'Bank charges', 'Other'];
 const PAYMENT_METHODS = ['cash', 'bank', 'card'] as const;
@@ -13,6 +13,7 @@ const CAT_TONE: Record<string, 'violet' | 'emerald' | 'amber' | 'rose' | 'blue' 
 
 export default function Expenses() {
   const { state, addExpense, deleteExpense, can } = usePOS();
+  const businessTimezone = state.settings.businessTimezone || DEFAULT_BUSINESS_TIMEZONE;
   const [search, setSearch] = useState('');
   const [cat, setCat] = useState('all');
   const [paymentMethod, setPaymentMethod] = useState('all');
@@ -27,17 +28,17 @@ export default function Expenses() {
     return [...state.expenses]
       .sort((a, b) => +new Date(b.date) - +new Date(a.date))
       .filter(e => {
-        const day = e.date.slice(0, 10);
+        const day = dkey(e.date, businessTimezone);
         return (!q || e.note.toLowerCase().includes(q) || e.category.toLowerCase().includes(q))
           && (cat === 'all' || e.category === cat)
           && (paymentMethod === 'all' || e.paymentMethod === paymentMethod)
           && (!dateFrom || day >= dateFrom)
           && (!dateTo || day <= dateTo);
       });
-  }, [state.expenses, search, cat, paymentMethod, dateFrom, dateTo]);
+  }, [state.expenses, search, cat, paymentMethod, dateFrom, dateTo, businessTimezone]);
 
-  const monthTotal = state.expenses.filter(e => inRange(e.date, periodRange('month'))).reduce((a, e) => a + e.amount, 0);
-  const todayTotal = state.expenses.filter(e => inRange(e.date, periodRange('today'))).reduce((a, e) => a + e.amount, 0);
+  const monthTotal = state.expenses.filter(e => inRange(e.date, periodRange('month', undefined, undefined, businessTimezone), businessTimezone)).reduce((a, e) => a + e.amount, 0);
+  const todayTotal = state.expenses.filter(e => inRange(e.date, periodRange('today', undefined, undefined, businessTimezone), businessTimezone)).reduce((a, e) => a + e.amount, 0);
   const shownTotal = rows.reduce((a, e) => a + e.amount, 0);
 
   const byCat = useMemo(() => {
