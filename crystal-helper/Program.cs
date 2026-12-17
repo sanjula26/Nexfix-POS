@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Data;
+using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -59,20 +60,22 @@ namespace Nexfix.CrystalBridge
         private static Dictionary<string, object> Health(string templatesDirectory)
         {
             string version = null;
+            string fileVersion = null;
             bool runtimeAvailable = false;
             try
             {
                 var engine = Assembly.Load(new AssemblyName("CrystalDecisions.CrystalReports.Engine"));
                 version = engine.GetName().Version == null ? null : engine.GetName().Version.ToString();
+                fileVersion = FileVersionInfo.GetVersionInfo(engine.Location).FileVersion;
                 runtimeAvailable = engine.GetType("CrystalDecisions.CrystalReports.Engine.ReportDocument", false) != null;
             }
             catch { runtimeAvailable = false; }
 
-            var available = GetAvailableTemplates(templatesDirectory);
+            var available = GetAvailableTemplates(templatesDirectory, fileVersion);
             return new Dictionary<string, object>
             {
                 { "ok", true }, { "protocolVersion", 1 }, { "runtimeAvailable", runtimeAvailable },
-                { "engineAssemblyVersion", version }, { "architecture", "x64" },
+                { "engineAssemblyVersion", version }, { "engineFileVersion", fileVersion }, { "architecture", "x64" },
                 { "targetFramework", ".NET Framework 4.8" }, { "availableReportIds", available }
             };
         }
@@ -97,7 +100,7 @@ namespace Nexfix.CrystalBridge
             return new Dictionary<string, object> { { "ok", true }, { "reportId", reportId }, { "outputBytes", info.Length }, { "format", "pdf" } };
         }
 
-        private static List<string> GetAvailableTemplates(string templatesDirectory)
+        private static List<string> GetAvailableTemplates(string templatesDirectory, string runtimeFileVersion)
         {
             var ids = new List<string>();
             if (String.IsNullOrWhiteSpace(templatesDirectory) || !Directory.Exists(templatesDirectory)) return ids;
@@ -114,11 +117,22 @@ namespace Nexfix.CrystalBridge
                     if (item == null) continue;
                     string id = GetString(item, "id", 80);
                     string fileName = GetString(item, "fileName", 120);
-                    if (IsSafeId(id) && IsSafeTemplateFileName(fileName) && File.Exists(Path.Combine(templatesDirectory, fileName))) ids.Add(id);
+                    string minimumRuntimeVersion = GetString(item, "minimumRuntimeVersion", 32);
+                    if (IsSafeId(id) && IsSafeTemplateFileName(fileName) && MeetsMinimumRuntimeVersion(runtimeFileVersion, minimumRuntimeVersion) && File.Exists(Path.Combine(templatesDirectory, fileName))) ids.Add(id);
                 }
             }
             catch { return new List<string>(); }
             return ids.Distinct(StringComparer.Ordinal).ToList();
+        }
+
+        private static bool MeetsMinimumRuntimeVersion(string runtimeFileVersion, string minimumRuntimeVersion)
+        {
+            if (String.IsNullOrWhiteSpace(minimumRuntimeVersion)) return true;
+            Version current;
+            Version minimum;
+            return Version.TryParse(runtimeFileVersion, out current)
+                && Version.TryParse(minimumRuntimeVersion, out minimum)
+                && current.CompareTo(minimum) >= 0;
         }
 
         private static string ResolveTemplate(string templatesDirectory, string reportId)
