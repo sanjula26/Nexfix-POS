@@ -118,6 +118,8 @@ namespace Nexfix.CrystalBridge
             object report = CreateReportDocument(templatePath, tables, out reportType);
             try
             {
+                Application.EnableVisualStyles();
+                Application.SetCompatibleTextRenderingDefault(false);
                 Assembly viewerAssembly = Assembly.Load(new AssemblyName("CrystalDecisions.Windows.Forms"));
                 Type viewerType = viewerAssembly.GetType("CrystalDecisions.Windows.Forms.CrystalReportViewer", true);
                 var viewer = Activator.CreateInstance(viewerType) as Control;
@@ -125,9 +127,6 @@ namespace Nexfix.CrystalBridge
                 PropertyInfo reportSource = viewerType.GetProperty("ReportSource");
                 if (reportSource == null) throw new BridgeException("CRYSTAL_VIEWER_UNAVAILABLE", "Crystal viewer ReportSource property is unavailable.");
                 reportSource.SetValue(viewer, report, null);
-
-                Application.EnableVisualStyles();
-                Application.SetCompatibleTextRenderingDefault(false);
                 using (var form = new Form())
                 {
                     string title = GetString(request, "title", 180);
