@@ -91,6 +91,12 @@ jobs:
           }
           Write-Host 'Private R2 retention PowerShell syntax verified.'
 
+      - name: Run read-only Windows 10 compatibility preflight (CI host report-only)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & "$env:GITHUB_WORKSPACE/scripts/check-windows10-compatibility.ps1" -ReportOnly
+
       - name: Typecheck
         run: npm run typecheck
 
