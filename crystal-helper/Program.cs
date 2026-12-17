@@ -34,7 +34,7 @@ namespace Nexfix.CrystalBridge
                 if (action == "health") response = Health(GetString(request, "templatesDirectory", 2048));
                 else if (action == "render") response = Render(request);
                 else if (action == "preview") response = Preview(request);
-                else return WriteError("UNSUPPORTED_ACTION", "Only health and render actions are supported.");
+                else return WriteError("UNSUPPORTED_ACTION", "Only health, render and preview actions are supported.");
                 Console.Out.Write(Json.Serialize(response));
                 return 0;
             }
@@ -222,7 +222,10 @@ namespace Nexfix.CrystalBridge
                 var item = entry as Dictionary<string, object>;
                 if (item == null || !String.Equals(GetString(item, "id", 80), reportId, StringComparison.Ordinal)) continue;
                 string fileName = GetString(item, "fileName", 120);
+                string minimumRuntimeVersion = GetString(item, "minimumRuntimeVersion", 32);
                 if (!IsSafeTemplateFileName(fileName)) throw new BridgeException("INVALID_TEMPLATE_MANIFEST", "Crystal template filename is invalid.");
+                if (!MeetsMinimumRuntimeVersion(GetRuntimeFileVersion(), minimumRuntimeVersion))
+                    throw new BridgeException("CRYSTAL_RUNTIME_TOO_OLD", "The installed SAP Crystal runtime is older than the minimum version required by this report template.");
                 string fullPath = Path.GetFullPath(Path.Combine(root, fileName));
                 if (!fullPath.StartsWith(root.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
                     throw new BridgeException("INVALID_TEMPLATE_MANIFEST", "Crystal template path is outside the template directory.");
