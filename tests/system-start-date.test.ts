@@ -14,6 +14,16 @@ test('system start date uses the earliest valid business record across report do
   assert.equal(result, '2025-12-31');
 });
 
+test('system start date prefers saved sale business dates and applies the shop timezone to legacy sales', () => {
+  const result = deriveSystemStartDate({
+    sales: [
+      { date: '2026-12-01T22:30:00.000Z', businessDate: '2026-12-03', businessTimezone: 'America/Los_Angeles' },
+      { date: '2026-12-01T22:30:00.000Z', businessTimezone: 'Asia/Colombo' },
+    ],
+  }, new Date('2026-12-10T12:00:00.000Z'), 'Asia/Colombo');
+  assert.equal(result, '2026-12-02');
+});
+
 test('system start date ignores invalid values and uses a deterministic fallback', () => {
   const fallback = new Date(2026, 11, 15, 12, 0, 0);
   assert.equal(deriveSystemStartDate({ sales: [{ date: 'not-a-date' }], products: [{ createdAt: '2026-02-30' }] }, fallback), '2026-12-15');
