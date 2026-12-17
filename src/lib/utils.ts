@@ -38,10 +38,10 @@ export const startOfWeek=(d:Date)=>{const s=startOfDay(d);const dow=(s.getDay()+
 export const startOfMonth=(d:Date)=>new Date(d.getFullYear(),d.getMonth(),1);
 export const startOfYear=(d:Date)=>new Date(d.getFullYear(),0,1);
 export type PeriodKey='today'|'yesterday'|'week'|'lastweek'|'month'|'lastmonth'|'year'|'lastyear'|'all'|'custom';
-const shiftDateKey=(key:string,days:number):string=>{if(!validDateKey(key))return'';const [y,m,d]=key.split('-').map(Number);const date=new Date(Date.UTC(y,m-1,d+days));return `${date.getUTCFullYear()}-${String(date.getUTCMonth()+1).padStart(2,'0')}-${String(date.getUTCDate()).padStart(2,'0')}`;};
+export const shiftBusinessDateKey=(key:string,days:number):string=>{if(!validDateKey(key))return'';const [y,m,d]=key.split('-').map(Number);const date=new Date(Date.UTC(y,m-1,d+days));return `${date.getUTCFullYear()}-${String(date.getUTCMonth()+1).padStart(2,'0')}-${String(date.getUTCDate()).padStart(2,'0')}`;};
 const firstOfMonthKey=(key:string)=>validDateKey(key)?`${key.slice(0,7)}-01`:'';
 const firstOfYearKey=(key:string)=>validDateKey(key)?`${key.slice(0,4)}-01-01`:'';
-const mondayOfWeekKey=(key:string)=>{if(!validDateKey(key))return'';const [y,m,d]=key.split('-').map(Number);const date=new Date(Date.UTC(y,m-1,d));const day=(date.getUTCDay()+6)%7;return shiftDateKey(key,-day);};
+const mondayOfWeekKey=(key:string)=>{if(!validDateKey(key))return'';const [y,m,d]=key.split('-').map(Number);const date=new Date(Date.UTC(y,m-1,d));const day=(date.getUTCDay()+6)%7;return shiftBusinessDateKey(key,-day);};
 const dateRangeFromKeys=(from:string,to:string):[Date,Date]=>[new Date(`${from}T00:00:00.000Z`),new Date(`${to}T00:00:00.000Z`)];
 export const periodRange=(key:PeriodKey,custom?:{from:string;to:string},systemStartDate?:string,timezone=DEFAULT_BUSINESS_TIMEZONE):[Date,Date]=>{
   const today=dkey(new Date(),timezone);
@@ -49,11 +49,11 @@ export const periodRange=(key:PeriodKey,custom?:{from:string;to:string},systemSt
   const yearStart=firstOfYearKey(today);
   switch(key){
     case'today':return dateRangeFromKeys(today,today);
-    case'yesterday':{const y=shiftDateKey(today,-1);return dateRangeFromKeys(y,y);}
+    case'yesterday':{const y=shiftBusinessDateKey(today,-1);return dateRangeFromKeys(y,y);}
     case'week':return dateRangeFromKeys(mondayOfWeekKey(today),today);
-    case'lastweek':{const start=shiftDateKey(mondayOfWeekKey(today),-7);return dateRangeFromKeys(start,shiftDateKey(start,6));}
+    case'lastweek':{const start=shiftBusinessDateKey(mondayOfWeekKey(today),-7);return dateRangeFromKeys(start,shiftBusinessDateKey(start,6));}
     case'month':return dateRangeFromKeys(monthStart,today);
-    case'lastmonth':{const end=shiftDateKey(monthStart,-1);return dateRangeFromKeys(firstOfMonthKey(end),end);}
+    case'lastmonth':{const end=shiftBusinessDateKey(monthStart,-1);return dateRangeFromKeys(firstOfMonthKey(end),end);}
     case'year':return dateRangeFromKeys(yearStart,today);
     case'lastyear':{const year=Number(today.slice(0,4))-1;return dateRangeFromKeys(`${year}-01-01`,`${year}-12-31`);}
     case'custom':{const start=validDateKey(systemStartDate||'')?systemStartDate!:monthStart;const from=validDateKey(custom?.from||'')?custom!.from:start;const to=validDateKey(custom?.to||'')?custom!.to:today;return from<=to?dateRangeFromKeys(from,to):dateRangeFromKeys(to,from);}
