@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { ExcelReader } from 'excel-bridge';
-import { createReportWorkbookBlob, normalizeReportRowsForExcel } from '../src/lib/reportWorkbook.ts';
+import { buildReportScopeMetadataRows, createReportWorkbookBlob, normalizeReportRowsForExcel } from '../src/lib/reportWorkbook.ts';
 
 test('report workbook contains formatted, filterable multi-sheet XLSX data', async () => {
   const blob = createReportWorkbookBlob([
@@ -164,4 +164,21 @@ test('detail report date strings become real Excel dates while labels remain tex
   assert.equal(sheet.data[1][4].value, '31 Feb 2026');
   assert.equal(sheet.styles['1-0']?.numberFormat, 'yyyy-mm-dd hh:mm');
   assert.equal(sheet.styles['1-1']?.numberFormat, 'yyyy-mm-dd hh:mm');
+});
+
+test('report scope metadata identifies the shop, configured branch and business timezone', () => {
+  assert.deepEqual(buildReportScopeMetadataRows({
+    shopName: 'NexFix Main',
+    branchId: 'branch-colombo-01',
+    businessTimezone: 'Asia/Colombo',
+  }), [
+    ['Shop', 'NexFix Main'],
+    ['Configured branch ID', 'branch-colombo-01'],
+    ['Business timezone', 'Asia/Colombo'],
+  ]);
+  assert.deepEqual(buildReportScopeMetadataRows({ shopName: '  ', branchId: '', businessTimezone: '' }), [
+    ['Shop', 'Shop name not configured'],
+    ['Configured branch ID', 'Not set / local default'],
+    ['Business timezone', 'Asia/Colombo'],
+  ]);
 });
