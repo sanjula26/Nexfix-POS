@@ -88,6 +88,13 @@ export default function ReportView() {
   const { state } = usePOS();
   const businessTimezone = state.settings.businessTimezone || DEFAULT_BUSINESS_TIMEZONE;
   const reportDayKey = (value: Date | string) => businessDateKey(value, businessTimezone);
+  const dateText = (value: string) => {
+    if (!value) return '—';
+    const dateOnly = /^\\d{4}-\\d{2}-\\d{2}$/.test(value);
+    const date = dateOnly ? new Date(`${value}T00:00:00.000Z`) : new Date(value);
+    if (!Number.isFinite(date.getTime())) return '';
+    return new Intl.DateTimeFormat('en-GB', { timeZone: dateOnly ? 'UTC' : businessTimezone, day: '2-digit', month: 'short', year: 'numeric' }).format(date);
+  };
   const { language, setLanguage } = useReportLanguage();
   const [reportNow] = useState(() => new Date());
   const [page, setPage] = useState(1);
@@ -204,7 +211,7 @@ export default function ReportView() {
 
     switch (reportType) {
       case 'cashier-period-comparison': {
-        const comparison = buildCashierPeriodComparison(state.sales || [], state.exchanges || [], from, to);
+        const comparison = buildCashierPeriodComparison(state.sales || [], state.exchanges || [], from, to, businessTimezone);
         if (!comparison) return {
           title: 'Staff Performance Comparison',
           description: 'Compare cashier sales and recorded refund activity across equal-length date windows.',
@@ -247,7 +254,7 @@ export default function ReportView() {
         };
       }
       case 'sales-period-comparison': {
-        const comparison = buildSalesPeriodComparison(state.sales || [], state.exchanges || [], from, to);
+        const comparison = buildSalesPeriodComparison(state.sales || [], state.exchanges || [], from, to, businessTimezone);
         if (!comparison) return {
           title: 'Sales Period Comparison',
           description: 'Compare the selected date range with the immediately preceding equal-length calendar period.',
@@ -290,7 +297,7 @@ export default function ReportView() {
         };
       }
       case 'sales-profit-forecast': {
-        const forecast = buildSalesProfitForecast(state.sales || [], from, to);
+        const forecast = buildSalesProfitForecast(state.sales || [], from, to, businessTimezone);
         return {
           title: 'Sales & Profit Outlook',
           description: 'A transparent 30/60/90-day calendar-day run-rate projection based on recorded sales in the selected history period.',
@@ -307,7 +314,7 @@ export default function ReportView() {
         };
       }
       case 'date-wise-sales': {
-        const daily = buildDailySalesSummary(state.sales, state.exchanges || [], from, to);
+        const daily = buildDailySalesSummary(state.sales, state.exchanges || [], from, to, businessTimezone);
         return {
           title: 'Date Wise Sales Report',
           description: 'Gross bills and refunds are assigned to their recorded dates. Recorded profit is the POS value before refund cost adjustments.',
@@ -355,7 +362,7 @@ export default function ReportView() {
           columns: ['Date & Time', 'User', 'Action', 'Entity', 'Details'],
           rows: rows.map(entry => ({
             id: entry.id,
-            values: [new Date(entry.time).toLocaleString(), entry.user || '—', entry.action || '—', entry.entity || '—', entry.details || '—'],
+            values: [new Intl.DateTimeFormat('en-GB', { timeZone: businessTimezone, dateStyle: 'medium', timeStyle: 'short' }).format(new Date(entry.time)), entry.user || '—', entry.action || '—', entry.entity || '—', entry.details || '—'],
           })),
         };
       }
@@ -388,7 +395,7 @@ export default function ReportView() {
         return { title: 'Sales by Hour Report', description: 'Completed sales grouped by the local hour recorded on each bill.', columns: ['Hour', 'Bills', 'Units Sold', 'Sales Value'], rows: [...map.entries()].sort((a,b)=>a[0]-b[0]).map(([hour,v])=>({id:String(hour),values:[String(hour).padStart(2,'0')+':00 – '+String((hour+1)%24).padStart(2,'0')+':00',v.bills,v.units,money(v.sales)]})) };
       }
       case 'profit-and-loss': {
-        const report = buildProfitLossReport(state.sales || [], state.expenses || [], from, to);
+        const report = buildProfitLossReport(state.sales || [], state.expenses || [], from, to, businessTimezone);
         const moneyPct = (value: number | null) => value === null ? '—' : value.toFixed(2) + '%';
         return {
           title: 'Profit & Loss Summary',
@@ -429,7 +436,7 @@ export default function ReportView() {
         };
       }
       case 'recorded-tax-summary': {
-        const report = buildRecordedTaxSummary(state.sales || [], from, to);
+        const report = buildRecordedTaxSummary(state.sales || [], from, to, businessTimezone);
         return {
           title: 'Recorded Tax Summary',
           description: 'A date-range summary of the tax amounts saved on completed POS bills. Fully exchanged original bills are excluded; replacement sales are recorded separately.',
@@ -582,7 +589,7 @@ export default function ReportView() {
       }
       case 'inventory-movements': {
         const movements = (state.inventoryTransactions || []).filter(tx => inDateRange(tx.occurredAt, from, to, businessTimezone)).sort((a,b)=>b.occurredAt.localeCompare(a.occurredAt));
-        return { title: 'Inventory Movement History', description: 'Recorded stock receipts, sales, returns, adjustments and other inventory movements. Quantities are signed: positive adds stock and negative removes stock.', columns: ['Date & Time','Product','Movement','Quantity','Reference','Processed By','Reason'], rows: movements.map(tx=>({id:tx.id,values:[dateText(tx.occurredAt)+' '+new Date(tx.occurredAt).toLocaleTimeString(),getProduct(tx.productId)?.name||'Unknown product',tx.type,tx.quantity,tx.referenceNo||tx.referenceId||'—',tx.by||'—',tx.reason||'—']})) };
+        return { title: 'Inventory Movement History', description: 'Recorded stock receipts, sales, returns, adjustments and other inventory movements. Quantities are signed: positive adds stock and negative removes stock.', columns: ['Date & Time','Product','Movement','Quantity','Reference','Processed By','Reason'], rows: movements.map(tx=>({id:tx.id,values:[dateText(tx.occurredAt)+' '+new Intl.DateTimeFormat('en-GB', { timeZone: businessTimezone, timeStyle: 'short' }).format(new Date(tx.occurredAt)),getProduct(tx.productId)?.name||'Unknown product',tx.type,tx.quantity,tx.referenceNo||tx.referenceId||'—',tx.by||'—',tx.reason||'—']})) };
       }
       case 'stock-adjustment-register': {
         const rows = buildStockAdjustmentRows(state.inventoryTransactions || [], state.products || [], from, to);
@@ -591,7 +598,7 @@ export default function ReportView() {
           description: 'A dated register of manual stock increases/decreases and tracked inventory-unit deletions, using the immutable inventory ledger.',
           note: 'Only STOCK_ADJUSTMENT and UNIT_DELETE ledger events are included; receipts, sales, refunds, exchanges and supplier returns are kept separate. The current ledger does not store a historical unit-cost snapshot or a structured reason for manual adjustments, so this report shows signed quantities only and labels generic reasons as Not captured at source. It is not yet a monetary shrinkage valuation.',
           columns: ['Date & Time','Product','Event Type','Signed Quantity','Direction','Reference','Recorded By','Reason','Tracked Units'],
-          rows: rows.map(row=>({id:row.id,values:[dateText(row.date)+' '+new Date(row.date).toLocaleTimeString(),row.productName,row.eventType,row.quantity,row.direction,row.reference||'—',row.by,row.reason,row.trackedUnitCount||'—']})),
+          rows: rows.map(row=>({id:row.id,values:[dateText(row.date)+' '+new Intl.DateTimeFormat('en-GB', { timeZone: businessTimezone, timeStyle: 'short' }).format(new Date(row.date)),row.productName,row.eventType,row.quantity,row.direction,row.reference||'—',row.by,row.reason,row.trackedUnitCount||'—']})),
         };
       }
       case 'supplier-purchase-history': {
