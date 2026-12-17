@@ -103,7 +103,7 @@ namespace Nexfix.CrystalBridge
         private static List<string> GetAvailableTemplates(string templatesDirectory, string runtimeFileVersion)
         {
             var ids = new List<string>();
-            if (String.IsNullOrWhiteSpace(templatesDirectory) || !Directory.Exists(templatesDirectory)) return ids;
+            if (String.IsNullOrWhiteSpace(runtimeFileVersion) || String.IsNullOrWhiteSpace(templatesDirectory) || !Directory.Exists(templatesDirectory)) return ids;
             string manifestPath = Path.Combine(Path.GetFullPath(templatesDirectory), "manifest.json");
             if (!File.Exists(manifestPath)) return ids;
             try
