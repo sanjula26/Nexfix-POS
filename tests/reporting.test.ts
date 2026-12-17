@@ -3,7 +3,8 @@ import test from 'node:test';
 import { buildDailySalesSummary, buildPaymentMethodSummary, isRevenueBearingSale } from '../src/lib/reporting.ts';
 import { buildProfitLossReport } from '../src/lib/profitLossReport.ts';
 import { buildSalesProfitForecast } from '../src/lib/salesProfitForecast.ts';
-import { businessDateKey, dkey, fmtDateTime, periodRange, PAYMENT_LABEL, saleBusinessDateKey } from '../src/lib/utils.ts';
+import { businessDateKey, dkey, fmtDateTime, inRange, periodRange, PAYMENT_LABEL, saleBusinessDateKey } from '../src/lib/utils.ts';
+import { buildDailyReportSeries } from '../src/lib/dailyReportSeries.ts';
 import type { Exchange, Expense, Sale, SaleRefund } from '../src/lib/types.ts';
 
 const makeSale = (overrides: Partial<Sale> = {}): Sale => ({
@@ -232,4 +233,41 @@ test('payment method summary uses actual single and split tender legs, with lega
     { method: 'card', transactions: 1, amount: 400 },
   ]);
   assert.equal(PAYMENT_LABEL.online_transfer, 'ONLINE TRANSFER');
+});
+
+
+test('summary dashboard date windows use the selected shop timezone, not the Windows host timezone', () => {
+  const previousTimezone = process.env.TZ;
+  process.env.TZ = 'America/Los_Angeles';
+  try {
+    const now = new Date('2026-12-17T02:00:00.000Z');
+    const shopToday = businessDateKey(now, 'Asia/Colombo');
+    const laToday = businessDateKey(now, 'America/Los_Angeles');
+    const [shopStart, shopEnd] = periodRange('today', undefined, undefined, 'Asia/Colombo');
+    const [laStart, laEnd] = periodRange('today', undefined, undefined, 'America/Los_Angeles');
+    assert.equal(shopStart.toISOString().slice(0, 10), shopToday);
+    assert.equal(shopEnd.toISOString().slice(0, 10), shopToday);
+    assert.equal(laStart.toISOString().slice(0, 10), laToday);
+    assert.equal(laEnd.toISOString().slice(0, 10), laToday);
+    assert.equal(inRange('2026-12-17T02:00:00.000Z', [laStart, laEnd], 'America/Los_Angeles'), true);
+    assert.equal(inRange('2026-12-17T02:00:00.000Z', [shopStart, shopEnd], 'Asia/Colombo'), true);
+  } finally {
+    if (previousTimezone === undefined) delete process.env.TZ;
+    else process.env.TZ = previousTimezone;
+  }
+});
+
+test('daily summary chart groups saved business dates and UTC calendar boundaries consistently', () => {
+  const sale = makeSale({
+    date: '2026-12-02T00:30:00.000Z',
+    businessDate: '2026-12-01',
+    businessTimezone: 'America/Los_Angeles',
+  });
+  const rows = buildDailyReportSeries(
+    [sale], [], new Date('2026-12-01T00:00:00.000Z'), 1, null,
+    new Date('2026-12-02T12:00:00.000Z'), 'America/Los_Angeles',
+  );
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].revenue, 200);
+  assert.equal(rows[0].d, '01 Dec');
 });
