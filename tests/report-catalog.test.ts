@@ -76,9 +76,14 @@ test('other date-filtered pages pass the active shop timezone through their shar
   const expenses = read('../src/pages/Expenses.tsx');
   assert.ok(grn.includes('periodRange(period, custom, getEffectiveSystemStartDate(state, state.settings.systemStartDate, undefined, businessTimezone), businessTimezone)'));
   assert.ok(grn.includes('inRange(getPurchaseReportDate(p), [from, to], businessTimezone)'));
+  assert.ok(!grn.includes('inRange(getPurchaseReportDate(p), [from, to])'));
+  assert.ok(!grn.includes('inRange(row.date, [from, to])'));
   assert.ok(sales.includes('saleBusinessDateKey(s, businessTimezone)'));
   assert.ok(sales.includes('periodRange(range === \'all\' ? \'all\' : range, undefined, getEffectiveSystemStartDate(state, state.settings.systemStartDate, undefined, businessTimezone), businessTimezone)'));
   assert.ok(dashboard.includes('periodRange(\'today\', undefined, undefined, businessTimezone)'));
+  assert.ok(!dashboard.includes('periodRange(\'today\')'));
+  assert.ok(!dashboard.includes('periodRange(\'week\')'));
+  assert.ok(!dashboard.includes('periodRange(\'month\')'));
   assert.ok(dashboard.includes('inRange(saleBusinessDateKey(s, businessTimezone), range, businessTimezone)'));
   assert.ok(expenses.includes('inRange(e.date, periodRange(\'month\', undefined, undefined, businessTimezone), businessTimezone)'));
   assert.ok(expenses.includes('dkey(e.date, businessTimezone)'));
