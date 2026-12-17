@@ -22,6 +22,7 @@ import { getMachineIdentity } from '../lib/machine';
 import { clearUpdaterCredentialsForRecovery, isUpdaterAuthorizationError } from '../lib/updaterErrors';
 import { buildPhoneSalesLink, copyText, openExternalUrl } from '../lib/publicApp';
 import { uid } from '../lib/utils';
+import { isValidReceiptLogoDataUrl } from '../lib/receiptBranding';
 
 export default function Settings() {
   const navigate = useNavigate();
@@ -356,7 +357,7 @@ export default function Settings() {
       invoiceTitle: rest.invoiceTitle || 'INVOICE', invoiceSubtitle: rest.invoiceSubtitle || rest.tagline || 'COMPUTER & PHONE SHOP',
       invoiceCurrency: rest.invoiceCurrency || 'Rs.', invoiceTaxLabel: rest.invoiceTaxLabel || 'Tax',
       invoiceTerms: rest.invoiceTerms || '', invoiceFooter: rest.invoiceFooter || rest.receiptFooter || 'Thank you for your purchase!',
-      invoiceShowTax: rest.invoiceShowTax !== false, taxRegistrationNo: rest.taxRegistrationNo || '', invoicePlaceOfSupply: rest.invoicePlaceOfSupply || '', promotions: rest.promotions || [],
+      invoiceShowTax: rest.invoiceShowTax !== false, taxRegistrationNo: rest.taxRegistrationNo || '', invoicePlaceOfSupply: rest.invoicePlaceOfSupply || '', receiptLogoDataUrl: rest.receiptLogoDataUrl || '', promotions: rest.promotions || [],
     };
   });
   const [pinCur, setPinCur] = useState('');
@@ -377,6 +378,7 @@ export default function Settings() {
   const [saved, setSaved] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+  const receiptLogoFileRef = useRef<HTMLInputElement>(null);
   const [importMsg, setImportMsg] = useState('');
   const [appVersion, setAppVersion] = useState(() => String(import.meta.env.VITE_APP_VERSION || ''));
   const [updateState, setUpdateState] = useState<{status:'idle'|'checking'|'available'|'downloading'|'downloaded'|'not-available'|'error';version?:string;percent?:number;message?:string}>({status:'idle'});
@@ -588,13 +590,43 @@ export default function Settings() {
       invoiceSubtitle: s.invoiceSubtitle || f.invoiceSubtitle, invoiceCurrency: s.invoiceCurrency || f.invoiceCurrency,
       invoiceTaxLabel: s.invoiceTaxLabel || f.invoiceTaxLabel, invoiceTerms: s.invoiceTerms ?? f.invoiceTerms,
       invoiceFooter: s.invoiceFooter || f.invoiceFooter, invoiceShowTax: s.invoiceShowTax !== false,
-      taxRegistrationNo: s.taxRegistrationNo ?? f.taxRegistrationNo, invoicePlaceOfSupply: s.invoicePlaceOfSupply ?? f.invoicePlaceOfSupply, securityIdleMinutes: s.securityIdleMinutes ?? f.securityIdleMinutes,
+      taxRegistrationNo: s.taxRegistrationNo ?? f.taxRegistrationNo, invoicePlaceOfSupply: s.invoicePlaceOfSupply ?? f.invoicePlaceOfSupply, receiptLogoDataUrl: s.receiptLogoDataUrl || '', securityIdleMinutes: s.securityIdleMinutes ?? f.securityIdleMinutes,
     }));
   }, [state.settings.shopName, state.settings.phone, state.settings.email, state.settings.invoiceTitle, state.settings.invoiceTerms]);
 
   const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
     setForm(f => ({ ...f, [k]: e.target.type === 'number' ? Number(e.target.value) || 0 : e.target.value }));
 
+  const handleReceiptLogo = async (file?: File) => {
+    if (!file) return;
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) { setBackupMsg('Shop logo must be a PNG, JPG or WebP image.'); return; }
+    if (file.size > 5 * 1024 * 1024) { setBackupMsg('Shop logo must be 5 MB or smaller.'); return; }
+    try {
+      const bitmap = await createImageBitmap(file);
+      const scale = Math.min(1, 480 / bitmap.width, 240 / bitmap.height);
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+      canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+      const context = canvas.getContext('2d');
+      if (!context) throw new Error('Image processing is not available on this PC.');
+      context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      bitmap.close();
+      let dataUrl = canvas.toDataURL('image/png');
+      if (!isValidReceiptLogoDataUrl(dataUrl)) {
+        const smaller = document.createElement('canvas');
+        smaller.width = Math.max(1, Math.round(canvas.width * 0.7));
+        smaller.height = Math.max(1, Math.round(canvas.height * 0.7));
+        const smallerContext = smaller.getContext('2d');
+        if (!smallerContext) throw new Error('Image processing is not available on this PC.');
+        smallerContext.drawImage(canvas, 0, 0, smaller.width, smaller.height);
+        dataUrl = smaller.toDataURL('image/jpeg', 0.82);
+      }
+      if (!isValidReceiptLogoDataUrl(dataUrl)) throw new Error('This logo is too detailed to store safely. Please use a smaller PNG/JPG logo.');
+      setForm(current => ({ ...current, receiptLogoDataUrl: dataUrl }));
+      setBackupMsg('Logo optimized. Press Save changes to apply it to this shop’s bills.');
+    } catch (error) { setBackupMsg(error instanceof Error ? error.message : 'Could not read this logo.'); }
+    finally { if (receiptLogoFileRef.current) receiptLogoFileRef.current.value = ''; }
+  };
   const save = () => {
     const taxDefault = Number(form.taxDefault);
     const lowStockDefault = Number(form.lowStockDefault);
@@ -1076,6 +1108,14 @@ export default function Settings() {
             <div className="grid sm:grid-cols-2 gap-4"><Field label="Shop name"><input className="input" value={form.shopName ?? ''} onChange={set('shopName')} /></Field><Field label="Tagline"><input className="input" value={form.tagline ?? ''} onChange={set('tagline')} /></Field></div>
             <Field label="Address"><input className="input" value={form.address ?? ''} onChange={set('address')} /></Field>
             <div className="grid sm:grid-cols-2 gap-4"><Field label="Phone"><input className="input" value={form.phone ?? ''} onChange={set('phone')} /></Field><Field label="Email"><input className="input" value={form.email ?? ''} onChange={set('email')} /></Field></div>
+            <div className="rounded-xl border border-line bg-raised/40 p-3.5 space-y-3">
+              <div><div className="text-sm font-bold text-ink">Shop logo for bills</div><p className="text-[11px] text-faint mt-1">Saved with this shop’s settings and shown on printed bills on connected POS devices. PNG, JPG or WebP · up to 5 MB before optimization.</p></div>
+              <input ref={receiptLogoFileRef} type="file" accept="image/png,image/jpeg,image/webp" className="hidden" onChange={event => void handleReceiptLogo(event.target.files?.[0])} />
+              <div className="flex flex-wrap items-center gap-3">
+                <div className="w-28 h-20 rounded-lg border border-line bg-white flex items-center justify-center overflow-hidden">{isValidReceiptLogoDataUrl(form.receiptLogoDataUrl) ? <img src={form.receiptLogoDataUrl} alt="Shop logo preview" className="max-w-full max-h-full object-contain p-2" /> : <span className="text-xs text-slate-400">No logo uploaded</span>}</div>
+                <div className="flex flex-wrap gap-2"><button type="button" className="btn btn-soft" onClick={() => receiptLogoFileRef.current?.click()}><Upload size={14} /> {form.receiptLogoDataUrl ? 'Change logo' : 'Upload logo'}</button>{form.receiptLogoDataUrl && <button type="button" className="btn btn-danger-soft" onClick={() => setForm(current => ({ ...current, receiptLogoDataUrl: '' }))}>Remove logo</button>}</div>
+              </div>
+            </div>
             <Field label="Receipt footer"><textarea className="input min-h-[70px] resize-none" value={form.receiptFooter ?? ''} onChange={set('receiptFooter')} /></Field>
           </div>
         </div>
