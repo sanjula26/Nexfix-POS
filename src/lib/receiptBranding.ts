@@ -24,3 +24,9 @@ export function normalizeWarrantyMonths(value: unknown): number | undefined {
 export function getCommittedSaleWarrantyMonths(saleItemValue: unknown, productFallback: unknown): number | undefined {
   return normalizeWarrantyMonths(saleItemValue !== undefined ? saleItemValue : productFallback);
 }
+
+/** Keep an explicitly empty sale-time policy empty; use current settings only for legacy sales without a snapshot. */
+export function getSaleTermsAndPolicy(saleSnapshot: unknown, currentSettings: unknown): string {
+  const value = saleSnapshot !== undefined ? saleSnapshot : currentSettings;
+  return typeof value === 'string' ? value.trim() : '';
+}
