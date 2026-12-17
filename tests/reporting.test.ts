@@ -3,7 +3,7 @@ import test from 'node:test';
 import { buildDailySalesSummary, buildPaymentMethodSummary, isRevenueBearingSale } from '../src/lib/reporting.ts';
 import { buildProfitLossReport } from '../src/lib/profitLossReport.ts';
 import { buildSalesProfitForecast } from '../src/lib/salesProfitForecast.ts';
-import { dkey, fmtDateTime, periodRange, PAYMENT_LABEL } from '../src/lib/utils.ts';
+import { businessDateKey, dkey, fmtDateTime, periodRange, PAYMENT_LABEL, saleBusinessDateKey } from '../src/lib/utils.ts';
 import type { Exchange, Expense, Sale, SaleRefund } from '../src/lib/types.ts';
 
 const makeSale = (overrides: Partial<Sale> = {}): Sale => ({
@@ -26,6 +26,18 @@ const makeSale = (overrides: Partial<Sale> = {}): Sale => ({
   refunds: [],
   ...overrides,
 } as Sale);
+
+test('sale report date prefers saved business date and uses the sale or shop timezone for legacy rows', () => {
+  const sale = makeSale({
+    date: '2026-12-01T22:30:00.000Z',
+    businessDate: '2026-12-03',
+    businessTimezone: 'America/Los_Angeles',
+  });
+  assert.equal(saleBusinessDateKey(sale, 'Asia/Colombo'), '2026-12-03');
+  assert.equal(saleBusinessDateKey(makeSale({ date: '2026-12-01T22:30:00.000Z' }), 'Asia/Colombo'), '2026-12-02');
+  assert.equal(saleBusinessDateKey(makeSale({ date: '2026-12-01T22:30:00.000Z', businessTimezone: 'America/Los_Angeles' }), 'Asia/Colombo'), '2026-12-01');
+  assert.equal(businessDateKey('2026-12-01', 'America/Los_Angeles'), '2026-12-01');
+});
 
 test('daily sales assigns each refund to its recorded refund date', () => {
   const sale = makeSale({
