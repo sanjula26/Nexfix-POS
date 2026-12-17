@@ -1,5 +1,5 @@
 import { Printer, Plus, Globe, MessageCircle } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { toBlob } from 'html-to-image';
 import { Modal } from './ui';
 import { usePOS } from '../lib/store';
@@ -114,7 +114,28 @@ export default function ReceiptModal({ sale, preferredWhatsAppPhone, onClose, on
   const [whatsappOpen,setWhatsappOpen]=useState(false);
   const [whatsappPhone,setWhatsappPhone]=useState('');
   const [shareMessage,setShareMessage]=useState('');
+  const [brandedBillFile,setBrandedBillFile]=useState<File|null>(null);
+  const [sharePreparing,setSharePreparing]=useState(false);
   const invoiceCaptureRef=useRef<HTMLDivElement>(null);
+  useEffect(()=>{
+    if(!sale){setBrandedBillFile(null);return;}
+    let active=true;
+    setBrandedBillFile(null);
+    setSharePreparing(true);
+    setShareMessage('');
+    const timer=window.setTimeout(()=>{
+      const node=invoiceCaptureRef.current;
+      if(!node){if(active){setSharePreparing(false);setShareMessage('Could not prepare the branded bill image.');}return;}
+      void toBlob(node,{pixelRatio:2,backgroundColor:'#ffffff'}).then(blob=>{
+        if(!active)return;
+        if(!blob)throw new Error('Image generation returned no file.');
+        setBrandedBillFile(new File([blob],`${sale.billNo.replace(/[^A-Za-z0-9_-]/g,'_')}.png`,{type:'image/png'}));
+      }).catch(error=>{
+        if(active)setShareMessage(error instanceof Error?`Could not create branded bill image: ${error.message}`:'Could not create branded bill image.');
+      }).finally(()=>{if(active)setSharePreparing(false);});
+    },0);
+    return()=>{active=false;window.clearTimeout(timer);};
+  },[sale,state.settings]);
   if(!sale)return null;
   const customer=sale.customerId?state.customers.find(c=>c.id===sale.customerId):undefined;
   const openWhatsApp=()=>{
@@ -141,25 +162,18 @@ export default function ReceiptModal({ sale, preferredWhatsAppPhone, onClose, on
     fallback=window.setTimeout(cleanup,60000);
     window.print();
   };
-  const shareBrandedBill=async()=>{
-    const node=invoiceCaptureRef.current;
-    if(!node){setShareMessage('Could not prepare the branded bill.');return;}
-    setShareMessage('Preparing branded bill image…');
-    try{
-      const blob=await toBlob(node,{pixelRatio:2,backgroundColor:'#ffffff'});
-      if(!blob)throw new Error('Image generation returned no file.');
-      const file=new File([blob],`${sale.billNo.replace(/[^A-Za-z0-9_-]/g,'_')}.png`,{type:'image/png'});
-      const text=buildWhatsAppText(sale,state.settings);
-      if(typeof navigator.share==='function'&&typeof navigator.canShare==='function'&&navigator.canShare({files:[file]})){
-        await navigator.share({files:[file],title:`${state.settings.shopName} - ${sale.billNo}`,text});
+  const shareBrandedBill=()=>{
+    if(!brandedBillFile){setShareMessage(sharePreparing?'Branded bill image is still preparing…':'Branded bill image is not ready. Close and reopen this receipt to try again.');return;}
+    const text=buildWhatsAppText(sale,state.settings);
+    if(typeof navigator.share==='function'&&typeof navigator.canShare==='function'&&navigator.canShare({files:[brandedBillFile]})){
+      void navigator.share({files:[brandedBillFile],title:`${state.settings.shopName} - ${sale.billNo}`,text}).then(()=>{
         setShareMessage('Share sheet opened. Choose WhatsApp to send the branded bill image.');
-      }else{
-        const url=URL.createObjectURL(blob);const link=document.createElement('a');link.href=url;link.download=file.name;document.body.appendChild(link);link.click();link.remove();window.setTimeout(()=>URL.revokeObjectURL(url),1000);
-        setShareMessage('Branded bill image saved. Attach that image in WhatsApp; use WhatsApp receipt for the formatted text message.');
-      }
-    }catch(error){
-      if(error instanceof Error&&error.name==='AbortError'){setShareMessage('Sharing cancelled.');return;}
-      setShareMessage(error instanceof Error?`Could not create branded bill image: ${error.message}`:'Could not create branded bill image.');
+      }).catch(error=>{
+        setShareMessage(error instanceof Error&&error.name==='AbortError'?'Sharing cancelled.':error instanceof Error?`Could not share branded bill: ${error.message}`:'Could not share branded bill.');
+      });
+    }else{
+      const url=URL.createObjectURL(brandedBillFile);const link=document.createElement('a');link.href=url;link.download=brandedBillFile.name;document.body.appendChild(link);link.click();link.remove();window.setTimeout(()=>URL.revokeObjectURL(url),1000);
+      setShareMessage('Branded bill image saved. Attach that image in WhatsApp; use WhatsApp text receipt for the formatted text message.');
     }
   };
   return <><Modal open={!!sale} onClose={onClose} title="Sale completed" sub={`Bill ${sale.billNo} saved to sales history`}>
@@ -168,7 +182,7 @@ export default function ReceiptModal({ sale, preferredWhatsAppPhone, onClose, on
       <button className="btn btn-primary flex-1" onClick={()=>window.print()}><Printer size={15}/> Print 80mm</button>
       <button type="button" className="btn btn-soft flex-1" onClick={()=>printInvoice('A4')}><Printer size={15}/> A4 / Save PDF</button>
       <button type="button" className="btn btn-soft flex-1" onClick={()=>printInvoice('A5')}><Printer size={15}/> A5 / Save PDF</button>
-      <button type="button" className="btn btn-soft flex-1" onClick={()=>void shareBrandedBill()}><MessageCircle size={15}/> WhatsApp bill image</button>
+      <button type="button" className="btn btn-soft flex-1" disabled={sharePreparing||!brandedBillFile} onClick={shareBrandedBill}><MessageCircle size={15}/> {sharePreparing?'Preparing image…':'WhatsApp bill image'}</button>
       <button type="button" className="btn flex-1 !text-white" onClick={openWhatsApp} style={{background:'linear-gradient(135deg,#25d366,#128c7e)',boxShadow:'0 8px 20px -6px rgba(18,140,126,.5)'}}><MessageCircle size={15}/> WhatsApp text receipt</button>
       <button className="btn btn-soft flex-1" onClick={()=>{onClose();onNewSale?.();}}><Plus size={15}/> New sale</button>
     </div>
