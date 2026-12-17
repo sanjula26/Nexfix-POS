@@ -179,7 +179,7 @@ test('detail report Print / Save PDF includes every filtered row while the scree
 
 test('each detailed report exports all filtered rows to a real XLSX workbook', () => {
   const view = read('../src/pages/ReportView.tsx');
-  assert.ok(view.includes("import { createReportWorkbookBlob, normalizeReportRowsForExcel } from '../lib/reportWorkbook'"), 'detail reports must use the shared XLSX writer and normalize formatted numeric cells');
+  assert.ok(view.includes("import { buildReportScopeMetadataRows, createReportWorkbookBlob, normalizeReportRowsForExcel } from '../lib/reportWorkbook'"), 'detail reports must use the shared XLSX writer, normalize formatted numeric cells and attach shop scope metadata');
   assert.ok(view.includes("import { downloadXlsx } from 'excel-bridge'"), 'detail reports must download a real XLSX file');
   assert.ok(view.includes('const exportExcel = () =>'));
   assert.ok(view.includes('normalizeReportRowsForExcel(translateRowsForExport(), moneyColumns, numberColumns, percentColumns, dateColumns)'), 'detail XLSX must export formatted currency, grouped numeric strings, percentages and dates as native Excel values');
