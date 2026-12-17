@@ -56,7 +56,7 @@ export default function GRNReport() {
       .filter(row => inRange(row.date, [from, to], businessTimezone))
       .filter(row => !q || [row.productName, row.productId, row.poNo, row.supplierName, row.supplierInvoiceNo].some(value => value.toLowerCase().includes(q)))
       .sort((a, b) => +new Date(b.date) - +new Date(a.date));
-  }, [from, search, state.purchaseReturns, state.purchases, to, businessTimezone]
+  }, [from, search, state.purchaseReturns, state.purchases, to, businessTimezone]);
 
   const returnRows = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -64,7 +64,7 @@ export default function GRNReport() {
       .filter(row => inRange(row.date, [from, to], businessTimezone))
       .filter(row => !q || [row.dnNo, row.poNo, row.supplierName, row.productName, row.productId, row.reason, row.by].some(value => value.toLowerCase().includes(q)))
       .sort((a, b) => +new Date(b.date) - +new Date(a.date));
-  }, [from, search, state.purchaseReturns, to, businessTimezone]
+  }, [from, search, state.purchaseReturns, to, businessTimezone]);
 
   const purchaseQty = costRows.reduce((sum, row) => sum + row.purchaseQty, 0);
   const returnedQty = costRows.reduce((sum, row) => sum + row.returnedQty, 0);
