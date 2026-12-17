@@ -169,6 +169,9 @@ namespace Nexfix.CrystalBridge
             try
             {
                 var manifest = Json.Deserialize<Dictionary<string, object>>(File.ReadAllText(manifestPath, Encoding.UTF8));
+                string defaultTemplate = GetString(manifest, "defaultTemplate", 120);
+                string defaultMinimumVersion = GetString(manifest, "minimumRuntimeVersion", 32);
+                if (IsSafeTemplateFileName(defaultTemplate) && MeetsMinimumRuntimeVersion(runtimeFileVersion, defaultMinimumVersion) && File.Exists(Path.Combine(templatesDirectory, defaultTemplate))) ids.Add("*");
                 var reports = manifest != null && manifest.ContainsKey("reports") ? manifest["reports"] as object[] : null;
                 if (reports == null) return ids;
                 foreach (var entry in reports)
@@ -183,6 +186,16 @@ namespace Nexfix.CrystalBridge
             }
             catch { return new List<string>(); }
             return ids.Distinct(StringComparer.Ordinal).ToList();
+        }
+
+        private static string GetRuntimeFileVersion()
+        {
+            try
+            {
+                var engine = Assembly.Load(new AssemblyName("CrystalDecisions.CrystalReports.Engine"));
+                return FileVersionInfo.GetVersionInfo(engine.Location).FileVersion;
+            }
+            catch { return null; }
         }
 
         private static bool MeetsMinimumRuntimeVersion(string runtimeFileVersion, string minimumRuntimeVersion)
@@ -214,6 +227,14 @@ namespace Nexfix.CrystalBridge
                 if (!fullPath.StartsWith(root.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
                     throw new BridgeException("INVALID_TEMPLATE_MANIFEST", "Crystal template path is outside the template directory.");
                 return fullPath;
+            }
+            string defaultTemplate = GetString(manifest, "defaultTemplate", 120);
+            string defaultMinimumVersion = GetString(manifest, "minimumRuntimeVersion", 32);
+            if (IsSafeTemplateFileName(defaultTemplate) && MeetsMinimumRuntimeVersion(runtimeFileVersion: GetRuntimeFileVersion(), minimumRuntimeVersion: defaultMinimumVersion))
+            {
+                string defaultPath = Path.GetFullPath(Path.Combine(root, defaultTemplate));
+                if (defaultPath.StartsWith(root.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) && File.Exists(defaultPath))
+                    return defaultPath;
             }
             throw new BridgeException("REPORT_NOT_ALLOWLISTED", "This report is not enabled for Crystal Reports.");
         }
