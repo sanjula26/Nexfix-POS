@@ -213,7 +213,8 @@ test('commission and future-planning screens are discoverable and keep paginatio
   const reports = read('../src/pages/Reports.tsx');
   assert.ok(reports.includes('dailyDayCount'), 'daily charts and exports must use calendar-day counts');
   const planning = read('../src/lib/futurePlanning.ts');
-  assert.ok(planning.includes('asOf.getDate() - (safeDays - 1)'), 'demand history must use complete calendar-day boundaries');
+  assert.ok(planning.includes('const endDay = businessDateKey(asOf, timezone)'), 'demand history must use the shop-local calendar date');
+  assert.ok(planning.includes('const startDay = shiftDateKey(endDay, -(safeDays - 1))'), 'demand history must include complete shop-local calendar days');
 });
 
 
@@ -275,7 +276,7 @@ test('detailed report all-time ranges begin at the effective shop system start d
   assert.ok(view.includes("import { getEffectiveSystemStartDate } from '../lib/systemStart'"));
   assert.ok(view.includes('const reportSystemStartDate = useMemo(() => getEffectiveSystemStartDate({'));
   assert.ok(view.includes('state.settings.systemStartDate'));
-  assert.ok(view.includes('getReportDateDefaults(reportType, reportNow, reportSystemStartDate)'));
+  assert.ok(view.includes('getReportDateDefaults(reportType, reportNow, reportSystemStartDate, businessTimezone)'));
   assert.ok(view.includes('from: allHistory ? systemStartDate :'));
   assert.ok(view.includes("? reportSystemStartDate"));
   for (const dependency of [
