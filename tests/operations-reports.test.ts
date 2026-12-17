@@ -607,6 +607,32 @@ test('sales period comparison uses equal calendar windows and records refunds on
   });
 });
 
+test('sales and cashier period comparisons use saved shop business dates and shop-local refund dates', () => {
+  const sale = {
+    id: 'shop-timezone-sale', billNo: 'TZ-001',
+    date: '2026-12-01T22:30:00.000Z',
+    businessDate: '2026-12-02', businessTimezone: 'Asia/Colombo',
+    cashierId: 'cashier-tz', cashierName: 'Timezone Cashier', customerName: 'Customer',
+    items: [{ productId: 'p1', name: 'Phone', qty: 1, price: 1000, cost: 700 }],
+    subtotal: 1000, discount: 0, tax: 0, total: 1000,
+    payment: 'cash', amountPaid: 1000, change: 0, profit: 300,
+    status: 'completed',
+    refunds: [{ id: 'tz-refund', date: '2026-12-01T22:45:00.000Z', amount: 100, cashierId: 'cashier-tz', cashierName: 'Timezone Cashier' }],
+  } as Sale;
+  const salesResult = buildSalesPeriodComparison([sale], [], '2026-12-02', '2026-12-02', 'Asia/Colombo');
+  assert.ok(salesResult);
+  assert.equal(salesResult.current.grossBillSales, 1000);
+  assert.equal(salesResult.current.refunds, 100);
+  assert.equal(salesResult.current.netSales, 900);
+
+  const cashierResult = buildCashierPeriodComparison([sale], [], '2026-12-02', '2026-12-02', 'Asia/Colombo');
+  assert.ok(cashierResult);
+  const cashier = cashierResult.rows.find(row => row.id === 'cashier-id:cashier-tz');
+  assert.ok(cashier);
+  assert.equal(cashier.current.grossBillSales, 1000);
+  assert.equal(cashier.current.refundsRecorded, 100);
+});
+
 test('sales period comparison rejects invalid ranges and derives the all-history start from saved events', () => {
   const sale = {
     id: 'all-period', billNo: 'ALL-001', date: '2026-01-10T10:00:00.000Z',
