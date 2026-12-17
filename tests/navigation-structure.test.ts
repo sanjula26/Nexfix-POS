@@ -59,3 +59,13 @@ test('quick search supports Sinhala and common transliteration aliases', () => {
     assert.ok(palette.includes(term), `missing Sinhala search alias ${term}`);
   }
 });
+
+test('mobile navigation drawer supports Escape, focus containment, and focus return', () => {
+  assert.match(layout, /aria-modal="true" aria-label="Navigation menu"/);
+  assert.match(layout, /mobileDrawerRef/);
+  assert.match(layout, /mobileMenuButtonRef/);
+  assert.match(layout, /mobileDrawerWasOpenRef/);
+  assert.match(layout, /event\.key === 'Escape'/);
+  assert.match(layout, /event\.key !== 'Tab'/);
+  assert.match(layout, /trigger\.focus\(\)/);
+});
