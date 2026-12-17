@@ -1,6 +1,6 @@
 import type { Sale } from './types';
 import { isRevenueBearingSale } from './reporting.ts';
-import { dkey, saleBusinessDateKey } from './utils.ts';
+import { DEFAULT_BUSINESS_TIMEZONE, dkey, saleBusinessDateKey } from './utils.ts';
 
 export type SalesProfitForecastConfidence = 'high' | 'medium' | 'low' | 'insufficient-history';
 
@@ -37,8 +37,9 @@ export function buildSalesProfitForecast(
   sales: readonly Sale[],
   from: string,
   to: string,
+  timezone = DEFAULT_BUSINESS_TIMEZONE,
 ): SalesProfitForecast {
-  const validSales = sales.filter(sale => isRevenueBearingSale(sale) && saleBusinessDateKey(sale));
+  const validSales = sales.filter(sale => isRevenueBearingSale(sale) && saleBusinessDateKey(sale, timezone));
   const earliestSale = validSales.reduce((earliest, sale) => {
     const day = saleBusinessDateKey(sale);
     return !earliest || day < earliest ? day : earliest;
