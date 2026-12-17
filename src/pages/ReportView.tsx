@@ -104,7 +104,7 @@ export default function ReportView() {
   const [isPrintReady, setIsPrintReady] = useState(false);
   const [crystalStatus, setCrystalStatus] = useState<{
     supported?: boolean; helperAvailable?: boolean; runtimeAvailable?: boolean;
-    engineAssemblyVersion?: string | null; availableReportIds?: string[]; error?: string;
+    engineAssemblyVersion?: string | null; engineFileVersion?: string | null; availableReportIds?: string[]; error?: string;
   } | null>(null);
   const [crystalBusy, setCrystalBusy] = useState(false);
   const [crystalMessage, setCrystalMessage] = useState('');
@@ -977,7 +977,7 @@ export default function ReportView() {
         <strong className="text-main">Crystal Reports:</strong>{' '}
         {crystalStatus.helperAvailable
           ? crystalStatus.runtimeAvailable
-            ? 'SAP Crystal x64 runtime detected' + (crystalStatus.engineAssemblyVersion ? ' (' + crystalStatus.engineAssemblyVersion + ')' : '')
+            ? 'SAP Crystal x64 runtime detected' + (crystalStatus.engineFileVersion || crystalStatus.engineAssemblyVersion ? ' (' + (crystalStatus.engineFileVersion || crystalStatus.engineAssemblyVersion) + ')' : '')
             : 'Bridge found, but the SAP Crystal x64 .NET runtime was not detected'
           : (crystalStatus.error || 'Crystal bridge is not available in this build')}
         {crystalStatus.runtimeAvailable && (!crystalStatus.availableReportIds || crystalStatus.availableReportIds.length === 0)
