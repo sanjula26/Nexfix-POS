@@ -9,6 +9,9 @@ on:
       - 'src/**'
       - 'tests/**'
       - 'electron/**'
+      - 'crystal-helper/**'
+      - 'crystal-reports/**'
+      - 'docs/CRYSTAL_REPORT_TEMPLATE_SCHEMA.md'
       - 'assets/nexfix-pos-icon.svg'
       - 'package.json'
       - 'package-lock.json'
@@ -155,6 +158,15 @@ jobs:
           $assetRefs = [regex]::Matches($html, '(?:src|href)="([^"]*assets/[^"]*)"') | ForEach-Object { $_.Groups[1].Value }
           if ($assetRefs.Count -eq 0) { throw 'No Vite asset references found in dist/index.html.' }
           if ($assetRefs | Where-Object { $_ -notmatch '^(?:\./)?assets/' }) { throw "Non-relative Electron asset URL found: $($assetRefs -join ', ')" }
+
+      - name: Build Crystal bridge (x64 .NET Framework 4.8)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          dotnet build crystal-helper/Nexfix.CrystalBridge.csproj -c Release -p:OutputPath=crystal-helper/out/
+          if ($LASTEXITCODE -ne 0) { throw 'Crystal bridge build failed.' }
+          if (-not (Test-Path 'crystal-helper/out/Nexfix.CrystalBridge.exe')) { throw 'Crystal bridge executable was not produced.' }
+          Write-Host 'Crystal bridge compiled. SAP runtime is intentionally not installed on CI.'
 
       - name: Build installer and portable EXE (no publish)
         env:
