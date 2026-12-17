@@ -93,7 +93,15 @@ async function read(req:Request) {
   // last_used_at is audit telemetry, not an authorization signal. Persist it at
   // most once per 15 minutes per active token instead of writing on every read.
   if(shouldRefreshPhoneSalesTokenActivity(g.last_used_at)) {
-    await admin.from("phone_sales_tokens").update({last_used_at:new Date().toISOString()}).eq("id",g.id);
+    const activityTimestamp = new Date().toISOString();
+    let activityUpdate = admin.from("phone_sales_tokens")
+      .update({last_used_at:activityTimestamp})
+      .eq("id",g.id);
+    // Compare-and-set prevents concurrent reads from all writing the same stale timestamp.
+    activityUpdate = g.last_used_at
+      ? activityUpdate.eq("last_used_at",g.last_used_at)
+      : activityUpdate.is("last_used_at",null);
+    await activityUpdate;
   }
   const {start,end}=bounds((u.searchParams.get("date")||"").trim(),(u.searchParams.get("tz")||"").trim());
   const requestedLimit=Number(u.searchParams.get("limit")||200);
