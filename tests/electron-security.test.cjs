@@ -189,11 +189,12 @@ test('clearing updater credentials preserves the separate cloud recovery credent
 });
 
 
+
 test('Crystal bridge IPC handlers reject untrusted renderers and do not expose arbitrary paths', () => {
   for (const channel of ['crystal:status', 'crystal:export-pdf']) {
-    const marker = `ipcMain.handle('${channel}'`;
+    const marker = \`ipcMain.handle('\${channel}'\`;
     const start = mainSource.indexOf(marker);
-    assert.notEqual(start, -1, `Missing Crystal IPC handler: ${channel}`);
+    assert.notEqual(start, -1, \`Missing Crystal IPC handler: \${channel}\`);
     assert.match(mainSource.slice(start, start + 500), /isTrustedRenderer\(event\)/);
   }
   assert.match(mainSource, /dialog\.showSaveDialog/);
