@@ -34,7 +34,7 @@ begin
   on conflict (shop_id) do nothing;
 
   -- Avoid a no-op UPDATE on every registration. Role changes still propagate.
-  insert into public.pos_shop_members(shop_id, user_id, role)
+  insert into public.pos_shop_members as current_member(shop_id, user_id, role)
   values (
     normalized_shop,
     uid,
@@ -44,7 +44,7 @@ begin
   )
   on conflict (shop_id, user_id) do update
     set role = excluded.role
-    where public.pos_shop_members.role is distinct from excluded.role;
+    where current_member.role is distinct from excluded.role;
 
   select d.user_id into existing_device_user
   from public.pos_devices d
@@ -58,13 +58,13 @@ begin
   -- Snapshot publication independently refreshes last_seen_at on successful
   -- sync. For other registration paths, retain a 15-minute heartbeat refresh.
   -- Do not touch revoked_at or weaken device ownership validation.
-  insert into public.pos_devices(shop_id, device_id, user_id)
+  insert into public.pos_devices as current_device(shop_id, device_id, user_id)
   values (normalized_shop, normalized_device, uid)
   on conflict (shop_id, device_id) do update
     set user_id = excluded.user_id,
         last_seen_at = now()
-    where public.pos_devices.user_id is distinct from excluded.user_id
-       or public.pos_devices.last_seen_at < now() - interval '15 minutes';
+    where current_device.user_id is distinct from excluded.user_id
+       or current_device.last_seen_at < now() - interval '15 minutes';
 
   return jsonb_build_object('ok', true, 'shop_id', normalized_shop, 'device_id', normalized_device);
 end;
