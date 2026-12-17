@@ -34,16 +34,18 @@ The template should use landscape orientation, repeat the report title and colum
 
 ## Report ID mapping
 
-The app passes the route's report ID. A template must be explicitly enabled in the manifest:
+The app passes the route's report ID. A generic template can be enabled once for all compatible report routes with defaultTemplate, or individual report IDs can override it:
 
     {
       "version": 1,
+      "defaultTemplate": "nexfix-report-table-v1.rpt",
+      "minimumRuntimeVersion": "13.0.32.4286",
       "reports": [
-        { "id": "sales-by-hour", "fileName": "nexfix-report-table-v1.rpt", "minimumRuntimeVersion": "13.0.32.4286" }
+        { "id": "sales-by-hour", "fileName": "sales-by-hour.rpt", "minimumRuntimeVersion": "13.0.32.4286" }
       ]
     }
 
-The filename must be a simple .rpt basename in the application-controlled template directory. Set minimumRuntimeVersion to the file version of the Crystal designer used to save the template. Older runtimes will not see that template as available; newer runtimes can load templates created with older supported versions. Path traversal, external file paths, connection strings and arbitrary SQL are not accepted.
+The filename must be a simple .rpt basename in the application-controlled template directory. Set minimumRuntimeVersion to the file version of the Crystal designer used to save the template. Older runtimes will not see that template as available; newer runtimes can load templates created with older supported versions. When defaultTemplate exists and is runtime-compatible, it enables every route that matches the fixed 32-column dataset schema; an explicit report entry takes precedence for a custom template. Path traversal, external file paths, connection strings and arbitrary SQL are not accepted.
 
 ## Acceptance
 
