@@ -5,7 +5,7 @@ import type { POSState } from '../src/lib/types.ts';
 import { clearUpdaterCredentialsForRecovery, isUpdaterAuthorizationError } from '../src/lib/updaterErrors.ts';
 import { hasValidCustomerCreditPayment } from '../src/lib/creditPaymentBackupValidation.ts';
 import { buildCreditSettlementSyncFingerprint } from '../src/lib/creditSettlementSyncFingerprint.ts';
-import { buildNormalizedCatalogSyncFingerprint, createNormalizedCatalogSyncCache } from '../src/lib/cloudSyncFingerprint.ts';
+import { buildNormalizedCatalogSyncFingerprint, buildReceiptBrandingSyncFingerprint, createNormalizedCatalogSyncCache } from '../src/lib/cloudSyncFingerprint.ts';
 import {
   allocateCreditPaymentFIFO,
   getOpenCreditInvoiceBalance,
@@ -499,6 +499,15 @@ test('normalized catalog sync fingerprint changes for catalog metadata, customer
   assert.notEqual(buildNormalizedCatalogSyncFingerprint({ ...base, settings: { branchId: 'branch-b' } }), baseline);
 });
 
+
+test('receipt branding fingerprint triggers a shop snapshot for logo and policy changes only', () => {
+  const base = { shopName: 'Shop A', tagline: 'Computers', address: 'Main Street', phone: '0771234567', email: 'shop@example.com', receiptFooter: 'Thank you', invoiceTitle: 'SALES INVOICE', invoiceSubtitle: 'COMPUTER SHOP', invoiceTerms: 'Warranty terms', invoiceFooter: 'Visit again', invoiceCurrency: 'Rs.', invoiceTaxLabel: 'VAT', invoiceShowTax: false, taxRegistrationNo: '', invoicePlaceOfSupply: '', receiptLogoDataUrl: 'data:image/png;base64,AAAA', exchangeDays: 7, adminPinHash: 'not-synced-here', openingFloat: 1000 } as unknown as import('../src/lib/types.ts').Settings;
+  const baseline = buildReceiptBrandingSyncFingerprint(base);
+  assert.notEqual(buildReceiptBrandingSyncFingerprint({ ...base, receiptLogoDataUrl: 'data:image/png;base64,BBBB' }), baseline);
+  assert.notEqual(buildReceiptBrandingSyncFingerprint({ ...base, invoiceTerms: 'Updated warranty and return policy' }), baseline);
+  assert.notEqual(buildReceiptBrandingSyncFingerprint({ ...base, shopName: 'Shop B' }), baseline);
+  assert.equal(buildReceiptBrandingSyncFingerprint({ ...base, adminPinHash: 'different-secret', openingFloat: 2000 }), baseline);
+});
 
 test('offline queue catalog sync cache skips duplicate state but retries transient failures', async () => {
   const base = {

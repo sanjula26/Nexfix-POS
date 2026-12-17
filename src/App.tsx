@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { buildCreditSettlementSyncFingerprint } from './lib/creditSettlementSyncFingerprint';
-import { buildNormalizedCatalogSyncFingerprint } from './lib/cloudSyncFingerprint';
+import { buildReceiptBrandingSyncFingerprint, buildNormalizedCatalogSyncFingerprint } from './lib/cloudSyncFingerprint';
 import { HashRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { AlertTriangle, Download, Loader2, Sparkles } from 'lucide-react';
 import { POSProvider, usePOS } from './lib/store';
@@ -120,7 +120,9 @@ function CloudSyncStateBridge() {
     suppliers: state.suppliers.map(s => [s.id, s.name, s.contactPerson, s.phone, s.email, s.address]),
     kits: (state.kitItems || []).map(k => [k.id, k.kitProductId, k.componentProductId, k.qty]),
     units: (state.units || []).map(u => [u.id, u.productId, u.imei, u.serial, u.expiryDate, u.status, u.cost]),
-  }), [state.sales, state.purchases, state.repairs, state.products, state.customers, state.customerCreditPayments, state.suppliers, state.kitItems, state.units]);
+    // Logo and bill policy changes are small, intentional snapshot boundaries; they must replicate to this shop's other POS devices.
+    receiptBranding: buildReceiptBrandingSyncFingerprint(state.settings),
+  }), [state.sales, state.purchases, state.repairs, state.products, state.customers, state.customerCreditPayments, state.suppliers, state.kitItems, state.units, state.settings.shopName, state.settings.tagline, state.settings.address, state.settings.phone, state.settings.email, state.settings.receiptFooter, state.settings.invoiceTitle, state.settings.invoiceSubtitle, state.settings.invoiceTerms, state.settings.invoiceFooter, state.settings.invoiceCurrency, state.settings.invoiceTaxLabel, state.settings.invoiceShowTax, state.settings.taxRegistrationNo, state.settings.invoicePlaceOfSupply, state.settings.receiptLogoDataUrl, state.settings.exchangeDays]);
 
   const catalogSyncTrigger = useMemo(
     () => buildNormalizedCatalogSyncFingerprint(state),

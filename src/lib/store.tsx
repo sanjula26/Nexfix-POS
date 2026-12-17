@@ -23,6 +23,7 @@ import { calculateDayEndTotals } from './dayEnd';
 import { addInventoryUnitsAtomic, deleteInventoryUnitAtomic, adjustBranchStockAtomic, completeSaleAtomic, ensureCloudShop, refreshCloudBranchStock, getCloudBranchStockQuantity, resolveCloudSalesmanId, registerTradeInAtomic, syncNormalizedCatalog, ensureCloudCustomerForSale, processSaleReturnAtomic, processPurchaseReturnAtomic, processRepairDeliveryAtomic, resolveSaleReturnLines, requestSaleReversal, approveSaleReversal, rejectSaleReversal, listSaleReversalRequests, receivePurchaseAtomic, getCloudShopId, resolveCloudBranchId } from './cloudSync';
 import { restoreCloudSession, supabase, supabaseConfigured } from './supabase';
 import { getCachedBranchStock, invalidateCachedBranchStockProduct, isStaleBranchStockConflict, hasCachedBranchStock, hasMultipleCachedBranches, applyBranchStockDeltas, getDefaultBranchId, getPOSBranchId, shouldReadBranchStockProductFallback } from './branchStock';
+import { getCommittedSaleWarrantyMonths, normalizeWarrantyMonths } from './receiptBranding';
 
 
 const STORE_KEY = 'nexfix_pos_v2';
@@ -1682,6 +1683,8 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
         unitIds: l.unitIds,
         imeis: matchedUnits.map(u => u.imei).filter(Boolean) as string[],
         serials: matchedUnits.map(u => u.serial).filter(Boolean) as string[],
+        // Snapshot the catalog warranty at sale time so offline bills and later reprints retain it.
+        warrantyMonths: normalizeWarrantyMonths(p.warrantyMonths),
       });
     }
     // Validate component availability after aggregating all kit lines and
@@ -1766,6 +1769,7 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
       salesmanId: input.salesmanId || undefined,
       machineId: machine.id, machineName: machine.name,
       note: input.note?.trim() || undefined,
+      termsAndPolicy: s.settings.invoiceTerms?.trim() ?? '',
       customerId: cust?.id, customerName: cust?.name || 'Walk-in customer',
       items, subtotal, discount, tax, shipping: shipping || undefined, total,
       payment: balanceDue > 0.009 ? 'credit' : (legs[0]?.method || input.payment),
@@ -1867,6 +1871,8 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
     const clientCreatedAt = new Date().toISOString();
     const clientTimezone = getClientTimeZone();
     const clockAnomalyDetected = clockAnomalyDetectedRef.current;
+    // Capture the policy at checkout start so an in-flight cloud sale cannot inherit a later Settings edit.
+    const initialSaleTermsAndPolicy = stateRef.current.settings.invoiceTerms?.trim() ?? '';
 
     const assertOpenSessionForBranch = (branchId: string) => {
       const sessionState = stateRef.current;
@@ -2010,6 +2016,7 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
       fingerprint?: string;
       tradeInUnitId?: string;
       tradeInFingerprint?: string;
+      termsAndPolicy?: string;
       shopId?: string;
       branchId?: string;
     };
@@ -2057,6 +2064,10 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
         throw new Error('The previous cloud-sale retry state is damaged. No new sale was started; recover the pending sale before continuing.');
       }
     }
+    // Reuse the original policy snapshot when reconciling/retrying the same pending sale.
+    const saleTermsAndPolicy = pending?.fingerprint === fingerprint && typeof pending.termsAndPolicy === 'string'
+      ? pending.termsAndPolicy
+      : initialSaleTermsAndPolicy;
     if (pending?.saleId && pending.shopId && pending.shopId !== shop.shopId) {
       throw new Error('A previous cloud sale is still pending for another shop. Return to that shop and reconcile it before starting a new sale.');
     }
@@ -2124,7 +2135,7 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
     if (tradeIn?.addToInventory && !tradeInUnitId) tradeInUnitId = uid();
     try {
       localStorage.setItem(pendingKey, JSON.stringify({
-        saleId, fingerprint, tradeInUnitId, tradeInFingerprint,
+        saleId, fingerprint, tradeInUnitId, tradeInFingerprint, termsAndPolicy: saleTermsAndPolicy,
         shopId: shop.shopId, branchId: saleBranchId,
       }));
     } catch {
@@ -2182,7 +2193,7 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
         priceOverridden: item.price_overridden === true || undefined, unitIds: ids.length ? ids : undefined,
         imeis: ids.map(id => unitRows.get(id)?.imei).filter(Boolean) as string[],
         serials: ids.map(id => unitRows.get(id)?.serial).filter(Boolean) as string[],
-        warrantyMonths: product ? n(product.warranty_months) || undefined : undefined,
+        warrantyMonths: getCommittedSaleWarrantyMonths(item.warranty_months, product?.warranty_months),
       };
     });
     const paymentRows: PaymentLeg[] = committed.payments.map(p => ({ method: String(p.method) as PaymentMethod, amount: n(p.amount) }));
@@ -2213,6 +2224,7 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
       payments: paymentRows.filter(p => p.method !== 'credit').length > 0 ? paymentRows.filter(p => p.method !== 'credit') : undefined,
       pointsRedeemed: n(row.points_redeemed) || undefined, pointsEarned: n(row.points_earned) || undefined,
       note: row.note ? String(row.note) : undefined,
+      termsAndPolicy: saleTermsAndPolicy,
       tradeIn: tradeIn ? { ...tradeIn, value: tradeInValue, imei: tradeIn.imei?.trim() || undefined, serial: tradeIn.serial?.trim() || undefined, unitId: tradeInUnitId } : undefined, amountPaid: n(row.amount_paid), change: n(row.change_amount),
       profit: n(row.profit), status: 'completed',
     };
