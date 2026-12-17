@@ -48,10 +48,13 @@ export function buildDailyReportSeries(
   const compareByDay = aggregate(compareSales);
   const out: DailyReportSeriesRow[] = [];
   const asOfKey = businessDateKey(asOf, timezone);
+  const fromKey = reportDayKey(from);
+  const [year, month, day] = fromKey.split('-').map(Number);
+  const compareStart = compareRange ? reportDayKey(compareRange[0]) : '';
+  const [compareYear, compareMonth, compareDate] = compareStart.split('-').map(Number);
+  const compareEnd = compareRange ? reportDayKey(compareRange[1]) : '';
 
   for (let index = 0; index < safeDayCount; index++) {
-    const fromKey = reportDayKey(from);
-    const [year, month, day] = fromKey.split('-').map(Number);
     const currentDate = new Date(Date.UTC(year, month - 1, day + index));
     const currentKey = reportDayKey(currentDate);
     if (!currentKey || currentKey > asOfKey) break;
@@ -59,11 +62,9 @@ export function buildDailyReportSeries(
     let compareRevenue: number | null = null;
     let compareProfit: number | null = null;
     if (compareRange) {
-      const compareStart = reportDayKey(compareRange[0]);
-      const [compareYear, compareMonth, compareDate] = compareStart.split('-').map(Number);
       const compareDay = new Date(Date.UTC(compareYear, compareMonth - 1, compareDate + index));
       const compareKey = reportDayKey(compareDay);
-      if (compareKey && compareKey <= reportDayKey(compareRange[1])) {
+      if (compareKey && compareKey <= compareEnd) {
         const compare = compareByDay.get(compareKey);
         compareRevenue = compare?.revenue ?? 0;
         compareProfit = compare?.profit ?? 0;
