@@ -922,7 +922,7 @@ export default function ReportView() {
         ? 'Current snapshot'
         : (from || 'All recorded dates') + ' to ' + (to || 'No end date');
       const request = createCrystalReportRequest({
-        reportId,
+        reportId: reportType,
         title: displayDataset.title,
         description: displayDataset.description,
         shopName: state.settings.shopName || 'Shop name not configured',
