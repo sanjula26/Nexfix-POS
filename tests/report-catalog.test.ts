@@ -19,6 +19,9 @@ test('Report Center keeps all seven categories and every shortcut path is unique
   assert.ok(categories.includes('Profit & Finance'));
   assert.ok(categories.includes('Customers & Credit'));
   assert.ok(categories.includes('Purchases & Suppliers'));
+  assert.ok(catalog.includes("detail: 'Cash, card, bank, online transfer, mobile and credit payment totals'"), 'Payment Breakdown must advertise Online Transfer');
+  const reportLanguage = read('../src/lib/reportLanguage.ts');
+  assert.ok(reportLanguage.includes('["ONLINE TRANSFER", "මාර්ගගත බැංකු හුවමාරුව"]'), 'Online Transfer tender must be translated in Sinhala reports');
   assert.ok(catalog.includes("path: '/reports/view/quotation-conversion'"));
   assert.ok(catalog.includes("path: '/reports/view/exchange-register'"));
   assert.ok(read('../src/pages/ReportView.tsx').includes("case 'quotation-conversion':"));
