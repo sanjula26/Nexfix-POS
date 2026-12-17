@@ -177,6 +177,12 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
+          $packagedResources = Join-Path $PWD 'release/win-unpacked/resources'
+          $crystalHelper = Join-Path $packagedResources 'crystal-helper/Nexfix.CrystalBridge.exe'
+          $crystalManifest = Join-Path $packagedResources 'crystal-reports/templates/manifest.json'
+          if (-not (Test-Path $crystalHelper)) { throw 'Packaged Crystal bridge executable is missing from win-unpacked resources.' }
+          if (-not (Test-Path $crystalManifest)) { throw 'Packaged Crystal template manifest is missing from win-unpacked resources.' }
+          Write-Host 'Packaged Crystal helper and template manifest verified.'
           $files = @(Get-ChildItem -Path release -File)
           $exeFiles = @($files | Where-Object { $_.Extension -eq '.exe' })
           $installer = @($exeFiles | Where-Object { $_.Name -match '-installer\.exe$' })

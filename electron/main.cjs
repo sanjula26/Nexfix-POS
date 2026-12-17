@@ -621,11 +621,11 @@ ipcMain.handle('crystal:export', async(event, payload)=>{
       outputPath: tempOutputPath,
       tables,
     });
-    if(!fs.existsSync(tempOutputPath) || fs.statSync(tempOutputPath).size <= 0) return { ok: false, error: 'Crystal Reports did not create a valid PDF file.' };
+    if(!fs.existsSync(tempOutputPath) || fs.statSync(tempOutputPath).size <= 0) return { ok: false, error: 'Crystal Reports did not create a valid ' + selectedFormat.label + ' file.' };
     fs.copyFileSync(tempOutputPath, outputPath);
     return { ok: true, fileName: path.basename(outputPath), outputPath, outputBytes: result.outputBytes || fs.statSync(outputPath).size };
   }catch(error){
-    return { ok: false, error: error?.message || 'Crystal PDF export failed.' };
+    return { ok: false, error: error?.message || ('Crystal ' + selectedFormat.label + ' export failed.') };
   }finally{
     if(tempOutputPath){ try{ fs.rmSync(tempOutputPath, { force: true }); }catch{} }
     crystalRenderActive = false;

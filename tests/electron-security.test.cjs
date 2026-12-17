@@ -212,6 +212,9 @@ test('Crystal bridge IPC handlers reject untrusted renderers and do not expose a
   assert.match(mainSource, /availableReportIds\.includes\('\*'\)/);
   assert.match(mainSource, /Object\.prototype\.hasOwnProperty\.call\(formats, format\)/);
   assert.match(mainSource, /getCrystalTemplatesDirectory\(\)/);
+  assert.match(mainSource, /did not create a valid ' \+ selectedFormat\.label \+ ' file/);
+  assert.match(mainSource, /Crystal ' \+ selectedFormat\.label \+ ' export failed/);
+  assert.doesNotMatch(mainSource, /valid PDF file|Crystal PDF export failed/);
   assert.doesNotMatch(mainSource, /payload\.templatesDirectory|payload\.outputPath|payload\.connectionString|payload\.sql/);
 });
 
