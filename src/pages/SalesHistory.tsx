@@ -5,7 +5,7 @@ import {
 import { usePOS } from '../lib/store';
 import { SearchInput, Badge, Modal, EmptyState, PageHeading, Avatar } from '../components/ui';
 import ReceiptModal, { buildWhatsAppText, getSaleTenderPayments } from '../components/ReceiptModal';
-import { fmtRs, fmtDateTime, fmtNum, PAYMENT_LABEL, periodRange, inRange, salePayments, salePaymentLabel, openWhatsAppLink, normalizeWhatsAppPhone } from '../lib/utils';
+import { fmtRs, fmtDateTime, fmtNum, PAYMENT_LABEL, periodRange, inRange, saleBusinessDateKey, DEFAULT_BUSINESS_TIMEZONE, salePayments, salePaymentLabel, openWhatsAppLink, normalizeWhatsAppPhone } from '../lib/utils';
 import type { Sale } from '../lib/types';
 import { isRevenueBearingSale } from '../lib/reporting';
 import { getEffectiveSystemStartDate } from '../lib/systemStart';
@@ -14,6 +14,7 @@ type RangeKey = 'today' | 'custom' | 'week' | 'month' | 'all';
 
 export default function SalesHistory() {
   const { state, refundSale, can, user, approveBillReverse, rejectBillReverse } = usePOS();
+  const businessTimezone = state.settings.businessTimezone || DEFAULT_BUSINESS_TIMEZONE;
   const [search, setSearch] = useState('');
   const [range, setRange] = useState<RangeKey>('all');
   const [paymentFilter, setPaymentFilter] = useState('all');
@@ -33,17 +34,17 @@ export default function SalesHistory() {
   const rows = useMemo(() => {
     const q = search.trim().toLowerCase();
     const [a, b] = range === 'custom'
-      ? periodRange('custom', { from: customFrom, to: customTo }, getEffectiveSystemStartDate(state, state.settings.systemStartDate))
-      : periodRange(range === 'all' ? 'all' : range, undefined, getEffectiveSystemStartDate(state, state.settings.systemStartDate));
+      ? periodRange('custom', { from: customFrom, to: customTo }, getEffectiveSystemStartDate(state, state.settings.systemStartDate, undefined, businessTimezone), businessTimezone)
+      : periodRange(range === 'all' ? 'all' : range, undefined, getEffectiveSystemStartDate(state, state.settings.systemStartDate, undefined, businessTimezone), businessTimezone);
     return [...state.sales]
       .sort((x, y) => +new Date(y.date) - +new Date(x.date))
       .filter(s => {
         const paymentMatches = paymentFilter === 'all' || s.payment === paymentFilter || (paymentFilter === 'credit' && s.total - s.amountPaid > 0.009) || salePayments(s).some(l => l.method === paymentFilter);
-        return inRange(s.businessDate || s.date, [a, b]) && paymentMatches &&
+        return inRange(saleBusinessDateKey(s, businessTimezone), [a, b], businessTimezone) && paymentMatches &&
           (cashierFilter === 'all' || s.cashierId === cashierFilter) &&
           (!q || s.billNo.toLowerCase().includes(q) || s.customerName.toLowerCase().includes(q) || s.cashierName.toLowerCase().includes(q));
       });
-  }, [state.sales, search, range, paymentFilter, cashierFilter, customFrom, customTo, state]);
+  }, [state.sales, search, range, paymentFilter, cashierFilter, customFrom, customTo, state, businessTimezone]);
 
   const revenue = rows.filter(isRevenueBearingSale).reduce((a, s) => a + s.total, 0);
   const refunded = rows.filter(s => s.status === 'refunded').length;
