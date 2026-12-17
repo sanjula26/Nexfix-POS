@@ -105,7 +105,7 @@ export function buildWarrantyClaimRows(claims: readonly WarrantyClaim[], from: s
     customerName:claim.customerName||'—', productName:claim.productName,
     imeiOrSerial:claim.imeiOrSerial||'', issue:claim.issueDescription,
     status:claim.status, closedAt:claim.closedAt||'', resolution:claim.resolutionNotes||'',
-    daysToClose:claim.closedAt?daysBetween(claim.createdAt,claim.closedAt):null, by:claim.by,
+    daysToClose:claim.closedAt?daysBetween(claim.createdAt,claim.closedAt,timezone):null, by:claim.by,
   })).sort((a,b)=>b.createdAt.localeCompare(a.createdAt));
 }
 
@@ -121,7 +121,7 @@ export function buildWarrantyExpiryRows(units: readonly InventoryUnit[], product
     imeiOrSerial:[unit.imei,unit.serial].filter(Boolean).join(' / '),
     status:unit.status,
     warrantyExpiresAt:unit.warrantyExpiresAt||'',
-    daysToExpiry:daysBetween(today,unit.warrantyExpiresAt||today),
+    daysToExpiry:daysBetween(today,unit.warrantyExpiresAt||today,timezone),
     saleBillNo:unit.saleBillNo||'',
     cost:safeMoney(unit.cost),
   })).sort((a,b)=>a.warrantyExpiresAt.localeCompare(b.warrantyExpiresAt));
@@ -276,7 +276,7 @@ export function buildCustomerStatementRows(
   for (const sale of sales) {
     if (sale.status !== 'completed' || !sale.customerId || !inRange(saleBusinessDateKey(sale, timezone), from, to, timezone)) continue;
     rows.push({
-      id: sale.id + ':invoice', date: saleBusinessDateKey(sale) || sale.date, customerId: sale.customerId,
+      id: sale.id + ':invoice', date: saleBusinessDateKey(sale, timezone) || sale.date, customerId: sale.customerId,
       customerName: sale.customerName || 'Unknown customer', eventType: 'Invoice',
       reference: sale.billNo, debit: safeMoney(sale.total), credit: 0,
       paymentMethod: PAYMENT_LABEL[sale.payment] || sale.payment || 'Unspecified', recordedBy: sale.cashierName || 'Unassigned',
@@ -370,7 +370,7 @@ export function buildSupplierPayableAgeingRows(
       purchaseOrder: purchase.poNo, supplierInvoiceNo: purchase.supplierInvoiceNo || '',
       receivedAt, invoiceTotal: safeMoney(purchase.total), returnValue, linkedPayments,
       outstanding, daysSinceReceived: Math.max(0, daysBetween(receivedAt, today, timezone)),
-      ageBand: getSupplierPayableAgeingBand(Math.max(0, daysBetween(receivedAt, today))),
+      ageBand: getSupplierPayableAgeingBand(Math.max(0, daysBetween(receivedAt, today, timezone))),
     };
   }).filter(row => row.outstanding > 0.009 && inRange(row.receivedAt, from, to, timezone))
     .sort((a, b) => b.receivedAt.localeCompare(a.receivedAt) || a.supplierName.localeCompare(b.supplierName));
@@ -809,17 +809,17 @@ const validReportDay = (value: string): boolean => {
 
 const shiftReportDay = (value: string, amount: number): string => {
   const [year, month, day] = value.split('-').map(Number);
-  const date = new Date(year, month - 1, day);
-  date.setDate(date.getDate() + amount);
-  return dkey(date);
+  const date = new Date(Date.UTC(year, month - 1, day + amount));
+  return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}-${String(date.getUTCDate()).padStart(2, '0')}`;
 };
 
 const shiftReportYear = (value: string, amount: number): string => {
   const [year, month, day] = value.split('-').map(Number);
-  const date = new Date(year + amount, month - 1, day);
+  const targetYear = year + amount;
+  const date = new Date(Date.UTC(targetYear, month - 1, day));
   // Clamp 29 February to 28 February when the target year is not a leap year.
-  if (date.getMonth() !== month - 1) date.setDate(0);
-  return dkey(date);
+  if (date.getUTCMonth() !== month - 1) date.setUTCDate(0);
+  return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}-${String(date.getUTCDate()).padStart(2, '0')}`;
 };
 
 const reportDayDistance = (start: string, end: string): number => {
