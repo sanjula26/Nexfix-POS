@@ -19,8 +19,8 @@ The target is the broadest feasible Windows 10/11 coverage, with capability dete
 
 | Windows target | POS treatment | Verification status |
 | --- | --- | --- |
-| Windows 10 x64, build 17763 / version 1809 and later | Compatibility candidate; no 22H2 or Pro-edition gate. Actual releases still need testing. | Not yet tested on every release |
-| Windows 10 x64, earlier than build 17763 / version 1809 | Not compatible with the current Electron 44 / Chromium 152 runtime. Supporting it would require a separately maintained older runtime line with a significant security/maintenance trade-off; do not promise it. | Unsupported by current runtime |
+| Windows 10 x64, version 1809 and later | Compatibility candidate; no 22H2 or Pro-edition gate. Actual releases still need testing. | Not yet tested on every release |
+| Windows 10 x64, earlier than version 1809 | Legacy best-effort candidate on current Chromium 152; test on actual hardware. Reassess before upgrading to Chromium 164 / Electron 47 because Chromium 160 is the final planned line supporting these builds. | Not individually verified; future runtime upgrades may drop support |
 | Windows 11 x64, any release | Primary compatibility candidate; no fixed release-number gate. | Current hosted CI is not a Windows 11 client acceptance test |
 | Windows 11 ARM64 | Best-effort x64 emulation only; native ARM64 package not currently produced. | Not verified |
 | Windows 10 ARM64 | Not targeted by the current x64-only package. | Not verified / unsupported |
