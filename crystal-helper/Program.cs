@@ -181,7 +181,7 @@ namespace Nexfix.CrystalBridge
                     string id = GetString(item, "id", 80);
                     string fileName = GetString(item, "fileName", 120);
                     string minimumRuntimeVersion = GetString(item, "minimumRuntimeVersion", 32);
-                    if (IsSafeId(id) && IsSafeTemplateFileName(fileName) && MeetsMinimumRuntimeVersion(runtimeFileVersion, minimumRuntimeVersion) && File.Exists(Path.Combine(templatesDirectory, fileName))) ids.Add(id);
+                    if (IsSafeId(id) && IsSafeTemplateFileName(fileName) && MeetsTemplateRuntimeVersion(runtimeFileVersion, defaultMinimumVersion, minimumRuntimeVersion) && File.Exists(Path.Combine(templatesDirectory, fileName))) ids.Add(id);
                 }
             }
             catch { return new List<string>(); }
@@ -196,6 +196,13 @@ namespace Nexfix.CrystalBridge
                 return FileVersionInfo.GetVersionInfo(engine.Location).FileVersion;
             }
             catch { return null; }
+        }
+
+        private static bool MeetsTemplateRuntimeVersion(string runtimeFileVersion, string manifestMinimumVersion, string reportMinimumVersion)
+        {
+            // The manifest baseline always applies; an individual report may require an even newer runtime.
+            return MeetsMinimumRuntimeVersion(runtimeFileVersion, manifestMinimumVersion)
+                && MeetsMinimumRuntimeVersion(runtimeFileVersion, reportMinimumVersion);
         }
 
         private static bool MeetsMinimumRuntimeVersion(string runtimeFileVersion, string minimumRuntimeVersion)
@@ -224,7 +231,7 @@ namespace Nexfix.CrystalBridge
                 string fileName = GetString(item, "fileName", 120);
                 string minimumRuntimeVersion = GetString(item, "minimumRuntimeVersion", 32);
                 if (!IsSafeTemplateFileName(fileName)) throw new BridgeException("INVALID_TEMPLATE_MANIFEST", "Crystal template filename is invalid.");
-                if (!MeetsMinimumRuntimeVersion(GetRuntimeFileVersion(), minimumRuntimeVersion))
+                if (!MeetsTemplateRuntimeVersion(GetRuntimeFileVersion(), GetString(manifest, "minimumRuntimeVersion", 32), minimumRuntimeVersion))
                     throw new BridgeException("CRYSTAL_RUNTIME_TOO_OLD", "The installed SAP Crystal runtime is older than the minimum version required by this report template.");
                 string fullPath = Path.GetFullPath(Path.Combine(root, fileName));
                 if (!fullPath.StartsWith(root.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))

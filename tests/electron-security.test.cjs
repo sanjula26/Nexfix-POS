@@ -209,6 +209,9 @@ test('Crystal bridge IPC handlers reject untrusted renderers and do not expose a
   assert.match(crystalHelperSource, /defaultTemplate/);
   assert.match(crystalHelperSource, /CRYSTAL_RUNTIME_TOO_OLD/);
   assert.match(crystalHelperSource, /minimumRuntimeVersion = GetString\(item, "minimumRuntimeVersion", 32\)/);
+  assert.match(crystalHelperSource, /MeetsTemplateRuntimeVersion\(runtimeFileVersion, defaultMinimumVersion, minimumRuntimeVersion\)/);
+  assert.match(crystalHelperSource, /MeetsTemplateRuntimeVersion\(GetRuntimeFileVersion\(\), GetString\(manifest, "minimumRuntimeVersion", 32\), minimumRuntimeVersion\)/);
+  assert.match(crystalHelperSource, /manifest baseline always applies/);
   assert.match(mainSource, /availableReportIds\.includes\('\*'\)/);
   assert.match(mainSource, /Object\.prototype\.hasOwnProperty\.call\(formats, format\)/);
   assert.match(mainSource, /getCrystalTemplatesDirectory\(\)/);
