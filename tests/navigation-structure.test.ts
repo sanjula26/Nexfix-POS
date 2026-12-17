@@ -27,3 +27,20 @@ test('navigation keeps the task-based groups and quick access destinations', () 
     assert.ok(layout.includes(`to: '${path}'`), `missing quick access destination ${path}`);
   }
 });
+
+test('group navigation exposes accessible expanded state and controlled panels', () => {
+  assert.match(layout, /aria-expanded=\{isExpanded\}/);
+  assert.match(layout, /aria-controls=\{\x60nav-group-/);
+  assert.match(layout, /id=\{\x60nav-group-/);
+  assert.match(layout, /focus-visible:ring-2/);
+});
+
+test('command palette is an accessible modal search dialog with keyboard focus handling', () => {
+  assert.match(palette, /role="dialog"/);
+  assert.match(palette, /aria-modal="true"/);
+  assert.match(palette, /role="listbox"/);
+  assert.match(palette, /role="option"/);
+  assert.match(palette, /aria-selected=\{i === active\}/);
+  assert.match(palette, /previousFocusRef/);
+  assert.match(palette, /onDialogKeyDown/);
+});
