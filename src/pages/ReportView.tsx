@@ -332,7 +332,7 @@ export default function ReportView() {
         return { title: reportType === 'item-wise-profits' ? 'Item Wise Profit Report' : reportType === 'item-sales-date-range' ? 'Item Sales — Date Range Report' : 'Item Wise Sales Report', description: 'Product-level totals calculated from completed sale lines. Fully exchanged original bills are excluded; replacement items are recorded as separate sales. Discounts recorded on each line are deducted from sales value.', note: 'Sales Value and Line Gross Profit reflect item-line amounts after line discounts. They exclude bill-level discounts, loyalty value redeemed, trade-in value, shipping and tax; they are not the bill’s final net sales or the recorded sale.profit total.', columns: ['Item','Quantity Sold','Sales Value','Cost Value','Line Gross Profit'], rows: items.map(item=>({id:item.id,values:[item.name,item.qty,money(item.revenue),money(item.cost),money(item.profit)]})) };
       }
       case 'discount-override-review': {
-        const rows = buildDiscountOverrideRows(state.sales || [], from, to);
+        const rows = buildDiscountOverrideRows(state.sales || [], from, to, businessTimezone);
         return {
           title: 'Discount & Price Override Review',
           description: 'Recorded bill/line discounts and sale price-override flags by bill and cashier, including the original bill status.',
@@ -342,7 +342,7 @@ export default function ReportView() {
         };
       }
       case 'refund-reversal-audit': {
-        const rows = buildRefundReversalRows(state.sales || [], state.reverseRequests || [], from, to);
+        const rows = buildRefundReversalRows(state.sales || [], state.reverseRequests || [], from, to, businessTimezone);
         return {
           title: 'Refund & Reversal Audit Register',
           description: 'A dated audit trail of customer refund events and bill-reversal requests, including who requested or reviewed each reversal.',
@@ -452,7 +452,7 @@ export default function ReportView() {
       case 'held-sales-register': {
         const rows = buildHeldSalesRows(
           state.held || [], state.products || [], state.customers || [], state.users || [],
-          from, to, reportNow,
+          from, to, reportNow, businessTimezone,
         );
         return {
           title: 'Held Sales Register',
@@ -487,7 +487,7 @@ export default function ReportView() {
         };
       }
       case 'exchange-register': {
-        const rows = buildExchangeRegisterRows(state.exchanges || [], from, to);
+        const rows = buildExchangeRegisterRows(state.exchanges || [], from, to, businessTimezone);
         return {
           title: 'Exchange & Return Register',
           description: 'A date-filtered register of recorded customer exchange/return events, returned item quantities, refunds and any recorded additional amount.',
@@ -592,7 +592,7 @@ export default function ReportView() {
         return { title: 'Inventory Movement History', description: 'Recorded stock receipts, sales, returns, adjustments and other inventory movements. Quantities are signed: positive adds stock and negative removes stock.', columns: ['Date & Time','Product','Movement','Quantity','Reference','Processed By','Reason'], rows: movements.map(tx=>({id:tx.id,values:[dateText(tx.occurredAt)+' '+new Intl.DateTimeFormat('en-GB', { timeZone: businessTimezone, timeStyle: 'short' }).format(new Date(tx.occurredAt)),getProduct(tx.productId)?.name||'Unknown product',tx.type,tx.quantity,tx.referenceNo||tx.referenceId||'—',tx.by||'—',tx.reason||'—']})) };
       }
       case 'stock-adjustment-register': {
-        const rows = buildStockAdjustmentRows(state.inventoryTransactions || [], state.products || [], from, to);
+        const rows = buildStockAdjustmentRows(state.inventoryTransactions || [], state.products || [], from, to, businessTimezone);
         return {
           title: 'Stock Adjustment & Unit Deletion Register',
           description: 'A dated register of manual stock increases/decreases and tracked inventory-unit deletions, using the immutable inventory ledger.',
@@ -638,7 +638,7 @@ export default function ReportView() {
         return {title:'Balance Overview',description:'Limited operational snapshot from recorded POS data; this is not a complete statutory balance sheet.',note:'Current operational snapshot, not a historical balance report. It excludes cash and bank balances, fixed assets, loans, taxes, opening balances and other accounting adjustments. Do not use it as a formal financial statement.',columns:['Balance Component','Recorded Amount','Basis'],rows:[{id:'stock',values:['Inventory at cost',money(stockValue),'Current product stock × current unit cost']},{id:'receivables',values:['Customer credit balances',money(receivables),'Sum of positive customer credit balances']},{id:'payables',values:['Net supplier balance',money(payables),'Received purchases less recorded supplier returns and payments; negative can indicate supplier credit; opening balances may be missing']}]};
       }
       case 'repair-operations': {
-        const rows = buildRepairOperationsRows(state.repairs || [], from, to, new Date().toISOString());
+        const rows = buildRepairOperationsRows(state.repairs || [], from, to, new Date().toISOString(), businessTimezone);
         return {
           title: 'Repair Operations & Turnaround Report',
           description: 'Repair jobs grouped by intake date with technician, status, device trace and elapsed time.',
@@ -648,7 +648,7 @@ export default function ReportView() {
         };
       }
       case 'repair-parts-consumption': {
-        const rows = buildRepairPartsConsumptionRows(state.repairs || [], state.inventoryTransactions || [], state.products || [], from, to);
+        const rows = buildRepairPartsConsumptionRows(state.repairs || [], state.inventoryTransactions || [], state.products || [], from, to, businessTimezone);
         return {
           title: 'Repair Parts Consumption Report',
           description: 'Parts actually deducted from stock for delivered repair jobs, linked to the job, device, technician and ledger reference.',
@@ -658,7 +658,7 @@ export default function ReportView() {
         };
       }
       case 'warranty-claims': {
-        const rows = buildWarrantyClaimRows(state.warrantyClaims || [], from, to);
+        const rows = buildWarrantyClaimRows(state.warrantyClaims || [], from, to, businessTimezone);
         return {
           title: 'Warranty Claims History',
           description: 'Warranty claims by created date, including device identifier, status, resolution and closure time.',
@@ -667,7 +667,7 @@ export default function ReportView() {
         };
       }
       case 'warranty-expiry': {
-        const rows = buildWarrantyExpiryRows(state.units || [], state.products, from, to, today);
+        const rows = buildWarrantyExpiryRows(state.units || [], state.products, from, to, today, businessTimezone);
         return {
           title: 'Warranty Expiry Report',
           description: 'Tracked units with a recorded warranty expiry date in the selected range.',
@@ -677,7 +677,7 @@ export default function ReportView() {
         };
       }
       case 'imei-serial-trace': {
-        const rows = buildImeiTraceRows(state.units || [], state.products, from, to);
+        const rows = buildImeiTraceRows(state.units || [], state.products, from, to, businessTimezone);
         return {
           title: 'IMEI / Serial Device Trace Report',
           description: 'Tracked device-unit records with purchase, sale, current status and warranty references.',
@@ -687,7 +687,7 @@ export default function ReportView() {
         };
       }
       case 'day-end-reconciliation': {
-        const rows = buildDaySessionRows(state.sessions || [], from, to);
+        const rows = buildDaySessionRows(state.sessions || [], from, to, businessTimezone);
         return {
           title: 'Day-End Cash Session Reconciliation',
           description: 'Cashier sessions with recorded opening float, expected cash, counted closing cash and variance.',
@@ -697,7 +697,7 @@ export default function ReportView() {
         };
       }
       case 'expense-detail': {
-        const rows = buildExpenseRows(state.expenses || [], from, to);
+        const rows = buildExpenseRows(state.expenses || [], from, to, businessTimezone);
         return {
           title: 'Expense Detail Report',
           description: 'Recorded expenses by date, category, payment method, staff member and branch reference.',
@@ -706,7 +706,7 @@ export default function ReportView() {
         };
       }
       case 'customer-sales-returns': {
-        const rows = buildCustomerSalesReturnRows(state.sales || [], state.customerCreditPayments || [], state.customers || [], from, to);
+        const rows = buildCustomerSalesReturnRows(state.sales || [], state.customerCreditPayments || [], state.customers || [], from, to, businessTimezone);
         return {
           title: 'Customer Sales & Returns Profile',
           description: 'Registered-customer sales, recorded refunds and credit collections for the selected dates, with current open credit shown separately.',
@@ -716,7 +716,7 @@ export default function ReportView() {
         };
       }
       case 'customer-credit-collections': {
-        const rows = buildCustomerCreditCollectionRows(state.customerCreditPayments || [], state.customers || [], from, to);
+        const rows = buildCustomerCreditCollectionRows(state.customerCreditPayments || [], state.customers || [], from, to, businessTimezone);
         return {
           title: 'Customer Credit Collection History',
           description: 'Recorded customer credit settlements with payment method, linked invoices, collector and branch reference.',
@@ -726,7 +726,7 @@ export default function ReportView() {
         };
       }
       case 'supplier-account-statement': {
-        const rows = buildSupplierAccountStatementRows(state.suppliers || [], state.purchases || [], state.supplierPayments || [], state.purchaseReturns || [], from, to);
+        const rows = buildSupplierAccountStatementRows(state.suppliers || [], state.purchases || [], state.supplierPayments || [], state.purchaseReturns || [], from, to, businessTimezone);
         return {
           title: 'Supplier Account Statement',
           description: 'Supplier-wise chronological activity with brought-forward balance, GRN purchases, purchase returns, payments and running balance.',
@@ -736,7 +736,7 @@ export default function ReportView() {
         };
       }
       case 'supplier-payable-ageing': {
-        const rows = buildSupplierPayableAgeingRows(state.purchases || [], state.supplierPayments || [], state.purchaseReturns || [], from, to, today);
+        const rows = buildSupplierPayableAgeingRows(state.purchases || [], state.supplierPayments || [], state.purchaseReturns || [], from, to, today, businessTimezone);
         return {
           title: 'Supplier Payable Ageing by GRN Receipt Date',
           description: 'Open received supplier invoices grouped by age since GRN receipt, using only returns and payments linked to each purchase.',
@@ -746,7 +746,7 @@ export default function ReportView() {
         };
       }
       case 'customer-statement': {
-        const rows = buildCustomerStatementRows(state.sales || [], state.customerCreditPayments || [], from, to, state.customers || []);
+        const rows = buildCustomerStatementRows(state.sales || [], state.customerCreditPayments || [], from, to, state.customers || [], businessTimezone);
         return {
           title: 'Customer Account Activity Statement',
           description: 'Chronological customer invoice and credit-collection activity for the selected period. Search by customer name or invoice number.',
@@ -756,7 +756,7 @@ export default function ReportView() {
         };
       }
       case 'customer-credit-outstanding': {
-        const rows = buildCustomerCreditOutstandingRows(state.sales || [], state.customerCreditPayments || [], from, to, today);
+        const rows = buildCustomerCreditOutstandingRows(state.sales || [], state.customerCreditPayments || [], from, to, today, businessTimezone);
         return {
           title: 'Customer Credit Outstanding by Invoice',
           description: 'Open invoice balances after recorded payment allocations, grouped by customer and bill.',
