@@ -7,13 +7,14 @@ import {
 } from 'lucide-react';
 import { usePOS } from '../lib/store';
 import { Badge, Avatar } from '../components/ui';
-import { fmtRs, fmtNum, fmtDateTime, inRange, periodRange, dkey, salePayments, salePaymentLabel } from '../lib/utils';
+import { fmtRs, fmtNum, fmtDateTime, inRange, periodRange, dkey, saleBusinessDateKey, DEFAULT_BUSINESS_TIMEZONE, salePayments, salePaymentLabel } from '../lib/utils';
 import { hasRecoveryKey } from '../lib/backupCrypto';
 import { getDriveShopId } from '../lib/driveSync';
 import { getCloudShopId } from '../lib/cloudSync';
 
 export default function Dashboard() {
   const { state, user, can, backupMeta, connectivity } = usePOS();
+  const businessTimezone = state.settings.businessTimezone || DEFAULT_BUSINESS_TIMEZONE;
   const recoveryScope = getDriveShopId() || getCloudShopId() || '';
   const recoveryKeyPresent = hasRecoveryKey(recoveryScope);
   const backupError = backupMeta.lastCloudBackupError || '';
@@ -28,16 +29,16 @@ export default function Dashboard() {
   const completed = useMemo(() => state.sales.filter(s => s.status !== 'refunded'), [state.sales]);
 
   const sum = (range: [Date, Date]) => {
-    const rows = completed.filter(s => inRange(s.businessDate || s.date, range));
+    const rows = completed.filter(s => inRange(saleBusinessDateKey(s, businessTimezone), range, businessTimezone));
     const revenue = rows.reduce((a, s) => a + s.total, 0);
     const profit = rows.reduce((a, s) => a + s.profit, 0);
     return { bills: rows.length, revenue, profit };
   };
-  const expSum = (range: [Date, Date]) => state.expenses.filter(e => inRange(e.date, range)).reduce((a, e) => a + e.amount, 0);
+  const expSum = (range: [Date, Date]) => state.expenses.filter(e => inRange(e.date, range, businessTimezone)).reduce((a, e) => a + e.amount, 0);
 
-  const today = sum(periodRange('today'));
-  const week = sum(periodRange('week'));
-  const month = sum(periodRange('month'));
+  const today = sum(periodRange('today', undefined, undefined, businessTimezone));
+  const week = sum(periodRange('week', undefined, undefined, businessTimezone));
+  const month = sum(periodRange('month', undefined, undefined, businessTimezone));
   const todayExp = expSum(periodRange('today'));
   const monthExp = expSum(periodRange('month'));
 
@@ -53,7 +54,7 @@ export default function Dashboard() {
   });
   const readyRepairs = openRepairs.filter(r => r.status === 'ready').length;
 
-  const dateLabel = new Date().toLocaleDateString('en-GB', { weekday: 'long', day: '2-digit', month: 'long', year: 'numeric' });
+  const dateLabel = new Intl.DateTimeFormat('en-GB', { timeZone: businessTimezone, weekday: 'long', day: '2-digit', month: 'long', year: 'numeric' }).format(new Date());
 
   const savePng = async () => {
     if (!snapRef.current || saving) return;
@@ -62,7 +63,7 @@ export default function Dashboard() {
       const url = await toPng(snapRef.current, { backgroundColor: '#f5f6fb', pixelRatio: 2 });
       const a = document.createElement('a');
       a.href = url;
-      a.download = `nexfix-dashboard-${dkey(new Date())}.png`;
+      a.download = `nexfix-dashboard-${dkey(new Date(), businessTimezone)}.png`;
       a.click();
     } finally { setSaving(false); }
   };
