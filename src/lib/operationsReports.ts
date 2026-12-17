@@ -39,7 +39,7 @@ export interface DiscountOverrideReviewRow {
 }
 
 /** Audit view of recorded discount/price-override flags; it does not infer approval. */
-export function buildDiscountOverrideRows(sales: readonly Sale[], from: string, to: string): DiscountOverrideReviewRow[] {
+export function buildDiscountOverrideRows(sales: readonly Sale[], from: string, to: string, timezone = DEFAULT_BUSINESS_TIMEZONE): DiscountOverrideReviewRow[] {
   return sales.filter(sale => inRange(saleBusinessDateKey(sale), from, to)).flatMap(sale => {
     const reviewedItems = sale.items.filter(item => item.priceOverridden || safeMoney(item.discount) > 0);
     const billDiscount = safeMoney(sale.discount);
@@ -75,7 +75,7 @@ export interface RepairOperationsRow {
   completedAt: string; deliveredAt: string; elapsedHours: number | null;
   partsCost: number; labourAmount: number;
 }
-export function buildRepairOperationsRows(repairs: readonly RepairJob[], from: string, to: string, now: string): RepairOperationsRow[] {
+export function buildRepairOperationsRows(repairs: readonly RepairJob[], from: string, to: string, now: string, timezone = DEFAULT_BUSINESS_TIMEZONE): RepairOperationsRow[] {
   return repairs.filter(job => inRange(job.receivedAt, from, to)).map(job => ({
     id: job.id,
     jobNo: job.jobNo,
@@ -99,7 +99,7 @@ export interface WarrantyClaimReportRow {
   imeiOrSerial: string; issue: string; status: string; closedAt: string; resolution: string;
   daysToClose: number | null; by: string;
 }
-export function buildWarrantyClaimRows(claims: readonly WarrantyClaim[], from: string, to: string): WarrantyClaimReportRow[] {
+export function buildWarrantyClaimRows(claims: readonly WarrantyClaim[], from: string, to: string, timezone = DEFAULT_BUSINESS_TIMEZONE): WarrantyClaimReportRow[] {
   return claims.filter(claim=>inRange(claim.createdAt,from,to)).map(claim=>({
     id:claim.id, claimNo:claim.claimNo, createdAt:claim.createdAt,
     customerName:claim.customerName||'—', productName:claim.productName,
@@ -113,7 +113,7 @@ export interface WarrantyExpiryReportRow {
   id: string; productName: string; imeiOrSerial: string; status: string;
   warrantyExpiresAt: string; daysToExpiry: number; saleBillNo: string; cost: number;
 }
-export function buildWarrantyExpiryRows(units: readonly InventoryUnit[], products: readonly Product[], from: string, to: string, today: string): WarrantyExpiryReportRow[] {
+export function buildWarrantyExpiryRows(units: readonly InventoryUnit[], products: readonly Product[], from: string, to: string, today: string, timezone = DEFAULT_BUSINESS_TIMEZONE): WarrantyExpiryReportRow[] {
   const productNames = new Map(products.map(product => [product.id, product.name]));
   return units.filter(unit=>Boolean(unit.warrantyExpiresAt)&&inRange(unit.warrantyExpiresAt||'',from,to)).map(unit=>({
     id:unit.id,
@@ -132,7 +132,7 @@ export interface ImeiTraceReportRow {
   purchaseId: string; saleBillNo: string; createdAt: string; soldAt: string;
   warrantyExpiresAt: string; branchId: string;
 }
-export function buildImeiTraceRows(units: readonly InventoryUnit[], products: readonly Product[], from: string, to: string): ImeiTraceReportRow[] {
+export function buildImeiTraceRows(units: readonly InventoryUnit[], products: readonly Product[], from: string, to: string, timezone = DEFAULT_BUSINESS_TIMEZONE): ImeiTraceReportRow[] {
   const productNames = new Map(products.map(product => [product.id, product.name]));
   return units.filter(unit=>(Boolean(unit.imei)||Boolean(unit.serial))&&inRange(unit.createdAt,from,to)).map(unit=>({
     id:unit.id, productName:productNames.get(unit.productId)||'Unknown product',
@@ -147,7 +147,7 @@ export interface DaySessionReportRow {
   closing: number | null; variance: number | null; status: string; closedAt: string;
   closedBy: string; branchId: string;
 }
-export function buildDaySessionRows(sessions: readonly DaySession[], from: string, to: string): DaySessionReportRow[] {
+export function buildDaySessionRows(sessions: readonly DaySession[], from: string, to: string, timezone = DEFAULT_BUSINESS_TIMEZONE): DaySessionReportRow[] {
   return sessions.filter(session=>inRange(session.date,from,to)).map(session=>{
     const variance = Number.isFinite(session.variance) ? Number(session.variance) :
       typeof session.closing==='number' && typeof session.expected==='number' ? session.closing-session.expected : null;
@@ -165,7 +165,7 @@ export interface ExpenseReportRow {
   id: string; date: string; category: string; note: string; amount: number;
   paymentMethod: string; by: string; branchId: string;
 }
-export function buildExpenseRows(expenses: readonly Expense[], from: string, to: string): ExpenseReportRow[] {
+export function buildExpenseRows(expenses: readonly Expense[], from: string, to: string, timezone = DEFAULT_BUSINESS_TIMEZONE): ExpenseReportRow[] {
   return expenses.filter(expense=>inRange(expense.date,from,to)).map(expense=>({
     id:expense.id, date:expense.date, category:expense.category, note:expense.note,
     amount:safeMoney(expense.amount), paymentMethod:expense.paymentMethod||'Unspecified',
@@ -183,6 +183,7 @@ export function buildCustomerCreditCollectionRows(
   customers: readonly { id: string; name: string }[],
   from: string,
   to: string,
+  timezone = DEFAULT_BUSINESS_TIMEZONE,
 ): CustomerCreditCollectionRow[] {
   const customerNames = new Map(customers.map(customer => [customer.id, customer.name]));
   return payments.filter(payment => inRange(payment.date, from, to)).map(payment => {
@@ -214,7 +215,7 @@ export interface CustomerCreditOutstandingRow {
   invoiceTotal: number; amountPaid: number; settledAmount: number;
   outstanding: number; lastCollectionAt: string; daysSinceInvoice: number;
 }
-export function buildCustomerCreditOutstandingRows(sales: readonly Sale[], payments: readonly CustomerCreditPayment[], from: string, to: string, today: string): CustomerCreditOutstandingRow[] {
+export function buildCustomerCreditOutstandingRows(sales: readonly Sale[], payments: readonly CustomerCreditPayment[], from: string, to: string, today: string, timezone = DEFAULT_BUSINESS_TIMEZONE): CustomerCreditOutstandingRow[] {
   return sales.filter(sale=>sale.status==='completed'&&Boolean(sale.customerId)&&inRange(saleBusinessDateKey(sale),from,to)).map(sale=>{
     const allocations=payments.flatMap(payment=>(payment.allocations||[]).filter(allocation=>allocation.saleId===sale.id).map(allocation=>({date:payment.date,amount:allocation.amount})));
     const settledAmount=allocations.reduce((sum,allocation)=>sum+safeMoney(allocation.amount),0);
@@ -269,6 +270,7 @@ export function buildCustomerStatementRows(
   from: string,
   to: string,
   customers: readonly Pick<Customer, 'id' | 'name'>[] = [],
+  timezone = DEFAULT_BUSINESS_TIMEZONE,
 ): CustomerStatementActivityRow[] {
   const rows: CustomerStatementActivityRow[] = [];
   for (const sale of sales) {
@@ -354,6 +356,7 @@ export function buildSupplierPayableAgeingRows(
   from: string,
   to: string,
   today: string,
+  timezone = DEFAULT_BUSINESS_TIMEZONE,
 ): SupplierPayableAgeingRow[] {
   return purchases.filter(purchase => purchase.status === 'received').map(purchase => {
     const receivedAt = purchase.processedAt || purchase.date;
@@ -400,6 +403,7 @@ export function buildCustomerSalesReturnRows(
   customers: readonly Pick<Customer, 'id' | 'name'>[],
   from: string,
   to: string,
+  timezone = DEFAULT_BUSINESS_TIMEZONE,
 ): CustomerSalesReturnRow[] {
   type MutableRow = Omit<CustomerSalesReturnRow, 'netSales'>;
   const customerNames = new Map(customers.map(customer => [customer.id, customer.name]));
@@ -497,6 +501,7 @@ export function buildRefundReversalRows(
   requests: readonly ReverseRequest[],
   from: string,
   to: string,
+  timezone = DEFAULT_BUSINESS_TIMEZONE,
 ): RefundReversalReportRow[] {
   const rows: RefundReversalReportRow[] = [];
   // Index reversal requests once; repeatedly filtering the complete request list
@@ -593,6 +598,7 @@ export function buildStockAdjustmentRows(
   products: readonly Product[],
   from: string,
   to: string,
+  timezone = DEFAULT_BUSINESS_TIMEZONE,
 ): StockAdjustmentReportRow[] {
   const productNames = new Map(products.map(product => [product.id, product.name]));
   return transactions
@@ -636,6 +642,7 @@ export function buildRepairPartsConsumptionRows(
   products: readonly Product[],
   from: string,
   to: string,
+  timezone = DEFAULT_BUSINESS_TIMEZONE,
 ): RepairPartsConsumptionRow[] {
   const repairById = new Map(repairs.map(repair => [repair.id, repair]));
   const productNames = new Map(products.map(product => [product.id, product.name]));
@@ -696,6 +703,7 @@ export function buildSupplierAccountStatementRows(
   purchaseReturns: readonly PurchaseReturn[],
   from: string,
   to: string,
+  timezone = DEFAULT_BUSINESS_TIMEZONE,
 ): SupplierAccountStatementRow[] {
   type Event = Omit<SupplierAccountStatementRow, 'balance'> & { priority: number };
   const names = new Map<string, string>();
@@ -1083,6 +1091,7 @@ export function buildQuotationConversionRows(
   from: string,
   to: string,
   asOf: Date = new Date(),
+  timezone = DEFAULT_BUSINESS_TIMEZONE,
 ): QuotationConversionReportRow[] {
   const convertedSaleByQuoteNo = new Map<string, Sale>();
   const marker = 'From quote ';
@@ -1156,6 +1165,7 @@ export function buildHeldSalesRows(
   from: string,
   to: string,
   asOf: Date = new Date(),
+  timezone = DEFAULT_BUSINESS_TIMEZONE,
 ): HeldSalesReportRow[] {
   const productNames = new Map(products.map(product => [product.id, product.name]));
   const customerNames = new Map(customers.map(customer => [customer.id, customer.name]));
@@ -1216,6 +1226,7 @@ export function buildExchangeRegisterRows(
   exchanges: readonly Exchange[],
   from: string,
   to: string,
+  timezone = DEFAULT_BUSINESS_TIMEZONE,
 ): ExchangeRegisterReportRow[] {
   return exchanges
     .filter(exchange => inRange(exchange.date, from, to))
