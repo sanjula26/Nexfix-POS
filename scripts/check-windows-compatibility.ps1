@@ -37,9 +37,18 @@ $edition = if ($osRegistry.EditionID) { [string]$osRegistry.EditionID } else { '
 $isWindows10 = $caption -match 'Windows 10'
 $isWindows11 = $caption -match 'Windows 11'
 $isWindowsClientTarget = $isWindows10 -or $isWindows11
+# Chromium 152 (embedded by Electron 44) requires Windows 10 version 1809/build 17763
+# or later. This is a runtime constraint, not an arbitrary product edition policy.
+$belowElectronWindowsFloor = $isWindows10 -and $build -lt 17763
 
 Write-Host 'NEXFIX WINDOWS COMPATIBILITY PREFLIGHT (READ-ONLY)' -ForegroundColor Cyan
-Write-Check -Name 'Operating system' -Status $(if ($isWindowsClientTarget) { 'PASS' } else { 'FAIL' }) -Detail ("{0}; version {1}; display version {2}; build {3}; edition {4}" -f $caption, $os.Version, $displayVersion, $build, $edition)
+$osStatus = if (-not $isWindowsClientTarget -or $belowElectronWindowsFloor) { 'FAIL' } else { 'PASS' }
+$osDetail = if ($belowElectronWindowsFloor) {
+    "Windows 10 build $build is earlier than 1809/build 17763; current Electron 44 / Chromium 152 runtime requires Windows 10 1809 or later"
+} else {
+    ("{0}; version {1}; display version {2}; build {3}; edition {4}" -f $caption, $os.Version, $displayVersion, $build, $edition)
+}
+Write-Check -Name 'Operating system' -Status $osStatus -Detail $osDetail
 
 $cpuArchitecture = [int]$processor.Architecture
 $architectureLabel = switch ($cpuArchitecture) {
@@ -103,7 +112,7 @@ $crystalDetail = if ($crystalVersions.Count -gt 0) { $crystalVersions -join ', '
 Write-Check -Name 'SAP Crystal x64 runtime (optional)' -Status $(if ($crystalVersions.Count -gt 0) { 'INFO' } else { 'WARNING' }) -Detail $crystalDetail
 
 Write-Host ''
-if (-not $isWindowsClientTarget -or -not [Environment]::Is64BitOperatingSystem -or $cpuArchitecture -eq 0) {
+if (-not $isWindowsClientTarget -or $belowElectronWindowsFloor -or -not [Environment]::Is64BitOperatingSystem -or $cpuArchitecture -eq 0) {
     Write-Host 'BASE POS PREFLIGHT: NOT COMPATIBLE WITH THE CURRENT WINDOWS x64 PACKAGE' -ForegroundColor Red
     Write-Host 'This check is read-only. No settings, applications, registry values, or shop data were changed.'
     if ($ReportOnly) {
