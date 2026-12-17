@@ -41,6 +41,15 @@ function json(payload) {
   return ContentService.createTextOutput(JSON.stringify(payload)).setMimeType(ContentService.MimeType.JSON);
 }
 
+function jsonpOrJson(payload, callback) {
+  var name = String(callback || '').trim();
+  if (name && /^__nexfixGoogleBackup_[0-9]+_[A-Za-z0-9]+$/.test(name)) {
+    return ContentService.createTextOutput(name + '(' + JSON.stringify(payload) + ');')
+      .setMimeType(ContentService.MimeType.JAVASCRIPT);
+  }
+  return json(payload);
+}
+
 function ok(extra) {
   var out = { ok: true, status: 'success', version: VERSION };
   if (extra) Object.keys(extra).forEach(function(k) { out[k] = extra[k]; });
@@ -1364,7 +1373,7 @@ function doGet(e) {
 
   if (p.action === 'diagnostics') {
     try { requireBackupApiKey(p.apiKey); } catch (authError) {
-      return json(unauthorized('Unauthorized: API key mismatch'));
+      return jsonpOrJson(unauthorized('Unauthorized: API key mismatch'), p.callback);
     }
     try {
       var diagnostics = {
@@ -1407,9 +1416,9 @@ function doGet(e) {
           }
         }
       }
-      return json(ok(diagnostics));
+      return jsonpOrJson(ok(diagnostics), p.callback);
     } catch (diagnosticError) {
-      return json(fail(diagnosticError));
+      return jsonpOrJson(fail(diagnosticError), p.callback);
     }
   }
 
