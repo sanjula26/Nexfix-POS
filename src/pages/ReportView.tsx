@@ -3,7 +3,7 @@ import { useParams } from 'react-router-dom';
 import { Download, FileBarChart } from 'lucide-react';
 import { usePOS } from '../lib/store';
 import { EmptyState, PageHeading, SearchInput } from '../components/ui';
-import { dkey, downloadFile, fmtDate, fmtRs, PAYMENT_LABEL } from '../lib/utils';
+import { businessDateKey, DEFAULT_BUSINESS_TIMEZONE, downloadFile, fmtDate, fmtRs, PAYMENT_LABEL, saleBusinessDateKey } from '../lib/utils';
 import { getEffectiveSystemStartDate } from '../lib/systemStart';
 import { useReportLanguage, tReport } from '../lib/reportLanguage';
 import { paginateReportRows } from '../lib/reportPagination';
@@ -34,15 +34,21 @@ const htmlEscape = (value: unknown) => String(value ?? '').replace(/[&<>"']/g, c
 }[character] || character));
 const money = (value: number) => fmtRs(Number.isFinite(value) ? value : 0);
 const dateText = (value: string) => value ? fmtDate(value) : '—';
-const getReportDateDefaults = (reportType: string, now: Date, systemStartDate: string) => {
-  const today = dkey(now);
+const shiftDateKey = (key: string, days: number): string => {
+  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(key)) return '';
+  const [year, month, day] = key.split('-').map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day + days));
+  return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}-${String(date.getUTCDate()).padStart(2, '0')}`;
+};
+const getReportDateDefaults = (reportType: string, now: Date, systemStartDate: string, timezone: string) => {
+  const today = businessDateKey(now, timezone);
   const allHistory = ['warranty-claims', 'warranty-expiry', 'imei-serial-trace', 'customer-credit-outstanding', 'customer-credit-collections', 'customer-credit-ageing', 'customer-statement', 'supplier-payable-ageing', 'supplier-account-statement', 'audit-history', 'held-sales-register'].includes(reportType);
   const extendedHistory = reportType === 'sales-profit-forecast';
   const planningHistory = reportType === 'future-planning';
   const futureWindow = reportType === 'warranty-expiry';
   return {
-    from: allHistory ? systemStartDate : dkey(new Date(now.getTime() - (extendedHistory ? 179 : planningHistory ? 89 : 29) * 86400000)),
-    to: futureWindow ? dkey(new Date(now.getTime() + 30 * 86400000)) : today,
+    from: allHistory ? systemStartDate : shiftDateKey(today, -(extendedHistory ? 179 : planningHistory ? 89 : 29)),
+    to: futureWindow ? shiftDateKey(today, 30) : today,
   };
 };
 const REPORT_TYPES_USING_FILTERED_SALES = new Set([
@@ -52,10 +58,8 @@ const REPORT_TYPES_USING_FILTERED_SALES = new Set([
 ]);
 const REPORT_TYPES_USING_RECEIVED_PURCHASES = new Set(['grn-selling', 'supplier-purchase-history']);
 
-const inDateRange = (value: string, from: string, to: string) => {
-  const day = dkey(value);
-  return Boolean(day) && (!from || day >= from) && (!to || day <= to);
-};
+const inDateRange = (day: string, from: string, to: string) =>
+  Boolean(day) && (!from || day >= from) && (!to || day <= to);
 
 /** Plain-language definitions are shown only when a report contains the related metric. */
 const buildReportGlossary = (dataset: Dataset): { term: string; meaning: string }[] => {
@@ -80,6 +84,8 @@ const buildReportGlossary = (dataset: Dataset): { term: string; meaning: string 
 export default function ReportView() {
   const { reportType = '' } = useParams();
   const { state } = usePOS();
+  const businessTimezone = state.settings.businessTimezone || DEFAULT_BUSINESS_TIMEZONE;
+  const reportDayKey = (value: Date | string) => businessDateKey(value, businessTimezone);
   const { language, setLanguage } = useReportLanguage();
   const [reportNow] = useState(() => new Date());
   const [page, setPage] = useState(1);
@@ -97,7 +103,7 @@ export default function ReportView() {
       window.removeEventListener('afterprint', finishPrint);
     };
   }, [isPrintReady]);
-  const today = dkey(reportNow);
+  const today = reportDayKey(reportNow);
   const reportSystemStartDate = useMemo(() => getEffectiveSystemStartDate({
     sales: state.sales,
     purchases: state.purchases,
@@ -119,7 +125,7 @@ export default function ReportView() {
   const isCurrentSnapshot = ['item-wise-stock', 'expired-items', 'balance-overview'].includes(reportType);
   const [filters, setFilters] = useState(() => ({
     reportType,
-    ...getReportDateDefaults(reportType, reportNow, reportSystemStartDate),
+    ...getReportDateDefaults(reportType, reportNow, reportSystemStartDate, businessTimezone),
     search: '',
   }));
 
@@ -128,7 +134,7 @@ export default function ReportView() {
   if (filters.reportType !== reportType) {
     setPage(1);
     setPageSize(50);
-    setFilters({ reportType, ...getReportDateDefaults(reportType, reportNow, reportSystemStartDate), search: '' });
+    setFilters({ reportType, ...getReportDateDefaults(reportType, reportNow, reportSystemStartDate, businessTimezone), search: '' });
   }
 
   const { from, to, search } = filters;
@@ -146,12 +152,12 @@ export default function ReportView() {
   const applyDatePreset = (preset: '7d' | '30d' | '90d' | 'month' | 'all') => {
     setPage(1);
     const now = new Date();
-    const currentDay = dkey(now);
+    const currentDay = reportDayKey(now);
     const start = preset === 'all'
       ? reportSystemStartDate
       : preset === 'month'
-        ? dkey(new Date(now.getFullYear(), now.getMonth(), 1))
-        : dkey(new Date(now.getTime() - (Number(preset.replace('d', '')) - 1) * 86400000));
+        ? `${currentDay.slice(0, 7)}-01`
+        : shiftDateKey(currentDay, -(Number(preset.replace('d', '')) - 1));
     setFrom(start);
     setTo(currentDay);
   };
@@ -163,10 +169,10 @@ export default function ReportView() {
     // Only build date-filtered transaction arrays for report types that consume them.
     // Many reports use their own domain helpers or snapshots and should not scan every bill/PO.
     const sales = REPORT_TYPES_USING_FILTERED_SALES.has(reportType)
-      ? state.sales.filter(sale => isRevenueBearingSale(sale) && inDateRange(sale.date, from, to))
+      ? state.sales.filter(sale => isRevenueBearingSale(sale) && inDateRange(saleBusinessDateKey(sale, businessTimezone), from, to))
       : [];
     const purchases = REPORT_TYPES_USING_RECEIVED_PURCHASES.has(reportType)
-      ? state.purchases.filter(purchase => purchase.status === 'received' && inDateRange(purchase.processedAt || purchase.date, from, to))
+      ? state.purchases.filter(purchase => purchase.status === 'received' && inDateRange(businessDateKey(purchase.processedAt || purchase.date, businessTimezone), from, to))
       : [];
     // Build lookup indexes lazily: item-level reports must not scan full arrays
     // once for every sale, GRN, tracked unit, payment or movement row.
@@ -393,7 +399,7 @@ export default function ReportView() {
         };
       }
       case 'future-planning': {
-        const selectedFrom = from || dkey(new Date(reportNow.getTime() - 89 * 86400000));
+        const selectedFrom = from || shiftDateKey(reportDayKey(reportNow), -89);
         const fromMs = new Date(selectedFrom + 'T00:00:00').getTime();
         const toMs = new Date(today + 'T23:59:59.999').getTime();
         const historyDays = Number.isFinite(fromMs) && Number.isFinite(toMs) && toMs >= fromMs
@@ -486,7 +492,7 @@ export default function ReportView() {
       }
       case 'date-wise-profits': {
         const map = new Map<string,{sales:number;profit:number;bills:number}>();
-        sales.forEach(sale=>{const day=dkey(sale.date);const v=map.get(day)||{sales:0,profit:0,bills:0};v.sales+=sale.total;v.profit+=sale.profit;v.bills+=1;map.set(day,v);});
+        sales.forEach(sale=>{const day=saleBusinessDateKey(sale, businessTimezone);const v=map.get(day)||{sales:0,profit:0,bills:0};v.sales+=sale.total;v.profit+=sale.profit;v.bills+=1;map.set(day,v);});
         return { title:'Date Wise Profit Report',description:'Recorded sale profit grouped by bill date. Completed bills are included; fully exchanged original bills are excluded.',columns:['Date','Bills','Sales Value','Recorded Profit'],rows:[...map.entries()].sort((a,b)=>a[0].localeCompare(b[0])).map(([day,v])=>({id:day,values:[dateText(day),v.bills,money(v.sales),money(v.profit)]})) };
       }
       case 'member-wise-sales': {
@@ -503,8 +509,8 @@ export default function ReportView() {
         const received = (state.purchases || [])
           .filter(purchase => purchase.status === 'received' && purchase.processedAt)
           .map(purchase => {
-            const orderDay = dkey(purchase.date);
-            const receivedDay = dkey(purchase.processedAt || '');
+            const orderDay = businessDateKey(purchase.date, businessTimezone);
+            const receivedDay = businessDateKey(purchase.processedAt || '', businessTimezone);
             const orderTime = Date.parse(orderDay);
             const receivedTime = Date.parse(receivedDay);
             return {
@@ -562,7 +568,7 @@ export default function ReportView() {
         return {title:'Item Wise Stock Report',description:'Current stock by product. Values use the product’s current recorded cost and selling price.',note:'Current on-hand snapshot only; historical stock quantities and values cannot be reconstructed from the available records.',columns:['Item','SKU','Category','On Hand','Unit Cost','Stock Cost Value','Selling Price','Stock Retail Value'],rows:products.map(p=>({id:p.id,values:[p.name,p.sku,p.category,p.stock,money(p.cost),money(p.stock*p.cost),money(p.price),money(p.stock*p.price)]}))};
       }
       case 'expired-items': {
-        const expired=(state.units||[]).filter(unit=>unit.status==='in_stock'&&unit.expiryDate&&dkey(unit.expiryDate)<today).sort((a,b)=>(a.expiryDate||'').localeCompare(b.expiryDate||''));
+        const expired=(state.units||[]).filter(unit=>unit.status==='in_stock'&&unit.expiryDate&&businessDateKey(unit.expiryDate, businessTimezone)<today).sort((a,b)=>(a.expiryDate||'').localeCompare(b.expiryDate||''));
         return {title:'Expired Items Report',description:'Tracked individual units currently in stock whose recorded expiry date has passed. Untracked batch expiry is not included.',note:'Current snapshot of tracked units in stock; the selected date range does not change current unit status.',columns:['Product','IMEI / Serial','Expiry Date','Current Status','Cost'],rows:expired.map(unit=>({id:unit.id,values:[getProduct(unit.productId)?.name||'Unknown product',[unit.imei,unit.serial].filter(Boolean).join(' / ')||unit.id,dateText(unit.expiryDate||''),unit.status,money(unit.cost||0)]}))};
       }
       case 'grn-selling': {
