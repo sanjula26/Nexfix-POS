@@ -39,6 +39,34 @@ test('sale report date prefers saved business date and uses the sale or shop tim
   assert.equal(businessDateKey('2026-12-01', 'America/Los_Angeles'), '2026-12-01');
 });
 
+test('daily sales summary uses saved business dates and shop timezone for refund event dates', () => {
+  const sale = makeSale({
+    date: '2026-12-01T22:30:00.000Z',
+    businessDate: '2026-12-02',
+    businessTimezone: 'Asia/Colombo',
+    refunds: [{ id: 'refund-timezone', date: '2026-12-01T22:30:00.000Z', amount: 25 } as SaleRefund],
+  });
+  const rows = buildDailySalesSummary([sale], [], '2026-12-02', '2026-12-02', 'Asia/Colombo');
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].day, '2026-12-02');
+  assert.equal(rows[0].grossSales, 200);
+  assert.equal(rows[0].refunds, 25);
+  assert.equal(rows[0].netSales, 175);
+});
+
+test('sales forecast uses the supplied shop timezone for current-day boundaries', () => {
+  const sale = makeSale({
+    date: '2026-12-01T22:30:00.000Z',
+    businessDate: '2026-12-02',
+    businessTimezone: 'Asia/Colombo',
+  });
+  const forecast = buildSalesProfitForecast([sale], '2026-12-02', '2026-12-02', 'Asia/Colombo');
+  assert.equal(forecast.from, '2026-12-02');
+  assert.equal(forecast.to, '2026-12-02');
+  assert.equal(forecast.billCount, 1);
+  assert.equal(forecast.actualSalesExTax, 200);
+});
+
 test('daily sales assigns each refund to its recorded refund date', () => {
   const sale = makeSale({
     refunds: [{ id: 'refund-1', date: '2026-12-02T09:00:00.000Z', amount: 35 } as SaleRefund],
