@@ -41,7 +41,7 @@ export function buildSalesProfitForecast(
 ): SalesProfitForecast {
   const validSales = sales.filter(sale => isRevenueBearingSale(sale) && saleBusinessDateKey(sale, timezone));
   const earliestSale = validSales.reduce((earliest, sale) => {
-    const day = saleBusinessDateKey(sale);
+    const day = saleBusinessDateKey(sale, timezone);
     return !earliest || day < earliest ? day : earliest;
   }, '');
   const today = dateKey(new Date(), timezone);
@@ -54,7 +54,7 @@ export function buildSalesProfitForecast(
     : 0;
   const selected = historyDays > 0
     ? validSales.filter(sale => {
-      const day = saleBusinessDateKey(sale);
+      const day = saleBusinessDateKey(sale, timezone);
       return day >= start && day <= end;
     })
     : [];
@@ -65,7 +65,7 @@ export function buildSalesProfitForecast(
   }, 0));
   const actualRecordedProfit = money(selected.reduce((sum, sale) =>
     sum + (Number.isFinite(sale.profit) ? sale.profit : 0), 0));
-  const sellingDays = new Set(selected.map(sale => saleBusinessDateKey(sale))).size;
+  const sellingDays = new Set(selected.map(sale => saleBusinessDateKey(sale, timezone))).size;
   const billCount = selected.length;
   const averageDailySalesExTax = historyDays ? actualSalesExTax / historyDays : 0;
   const averageDailyRecordedProfit = historyDays ? actualRecordedProfit / historyDays : 0;
