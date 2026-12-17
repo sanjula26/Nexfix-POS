@@ -1,9 +1,10 @@
+import type { RefObject } from 'react';
 import { usePOS } from '../lib/store';
 import { fmtDateTime, fmtRs, PAYMENT_LABEL, POINT_VALUE } from '../lib/utils';
 import type { Sale } from '../lib/types';
 import { getReceiptItemTotals, isValidReceiptLogoDataUrl } from '../lib/receiptBranding';
 
-export default function SaleInvoiceSheet({ sale }: { sale: Sale }) {
+export default function SaleInvoiceSheet({ sale, captureRef }: { sale: Sale; captureRef?: RefObject<HTMLDivElement | null> }) {
   const { state } = usePOS();
   const settings = state.settings;
   const customer = sale.customerId ? state.customers.find(item => item.id === sale.customerId) : undefined;
@@ -13,7 +14,7 @@ export default function SaleInvoiceSheet({ sale }: { sale: Sale }) {
   const pointsValue = (sale.pointsRedeemed || 0) * Math.max(0, Number(settings.loyaltyPointValue ?? POINT_VALUE));
   const paid = sale.amountPaid || 0;
   const balance = Math.max(0, sale.total - paid);
-  return <div className="invoice-print-area"><div className="invoice-page">
+  return <div className="invoice-print-area"><div className="invoice-page" ref={captureRef}>
     <header className="invoice-header">
       <div className="invoice-brand">
         {isValidReceiptLogoDataUrl(settings.receiptLogoDataUrl) ? <img src={settings.receiptLogoDataUrl} alt={settings.shopName + ' logo'} className="invoice-logo" style={{ objectFit: 'contain', background: '#fff', padding: '2mm' }} /> : <div className="invoice-logo">{settings.shopName.slice(0, 2).toUpperCase()}</div>}
