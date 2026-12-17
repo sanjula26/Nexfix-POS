@@ -10,13 +10,15 @@ The Windows packaging workflow builds this helper before electron-builder and pl
 
 ## Protocol
 
-The helper reads one JSON request from stdin and writes one JSON response to stdout. Supported actions are health and render. It never writes report rows or customer data to logs.
+The helper reads one JSON request from stdin and writes one JSON response to stdout. Supported actions are health, render and preview. It never writes report rows or customer data to logs.
 
 A render request contains:
 - action: render
 - reportId: an ID in the app-controlled template manifest
 - templatesDirectory: fixed by Electron main, never renderer supplied
-- outputPath: a path selected by Electron's native Save dialog
+- format: pdf, xls, rtf or doc for render actions
+- outputPath: a temporary path chosen by Electron after the native Save dialog (render only)
+- title: display title for preview actions
 - tables: explicit typed DataSet tables (max 8 tables, 48 columns per table, 25,000 rows total, 12 MB request)
 
 The helper supports PDF, Excel 97-2003, RTF and Word 97-2003 exports. It can also open the native CrystalReportViewer Windows Forms window, whose built-in toolbar provides page navigation, print and additional export options. The Electron main process serializes jobs (one render at a time), applies a timeout and validates the trusted renderer. The helper never connects to Supabase, opens POS credentials, executes SQL or uploads report data.
