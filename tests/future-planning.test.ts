@@ -159,6 +159,26 @@ test('uses shop-local calendar dates for the history window and selling-day conf
   }
 });
 
+test('future planning uses saved sale business dates independently of the Windows PC timezone', () => {
+  const result = buildFuturePlanning(
+    [product()],
+    [sale({
+      date: '2026-12-01T22:30:00.000Z',
+      businessDate: '2026-12-02',
+      businessTimezone: 'Asia/Colombo',
+    })],
+    [],
+    new Date('2026-12-01T22:30:00.000Z'),
+    1,
+    14,
+    30,
+    'Asia/Colombo',
+  );
+  assert.equal(result.from, '2026-12-02');
+  assert.equal(result.to, '2026-12-02');
+  assert.equal(result.rows[0].unitsSold, 3);
+});
+
 test('includes all sales on the first calendar day of the lookback window', () => {
   const asOf = new Date('2026-12-15T12:00:00.000Z');
   const result = buildFuturePlanning(
