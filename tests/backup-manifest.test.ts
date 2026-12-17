@@ -82,3 +82,15 @@ test('Google Apps Script diagnostics responds through the renderer JSONP callbac
   assert.match(handler, /jsonpOrJson\(ok\(diagnostics\),\s*p\.callback\)/);
   assert.match(handler, /jsonpOrJson\(fail\(diagnosticError\),\s*p\.callback\)/);
 });
+
+
+test('Google Drive client and Apps Script deployment versions stay aligned', () => {
+  const server = readFileSync(new URL('../google-apps-script/Code.gs', import.meta.url), 'utf8');
+  const client = readFileSync(new URL('../src/lib/driveSync.ts', import.meta.url), 'utf8');
+  const serverVersion = /var VERSION = '([^']+)'/.exec(server)?.[1];
+  const clientVersion = /const EXPECTED_GOOGLE_SCRIPT_VERSION = '([^']+)'/.exec(client)?.[1];
+  assert.ok(serverVersion, 'Apps Script must declare its API version');
+  assert.ok(clientVersion, 'POS client must declare its expected API version');
+  assert.equal(serverVersion, '3.3.2');
+  assert.equal(clientVersion, serverVersion, 'POS and Apps Script versions must match');
+});
