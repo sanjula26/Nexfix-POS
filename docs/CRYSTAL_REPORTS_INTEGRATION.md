@@ -166,6 +166,7 @@ The owner-confirmed installed runtime is SP32, file version 13.0.32.4286. Theref
 - For the first live Crystal templates, the safe default is to author with a matching SP32 developer toolchain and test on the existing SP32 x64 runtime.
 - If the project chooses the previously preferred VS2026 + SP40 authoring toolchain, the x64 runtime must be upgraded to a compatible SP40 build on **every target POS PC** before SP40-authored templates are enabled. Do not assume SP40-authored .rpt files will run correctly on SP32.
 - Do not install either toolchain or change the shop PC as part of this code-only work. Confirm the chosen development/test machine and coordinated client runtime plan first.
+- SAP also documents that different Crystal for VS runtime builds cannot be installed side-by-side on the same machine. A runtime upgrade is a shared Windows component change and can affect other applications; inventory dependent apps and take a recovery backup before any coordinated SP40 rollout.
 - The helper now returns the Crystal engine file version (for example 13.0.32.4286). Each future manifest entry may set `minimumRuntimeVersion`; the helper hides templates when the installed runtime file version is older than the template's declared minimum.
 - SAP's current VS compatibility matrix lists Visual Studio 2022 with SP32 and higher; the SP40 release documentation separately confirms the VS2026 integration. See the official references below.
 
