@@ -8,6 +8,7 @@ using System.Linq;
 using System.Reflection;
 using System.Text;
 using System.Web.Script.Serialization;
+using System.Windows.Forms;
 
 namespace Nexfix.CrystalBridge
 {
@@ -31,6 +32,7 @@ namespace Nexfix.CrystalBridge
                 Dictionary<string, object> response;
                 if (action == "health") response = Health(GetString(request, "templatesDirectory", 2048));
                 else if (action == "render") response = Render(request);
+                else if (action == "preview") response = Preview(request);
                 else return WriteError("UNSUPPORTED_ACTION", "Only health and render actions are supported.");
                 Console.Out.Write(Json.Serialize(response));
                 return 0;
@@ -86,18 +88,76 @@ namespace Nexfix.CrystalBridge
             if (!IsSafeId(reportId)) throw new BridgeException("INVALID_REPORT_ID", "Report ID is not valid.");
             string templatesDirectory = GetString(request, "templatesDirectory", 2048);
             string outputPath = GetString(request, "outputPath", 2048);
-            if (String.IsNullOrWhiteSpace(outputPath) || !Path.IsPathRooted(outputPath) || !outputPath.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase))
-                throw new BridgeException("INVALID_OUTPUT_PATH", "A full PDF output path is required.");
+            string format = GetString(request, "format", 12);
+            string exportEnum;
+            string extension = GetExportExtension(format, out exportEnum);
+            if (String.IsNullOrWhiteSpace(outputPath) || !Path.IsPathRooted(outputPath) || !outputPath.EndsWith(extension, StringComparison.OrdinalIgnoreCase))
+                throw new BridgeException("INVALID_OUTPUT_PATH", "Output path extension does not match the selected Crystal format.");
 
             string templatePath = ResolveTemplate(templatesDirectory, reportId);
             if (!File.Exists(templatePath)) throw new BridgeException("REPORT_TEMPLATE_NOT_FOUND", "The selected Crystal report template is not installed.");
             if (!Directory.Exists(Path.GetDirectoryName(outputPath))) throw new BridgeException("OUTPUT_DIRECTORY_MISSING", "The selected output folder does not exist.");
 
             var tables = BuildDataSet(request);
-            ExportPdf(templatePath, outputPath, tables);
+            ExportReport(templatePath, outputPath, tables, exportEnum);
             var info = new FileInfo(outputPath);
-            if (!info.Exists || info.Length <= 0) throw new BridgeException("EMPTY_EXPORT", "Crystal Reports did not create a PDF file.");
-            return new Dictionary<string, object> { { "ok", true }, { "reportId", reportId }, { "outputBytes", info.Length }, { "format", "pdf" } };
+            if (!info.Exists || info.Length <= 0) throw new BridgeException("EMPTY_EXPORT", "Crystal Reports did not create an output file.");
+            return new Dictionary<string, object> { { "ok", true }, { "reportId", reportId }, { "outputBytes", info.Length }, { "format", format } };
+        }
+
+        private static Dictionary<string, object> Preview(Dictionary<string, object> request)
+        {
+            string reportId = GetString(request, "reportId", 80);
+            if (!IsSafeId(reportId)) throw new BridgeException("INVALID_REPORT_ID", "Report ID is not valid.");
+            string templatesDirectory = GetString(request, "templatesDirectory", 2048);
+            string templatePath = ResolveTemplate(templatesDirectory, reportId);
+            if (!File.Exists(templatePath)) throw new BridgeException("REPORT_TEMPLATE_NOT_FOUND", "The selected Crystal report template is not installed.");
+
+            var tables = BuildDataSet(request);
+            Type reportType;
+            object report = CreateReportDocument(templatePath, tables, out reportType);
+            try
+            {
+                Assembly viewerAssembly = Assembly.Load(new AssemblyName("CrystalDecisions.Windows.Forms"));
+                Type viewerType = viewerAssembly.GetType("CrystalDecisions.Windows.Forms.CrystalReportViewer", true);
+                var viewer = Activator.CreateInstance(viewerType) as Control;
+                if (viewer == null) throw new BridgeException("CRYSTAL_VIEWER_UNAVAILABLE", "Installed Crystal runtime does not expose the Windows Forms viewer.");
+                PropertyInfo reportSource = viewerType.GetProperty("ReportSource");
+                if (reportSource == null) throw new BridgeException("CRYSTAL_VIEWER_UNAVAILABLE", "Crystal viewer ReportSource property is unavailable.");
+                reportSource.SetValue(viewer, report, null);
+
+                Application.EnableVisualStyles();
+                Application.SetCompatibleTextRenderingDefault(false);
+                using (var form = new Form())
+                {
+                    string title = GetString(request, "title", 180);
+                    form.Text = String.IsNullOrWhiteSpace(title) ? "NexFix Crystal Reports" : title;
+                    form.Width = 1280;
+                    form.Height = 850;
+                    form.MinimumSize = new System.Drawing.Size(800, 600);
+                    form.StartPosition = FormStartPosition.CenterScreen;
+                    viewer.Dock = DockStyle.Fill;
+                    form.Controls.Add(viewer);
+                    Application.Run(form);
+                }
+                return new Dictionary<string, object> { { "ok", true }, { "reportId", reportId }, { "closed", true } };
+            }
+            finally
+            {
+                CloseReportDocument(report, reportType);
+            }
+        }
+
+        private static string GetExportExtension(string format, out string exportEnum)
+        {
+            switch (format)
+            {
+                case "pdf": exportEnum = "PortableDocFormat"; return ".pdf";
+                case "xls": exportEnum = "Excel"; return ".xls";
+                case "rtf": exportEnum = "RichText"; return ".rtf";
+                case "doc": exportEnum = "WordForWindows"; return ".doc";
+                default: throw new BridgeException("UNSUPPORTED_EXPORT_FORMAT", "Supported Crystal formats are PDF, Excel 97-2003, RTF and Word 97-2003.");
+            }
         }
 
         private static List<string> GetAvailableTemplates(string templatesDirectory, string runtimeFileVersion)
@@ -241,12 +301,10 @@ namespace Nexfix.CrystalBridge
             catch { throw new BridgeException("INVALID_DATASET", "A report value does not match its declared data type."); }
         }
 
-        private static void ExportPdf(string templatePath, string outputPath, DataSet dataSet)
+        private static object CreateReportDocument(string templatePath, DataSet dataSet, out Type reportType)
         {
             Assembly engine = Assembly.Load(new AssemblyName("CrystalDecisions.CrystalReports.Engine"));
-            Assembly shared = Assembly.Load(new AssemblyName("CrystalDecisions.Shared"));
-            Type reportType = engine.GetType("CrystalDecisions.CrystalReports.Engine.ReportDocument", true);
-            Type exportType = shared.GetType("CrystalDecisions.Shared.ExportFormatType", true);
+            reportType = engine.GetType("CrystalDecisions.CrystalReports.Engine.ReportDocument", true);
             object report = Activator.CreateInstance(reportType);
             try
             {
@@ -256,10 +314,32 @@ namespace Nexfix.CrystalBridge
                 MethodInfo setData = reportType.GetMethod("SetDataSource", new[] { typeof(DataSet) });
                 if (setData == null) throw new BridgeException("CRYSTAL_API_UNAVAILABLE", "Installed Crystal runtime does not expose the expected dataset API.");
                 setData.Invoke(report, new object[] { dataSet });
-                object pdfFormat = Enum.Parse(exportType, "PortableDocFormat", true);
+                return report;
+            }
+            catch (TargetInvocationException ex)
+            {
+                CloseReportDocument(report, reportType);
+                throw new BridgeException("CRYSTAL_RENDER_FAILED", SafeMessage(ex.InnerException ?? ex));
+            }
+            catch
+            {
+                CloseReportDocument(report, reportType);
+                throw;
+            }
+        }
+
+        private static void ExportReport(string templatePath, string outputPath, DataSet dataSet, string exportEnum)
+        {
+            Assembly shared = Assembly.Load(new AssemblyName("CrystalDecisions.Shared"));
+            Type exportType = shared.GetType("CrystalDecisions.Shared.ExportFormatType", true);
+            Type reportType;
+            object report = CreateReportDocument(templatePath, dataSet, out reportType);
+            try
+            {
+                object exportFormat = Enum.Parse(exportType, exportEnum, true);
                 MethodInfo export = reportType.GetMethods().FirstOrDefault(m => m.Name == "ExportToDisk" && m.GetParameters().Length == 2 && m.GetParameters()[0].ParameterType == exportType && m.GetParameters()[1].ParameterType == typeof(string));
-                if (export == null) throw new BridgeException("CRYSTAL_API_UNAVAILABLE", "Installed Crystal runtime does not expose the expected PDF export API.");
-                export.Invoke(report, new[] { pdfFormat, (object)outputPath });
+                if (export == null) throw new BridgeException("CRYSTAL_API_UNAVAILABLE", "Installed Crystal runtime does not expose the expected export API.");
+                export.Invoke(report, new[] { exportFormat, (object)outputPath });
             }
             catch (TargetInvocationException ex)
             {
@@ -267,9 +347,15 @@ namespace Nexfix.CrystalBridge
             }
             finally
             {
-                try { reportType.GetMethod("Close", Type.EmptyTypes)?.Invoke(report, null); } catch { }
-                try { (report as IDisposable)?.Dispose(); } catch { }
+                CloseReportDocument(report, reportType);
             }
+        }
+
+        private static void CloseReportDocument(object report, Type reportType)
+        {
+            if (report == null || reportType == null) return;
+            try { reportType.GetMethod("Close", Type.EmptyTypes)?.Invoke(report, null); } catch { }
+            try { (report as IDisposable)?.Dispose(); } catch { }
         }
 
         private static string GetString(Dictionary<string, object> value, string key, int maxLength)
