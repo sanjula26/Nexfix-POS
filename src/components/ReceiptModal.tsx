@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { Modal } from './ui';
 import { usePOS } from '../lib/store';
 import { fmtRs, fmtDateTime, PAYMENT_LABEL, POINT_VALUE, openWhatsAppLink, normalizeWhatsAppPhone } from '../lib/utils';
-import { isValidReceiptLogoDataUrl } from '../lib/receiptBranding';
+import { getReceiptItemTotals, isValidReceiptLogoDataUrl } from '../lib/receiptBranding';
 import SaleInvoiceSheet from './SaleInvoiceSheet';
 import type { Sale } from '../lib/types';
 
@@ -33,7 +33,8 @@ export function ReceiptSheet({ sale, forPrint }: { sale: Sale; forPrint?: boolea
 export function buildWhatsAppText(sale: Sale, shop: { shopName: string; tagline?: string; address?: string; phone: string; email: string; receiptFooter?: string }): string {
   const lines: string[] = [];
   const money = (value: number) => `Rs. ${Number(value || 0).toLocaleString('en-US', { minimumFractionDigits: 2 })}`;
-  const lineDiscountTotal = sale.items.reduce((sum, item) => sum + (item.discount || 0), 0);
+  const itemTotals = getReceiptItemTotals(sale.items);
+  const lineDiscountTotal = itemTotals.lineDiscountTotal;
   const payments = getSaleTenderPayments(sale);
 
   lines.push(`*${shop.shopName}*`);
@@ -63,8 +64,9 @@ export function buildWhatsAppText(sale: Sale, shop: { shopName: string; tagline?
   });
 
   lines.push('--------------------------------');
-  lines.push(`Subtotal: ${money(sale.subtotal)}`);
+  lines.push(`Gross items: ${money(sale.subtotal + lineDiscountTotal)}`);
   if (lineDiscountTotal > 0) lines.push(`Item discounts: -${money(lineDiscountTotal)}`);
+  lines.push(`Subtotal: ${money(sale.subtotal)}`);
   if ((sale.discount || 0) > 0) lines.push(`Bill discount: -${money(sale.discount)}`);
 
   if ((sale.tradeIn?.value || 0) > 0) {
