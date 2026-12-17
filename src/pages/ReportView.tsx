@@ -9,7 +9,7 @@ import { useReportLanguage, tReport } from '../lib/reportLanguage';
 import { paginateReportRows } from '../lib/reportPagination';
 import ReportPrintButton from '../components/ReportPrintButton';
 import { toCsv } from '../lib/csvExport';
-import { createReportWorkbookBlob, normalizeReportRowsForExcel } from '../lib/reportWorkbook';
+import { buildReportScopeMetadataRows, createReportWorkbookBlob, normalizeReportRowsForExcel } from '../lib/reportWorkbook';
 import { downloadXlsx } from 'excel-bridge';
 import { buildDailySalesSummary, buildPaymentMethodSummary, isRevenueBearingSale } from '../lib/reporting';
 import { buildSalesProfitForecast } from '../lib/salesProfitForecast';
@@ -860,6 +860,7 @@ export default function ReportView() {
           headers: ['Field', 'Value'],
           rows: [
             ['Report', displayDataset.title],
+            ...buildReportScopeMetadataRows(state.settings),
             ['Description', displayDataset.description],
             ['Date range', dateRange],
             ['Search filter', deferredSearch.trim() || 'All rows'],
@@ -884,7 +885,7 @@ export default function ReportView() {
   const exportJson=()=>{
     const exportRows = translateRowsForExport();
     downloadFile('NexFix-'+reportType+'-'+exportPeriod+'.json',JSON.stringify({
-      metadata:{report:displayDataset.title,description:displayDataset.description,note:displayDataset.note||null,glossary:displayGlossary,reportType,dateRange:isCurrentSnapshot?null:{from:from||null,to:to||null},snapshot:isCurrentSnapshot,generatedAt:new Date().toISOString(),search:deferredSearch.trim()||null,rowCount:filtered.length},
+      metadata:{report:displayDataset.title,shop:state.settings.shopName||'Shop name not configured',branchId:state.settings.branchId||null,businessTimezone:businessTimezone,description:displayDataset.description,note:displayDataset.note||null,glossary:displayGlossary,reportType,dateRange:isCurrentSnapshot?null:{from:from||null,to:to||null},snapshot:isCurrentSnapshot,generatedAt:new Date().toISOString(),search:deferredSearch.trim()||null,rowCount:filtered.length},
       columns:displayDataset.columns,
       rows:exportRows.map(values=>Object.fromEntries(displayDataset.columns.map((column,index)=>[column,values[index]??null]))),
     },null,2),'application/json;charset=utf-8');
@@ -895,8 +896,9 @@ export default function ReportView() {
     const header=displayDataset.columns.map(column=>'<th>'+htmlEscape(column)+'</th>').join('');
     const body=exportRows.map(values=>'<tr>'+values.map(value=>'<td>'+htmlEscape(value)+'</td>').join('')+'</tr>').join('');
     const note=displayDataset.note?'<p class="note">'+htmlEscape(displayDataset.note)+'</p>':'';
+    const shopScope='Shop: '+htmlEscape(state.settings.shopName||'Shop name not configured')+' · Branch: '+htmlEscape(state.settings.branchId||'Not set / local default')+' · Timezone: '+htmlEscape(businessTimezone);
     const guide=displayGlossary.length?'<section class="guide"><h2>'+htmlEscape(tReport('How to read this report',language))+'</h2><ul>'+displayGlossary.map(item=>'<li><strong>'+htmlEscape(item.term)+':</strong> '+htmlEscape(item.meaning)+'</li>').join('')+'</ul></section>':'';
-    const content='<!doctype html><html lang="'+(language==='si'?'si':'en')+'"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+htmlEscape(displayDataset.title)+'</title><style>body{font:14px Arial,sans-serif;margin:24px;color:#20242b}h1{font-size:22px}p{color:#555}.note{padding:12px;background:#fff8e6;border-left:4px solid #d99a22}.meta{margin:16px 0;padding:12px;background:#f4f6f8;border-radius:8px}.guide{margin:16px 0;padding:12px;background:#f4f6f8;border-radius:8px}.guide h2{font-size:16px}.guide li{margin:6px 0}table{border-collapse:collapse;width:100%;font-size:12px}th,td{border:1px solid #d8dde3;padding:8px;text-align:left;vertical-align:top}th{background:#eef1f5}tr:nth-child(even){background:#fafbfc}@media print{body{margin:8mm}table{font-size:10px}}</style></head><body><h1>'+htmlEscape(displayDataset.title)+'</h1><p>'+htmlEscape(displayDataset.description)+'</p>'+note+guide+'<div class="meta">'+(isCurrentSnapshot?'Current snapshot · Date range not applicable':'Date range: '+htmlEscape(from||'All recorded dates')+' to '+htmlEscape(to||'No end date'))+' · Rows: '+filtered.length+' · Generated: '+htmlEscape(new Date().toLocaleString())+'</div><table><thead><tr>'+header+'</tr></thead><tbody>'+body+'</tbody></table></body></html>';
+    const content='<!doctype html><html lang="'+(language==='si'?'si':'en')+'"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+htmlEscape(displayDataset.title)+'</title><style>body{font:14px Arial,sans-serif;margin:24px;color:#20242b}h1{font-size:22px}p{color:#555}.note{padding:12px;background:#fff8e6;border-left:4px solid #d99a22}.meta{margin:16px 0;padding:12px;background:#f4f6f8;border-radius:8px}.guide{margin:16px 0;padding:12px;background:#f4f6f8;border-radius:8px}.guide h2{font-size:16px}.guide li{margin:6px 0}table{border-collapse:collapse;width:100%;font-size:12px}th,td{border:1px solid #d8dde3;padding:8px;text-align:left;vertical-align:top}th{background:#eef1f5}tr:nth-child(even){background:#fafbfc}@media print{body{margin:8mm}table{font-size:10px}}</style></head><body><h1>'+htmlEscape(displayDataset.title)+'</h1><p>'+htmlEscape(displayDataset.description)+'</p>'+note+guide+'<div class="meta">'+shopScope+'<br>'+(isCurrentSnapshot?'Current snapshot · Date range not applicable':'Date range: '+htmlEscape(from||'All recorded dates')+' to '+htmlEscape(to||'No end date'))+' · Rows: '+filtered.length+' · Generated: '+htmlEscape(new Date().toLocaleString())+'</div><table><thead><tr>'+header+'</tr></thead><tbody>'+body+'</tbody></table></body></html>';
     downloadFile(filename+'.html',content,'text/html;charset=utf-8');
   };
 
