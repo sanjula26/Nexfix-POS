@@ -200,8 +200,11 @@ function Sidebar({ onNavigate, id }: { onNavigate?: () => void; id?: string }) {
                   <span className="text-[9px] font-bold bg-amber-400/15 text-amber-400 border border-amber-400/30 rounded px-1.5 py-0.5 tracking-wider">ADMIN</span>
                 )}
               </button>
-              {isExpanded && (
-                <div id={`nav-group-${g.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`} className="space-y-1 pb-1">
+              <div
+                id={`nav-group-${g.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`}
+                hidden={!isExpanded}
+                className="space-y-1 pb-1"
+              >
                   {g.items.map(item => (
                     <NavLink
                       key={item.to}
@@ -231,8 +234,7 @@ function Sidebar({ onNavigate, id }: { onNavigate?: () => void; id?: string }) {
                       )}
                     </NavLink>
                   ))}
-                </div>
-              )}
+              </div>
             </section>
           );
         })}
