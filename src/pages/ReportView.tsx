@@ -905,42 +905,68 @@ export default function ReportView() {
     }
   };
 
-  const exportCrystalPdf = async () => {
+  const buildCrystalRequest = () => {
+    const dateRange = isCurrentSnapshot
+      ? 'Current snapshot'
+      : (from || 'All recorded dates') + ' to ' + (to || 'No end date');
+    return createCrystalReportRequest({
+      reportId: reportType,
+      title: displayDataset.title,
+      description: displayDataset.description,
+      shopName: state.settings.shopName || 'Shop name not configured',
+      branchName: state.settings.branchId || 'Main / local branch',
+      businessTimezone,
+      dateRange,
+      searchFilter: deferredSearch.trim() || 'All rows',
+      importantNote: displayDataset.note || '',
+      generatedAt: new Date().toISOString(),
+      language,
+      columns: displayDataset.columns,
+      rows: translateRowsForExport(),
+    });
+  };
+
+  const exportCrystalFormat = async (format: 'pdf' | 'xls' | 'rtf' | 'doc') => {
     setCrystalMessage('');
     const desktop = (window as Window & {
       nexfixDesktop?: {
-        exportCrystalPdf?: (payload: CrystalReportRequest) => Promise<{ ok?: boolean; cancelled?: boolean; fileName?: string; error?: string }>;
+        exportCrystalReport?: (payload: CrystalReportRequest & { format: 'pdf' | 'xls' | 'rtf' | 'doc' }) => Promise<{ ok?: boolean; cancelled?: boolean; fileName?: string; error?: string }>;
       };
     }).nexfixDesktop;
-    if (!desktop?.exportCrystalPdf) {
-      setCrystalMessage('Crystal PDF export is available only in the Windows desktop app.');
+    if (!desktop?.exportCrystalReport) {
+      setCrystalMessage('Crystal export is available only in the Windows desktop app.');
       return;
     }
     setCrystalBusy(true);
     try {
-      const dateRange = isCurrentSnapshot
-        ? 'Current snapshot'
-        : (from || 'All recorded dates') + ' to ' + (to || 'No end date');
-      const request = createCrystalReportRequest({
-        reportId: reportType,
-        title: displayDataset.title,
-        description: displayDataset.description,
-        shopName: state.settings.shopName || 'Shop name not configured',
-        branchName: state.settings.branchId || 'Main / local branch',
-        businessTimezone,
-        dateRange,
-        searchFilter: deferredSearch.trim() || 'All rows',
-        importantNote: displayDataset.note || '',
-        generatedAt: new Date().toISOString(),
-        language,
-        columns: displayDataset.columns,
-        rows: translateRowsForExport(),
-      });
-      const result = await desktop.exportCrystalPdf(request);
-      if (result?.ok) setCrystalMessage('Crystal PDF saved: ' + (result.fileName || 'PDF'));
-      else if (!result?.cancelled) setCrystalMessage(result?.error || 'Crystal PDF export could not be completed.');
+      const result = await desktop.exportCrystalReport({ ...buildCrystalRequest(), format });
+      if (result?.ok) setCrystalMessage('Crystal file saved: ' + (result.fileName || format.toUpperCase()));
+      else if (!result?.cancelled) setCrystalMessage(result?.error || 'Crystal export could not be completed.');
     } catch (error) {
-      setCrystalMessage(error instanceof Error ? error.message : 'Crystal PDF export could not be completed.');
+      setCrystalMessage(error instanceof Error ? error.message : 'Crystal export could not be completed.');
+    } finally {
+      setCrystalBusy(false);
+    }
+  };
+
+  const openCrystalViewer = async () => {
+    setCrystalMessage('');
+    const desktop = (window as Window & {
+      nexfixDesktop?: {
+        openCrystalViewer?: (payload: CrystalReportRequest & { title: string }) => Promise<{ ok?: boolean; closed?: boolean; error?: string }>;
+      };
+    }).nexfixDesktop;
+    if (!desktop?.openCrystalViewer) {
+      setCrystalMessage('Crystal Viewer is available only in the Windows desktop app.');
+      return;
+    }
+    setCrystalBusy(true);
+    try {
+      const result = await desktop.openCrystalViewer({ ...buildCrystalRequest(), title: displayDataset.title });
+      if (result?.ok) setCrystalMessage('Crystal Viewer closed.');
+      else setCrystalMessage(result?.error || 'Crystal Viewer could not be opened.');
+    } catch (error) {
+      setCrystalMessage(error instanceof Error ? error.message : 'Crystal Viewer could not be opened.');
     } finally {
       setCrystalBusy(false);
     }
@@ -972,7 +998,11 @@ export default function ReportView() {
 
   return (
     <div className="report-print">
-      <PageHeading chip={tReport("Reports",language)} chipTone="violet" title={headingTitle} sub={headingDescription} actions={<div className="flex flex-wrap gap-2"><div className="inline-flex rounded-lg border border-line p-1" aria-label="Report language"><button type="button" className={"px-2 py-1 text-xs rounded "+(language==="en"?"bg-violet-600 text-white":"text-sub")} onClick={()=>setLanguage("en")}>English</button><button type="button" className={"px-2 py-1 text-xs rounded "+(language==="si"?"bg-violet-600 text-white":"text-sub")} onClick={()=>setLanguage("si")}>සිංහල</button></div>{!isResultsStale ? <ReportPrintButton label={tReport("Print all filtered rows / Save PDF",language)} onClick={() => setIsPrintReady(true)}/> : <span className="px-2 py-2 text-xs text-sub" aria-live="polite">{tReport("Updating results...",language)}</span>}{crystalStatus?.availableReportIds?.includes(reportType) && <button className="btn btn-outline" onClick={exportCrystalPdf} disabled={!filtered.length || isResultsStale || crystalBusy || displayDataset.columns.length > 32 || filtered.length > 25000}><FileBarChart size={14}/> {crystalBusy ? 'Crystal…' : 'Crystal PDF'}</button>}<button className="btn btn-outline" onClick={exportExcel} disabled={!filtered.length || isResultsStale}><Download size={14}/> {tReport("Excel (.xlsx)",language)}</button><button className="btn btn-outline" onClick={exportCsv} disabled={!filtered.length || isResultsStale}><Download size={14}/> {tReport("CSV (opens in Excel)",language)}</button><button className="btn btn-outline" onClick={exportJson} disabled={!filtered.length || isResultsStale}><Download size={14}/> JSON</button><button className="btn btn-outline" onClick={exportHtml} disabled={!filtered.length || isResultsStale}><Download size={14}/> HTML</button></div>}/>
+      <PageHeading chip={tReport("Reports",language)} chipTone="violet" title={headingTitle} sub={headingDescription} actions={<div className="flex flex-wrap gap-2"><div className="inline-flex rounded-lg border border-line p-1" aria-label="Report language"><button type="button" className={"px-2 py-1 text-xs rounded "+(language==="en"?"bg-violet-600 text-white":"text-sub")} onClick={()=>setLanguage("en")}>English</button><button type="button" className={"px-2 py-1 text-xs rounded "+(language==="si"?"bg-violet-600 text-white":"text-sub")} onClick={()=>setLanguage("si")}>සිංහල</button></div>{!isResultsStale ? <ReportPrintButton label={tReport("Print all filtered rows / Save PDF",language)} onClick={() => setIsPrintReady(true)}/> : <span className="px-2 py-2 text-xs text-sub" aria-live="polite">{tReport("Updating results...",language)}</span>}{crystalStatus?.availableReportIds?.includes(reportType) && <>
+          <button className="btn btn-outline" onClick={openCrystalViewer} disabled={!filtered.length || isResultsStale || crystalBusy || displayDataset.columns.length > 32 || filtered.length > 25000} title="Open the Crystal viewer with page navigation, print and export tools"><FileBarChart size={14}/> {crystalBusy ? 'Crystal…' : 'Crystal Viewer'}</button>
+          <button className="btn btn-outline" onClick={() => exportCrystalFormat('pdf')} disabled={!filtered.length || isResultsStale || crystalBusy || displayDataset.columns.length > 32 || filtered.length > 25000}><Download size={14}/> Crystal PDF</button>
+          <button className="btn btn-outline" onClick={() => exportCrystalFormat('xls')} disabled={!filtered.length || isResultsStale || crystalBusy || displayDataset.columns.length > 32 || filtered.length > 25000}><Download size={14}/> Crystal Excel</button>
+        </>}<button className="btn btn-outline" onClick={exportExcel} disabled={!filtered.length || isResultsStale}><Download size={14}/> {tReport("Excel (.xlsx)",language)}</button><button className="btn btn-outline" onClick={exportCsv} disabled={!filtered.length || isResultsStale}><Download size={14}/> {tReport("CSV (opens in Excel)",language)}</button><button className="btn btn-outline" onClick={exportJson} disabled={!filtered.length || isResultsStale}><Download size={14}/> JSON</button><button className="btn btn-outline" onClick={exportHtml} disabled={!filtered.length || isResultsStale}><Download size={14}/> HTML</button></div>}/>
       {crystalStatus && <div className="card p-3 mb-4 text-xs text-sub" role="status">
         <strong className="text-main">Crystal Reports:</strong>{' '}
         {crystalStatus.helperAvailable
