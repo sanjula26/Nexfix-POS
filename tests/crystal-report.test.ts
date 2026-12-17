@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { createCrystalReportRequest } from '../src/lib/crystalReport.ts';
 
 const base = {
@@ -63,4 +63,48 @@ test('Crystal bridge advertises and resolves the generic default template with i
   assert.match(resolution, /string defaultTemplate = GetString\(manifest, "defaultTemplate", 120\)/);
   assert.match(resolution, /MeetsMinimumRuntimeVersion\(runtimeFileVersion: GetRuntimeFileVersion\(\), minimumRuntimeVersion: defaultMinimumVersion\)/);
   assert.match(resolution, /File\.Exists\(defaultPath\)/);
+});
+
+test('Crystal DataSet XSD field names and order match the TypeScript adapter', () => {
+  const xsd = readFileSync(new URL('../crystal-reports/NexfixCrystalData.xsd', import.meta.url), 'utf8');
+  const headerStart = xsd.indexOf('<xs:element name="ReportHeader">');
+  const rowsStart = xsd.indexOf('<xs:element name="ReportRows">');
+  assert.ok(headerStart >= 0 && rowsStart > headerStart, 'both DataSet tables must exist in the XSD');
+  const headerSchema = xsd.slice(headerStart, rowsStart);
+  const rowsSchema = xsd.slice(rowsStart);
+  const headerNames = [...headerSchema.matchAll(/<xs:element name="([^"]+)" type=/g)].map(match => match[1]);
+  const rowNames = [...rowsSchema.matchAll(/<xs:element name="([^"]+)" type=/g)].map(match => match[1]);
+  const expectedHeader = [
+    'ReportTitle', 'Description', 'ShopName', 'BranchName', 'BusinessTimezone',
+    'DateRange', 'SearchFilter', 'ImportantNote', 'GeneratedAt', 'Language', 'RowCount',
+    ...Array.from({ length: 32 }, (_, index) => `Column${String(index + 1).padStart(2, '0')}Header`),
+  ];
+  const expectedRows = [
+    'RowNumber',
+    ...Array.from({ length: 32 }, (_, index) => `Column${String(index + 1).padStart(2, '0')}`),
+  ];
+  assert.deepEqual(headerNames, expectedHeader);
+  assert.deepEqual(rowNames, expectedRows);
+});
+
+test('Crystal template manifest never enables a missing report file', () => {
+  const manifest = JSON.parse(readFileSync(new URL('../crystal-reports/templates/manifest.json', import.meta.url), 'utf8'));
+  const templateDirectory = new URL('../crystal-reports/templates/', import.meta.url);
+  assert.equal(manifest.minimumRuntimeVersion, '13.0.32.4286');
+  assert.equal(manifest.defaultTemplate, 'nexfix-report-table-v1.rpt');
+  assert.ok(Array.isArray(manifest.reports));
+  for (const report of manifest.reports) {
+    assert.match(report.id, /^[A-Za-z0-9_-]{1,80}$/);
+    assert.ok(existsSync(new URL(report.fileName, templateDirectory)), `enabled Crystal report template is missing: ${report.fileName}`);
+  }
+});
+
+test('generic Crystal template authoring specification documents the tested DataSet contract', () => {
+  const spec = readFileSync(new URL('../crystal-reports/templates/TEMPLATE_AUTHORING_SPEC.md', import.meta.url), 'utf8');
+  assert.match(spec, /ReportHeader/);
+  assert.match(spec, /ReportRows/);
+  assert.match(spec, /Column32Header/);
+  assert.match(spec, /Column32/);
+  assert.match(spec, /Sinhala and English/);
+  assert.match(spec, /binary report must be authored/);
 });
