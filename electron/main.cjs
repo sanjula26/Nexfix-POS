@@ -586,6 +586,7 @@ ipcMain.handle('crystal:export-pdf', async(event, payload)=>{
   if(Buffer.byteLength(requestText, 'utf8') > CRYSTAL_MAX_REQUEST_BYTES) return { ok: false, error: 'Crystal report data exceeds the 12 MB safety limit.' };
 
   crystalRenderActive = true;
+  let tempOutputPath = '';
   try{
     const templatesDirectory = getCrystalTemplatesDirectory();
     const health = await runCrystalBridge({ action: 'health', templatesDirectory }, 15000);
@@ -602,18 +603,21 @@ ipcMain.handle('crystal:export-pdf', async(event, payload)=>{
     if(save.canceled || !save.filePath) return { ok: false, cancelled: true };
     const outputPath = path.resolve(save.filePath);
     if(path.extname(outputPath).toLowerCase() !== '.pdf') return { ok: false, error: 'Please choose a PDF file name.' };
+    tempOutputPath = path.join(app.getPath('temp'), 'NexFix-Crystal-' + crypto.randomBytes(16).toString('hex') + '.pdf');
     const result = await runCrystalBridge({
       action: 'render',
       reportId,
       templatesDirectory,
-      outputPath,
+      outputPath: tempOutputPath,
       tables,
     });
-    if(!fs.existsSync(outputPath) || fs.statSync(outputPath).size <= 0) return { ok: false, error: 'Crystal Reports did not create a valid PDF file.' };
+    if(!fs.existsSync(tempOutputPath) || fs.statSync(tempOutputPath).size <= 0) return { ok: false, error: 'Crystal Reports did not create a valid PDF file.' };
+    fs.copyFileSync(tempOutputPath, outputPath);
     return { ok: true, fileName: path.basename(outputPath), outputPath, outputBytes: result.outputBytes || fs.statSync(outputPath).size };
   }catch(error){
     return { ok: false, error: error?.message || 'Crystal PDF export failed.' };
   }finally{
+    if(tempOutputPath){ try{ fs.rmSync(tempOutputPath, { force: true }); }catch{} }
     crystalRenderActive = false;
   }
 });
