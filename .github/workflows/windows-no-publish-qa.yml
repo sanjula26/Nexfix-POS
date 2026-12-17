@@ -9,6 +9,7 @@ on:
       - 'src/**'
       - 'tests/**'
       - 'scripts/check-windows-compatibility.ps1'
+      - 'scripts/windows-compatibility-core.ps1'
       - 'docs/WINDOWS_COMPATIBILITY.md'
       - 'electron/**'
       - 'crystal-helper/**'
