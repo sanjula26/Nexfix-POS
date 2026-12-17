@@ -42,6 +42,8 @@ test('command palette is an accessible modal search dialog with keyboard focus h
   assert.match(palette, /role="listbox"/);
   assert.match(palette, /role="option"/);
   assert.match(palette, /aria-activedescendant=/);
+  assert.match(palette, /aria-controls="command-palette-results"/);
+  assert.match(palette, /id="command-palette-results"/);
   assert.match(palette, /aria-selected=\{i === active\}/);
   assert.match(palette, /previousFocusRef/);
   assert.match(palette, /onDialogKeyDown/);
