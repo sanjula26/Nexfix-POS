@@ -492,6 +492,9 @@ export default function AppLayout() {
   const location = useLocation();
   const navigate = useNavigate();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const mobileDrawerRef = useRef<HTMLDivElement | null>(null);
+  const mobileMenuButtonRef = useRef<HTMLButtonElement | null>(null);
+  const mobileDrawerWasOpenRef = useRef(false);
   const [refreshing, setRefreshing] = useState(false);
   const [refreshDone, setRefreshDone] = useState(false);
   const [sessionLocked, setSessionLocked] = useState(false);
@@ -518,13 +521,42 @@ export default function AppLayout() {
 
   useEffect(() => { setMobileOpen(false); }, [location.pathname]);
   useEffect(() => {
-    if (!mobileOpen) return;
+    if (!mobileOpen) {
+      if (mobileDrawerWasOpenRef.current) {
+        mobileDrawerWasOpenRef.current = false;
+        const trigger = mobileMenuButtonRef.current;
+        if (trigger?.isConnected && trigger.getClientRects().length > 0) trigger.focus();
+      }
+      return;
+    }
+
+    mobileDrawerWasOpenRef.current = true;
+    const drawer = mobileDrawerRef.current;
+    const getFocusable = () => Array.from(
+      drawer?.querySelectorAll<HTMLElement>('a[href], button:not([disabled])') || [],
+    ).filter(element => element.getClientRects().length > 0);
+    getFocusable()[0]?.focus();
+
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.preventDefault();
         setMobileOpen(false);
+        return;
+      }
+      if (event.key !== 'Tab') return;
+      const focusable = getFocusable();
+      if (focusable.length === 0) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
       }
     };
+
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [mobileOpen]);
@@ -656,8 +688,8 @@ export default function AppLayout() {
       <div className="hidden lg:block h-full"><Sidebar /></div>
       {mobileOpen && (
         <div className="lg:hidden fixed inset-0 z-50 flex" role="dialog" aria-modal="true" aria-label="Navigation menu">
-          <button type="button" className="absolute inset-0 bg-black/60" onClick={() => setMobileOpen(false)} aria-label="Close navigation menu" />
-          <div className="relative h-full">
+          <button type="button" tabIndex={-1} aria-hidden="true" className="absolute inset-0 bg-black/60" onClick={() => setMobileOpen(false)} aria-label="Close navigation menu" />
+          <div ref={mobileDrawerRef} className="relative h-full">
             <Sidebar id="mobile-navigation-drawer" onNavigate={() => setMobileOpen(false)} />
             <button type="button" className="absolute top-4 -right-11 icon-btn !bg-black/40 !text-white" onClick={() => setMobileOpen(false)} aria-label="Close navigation menu" title="Close navigation menu"><X size={18} /></button>
           </div>
@@ -666,7 +698,7 @@ export default function AppLayout() {
 
       <div className="flex-1 flex flex-col min-w-0">
         <header className="shrink-0 h-16 bg-surface/85 backdrop-blur border-b border-line flex items-center gap-3 px-4 sm:px-6 z-20 print:hidden">
-          <button type="button" className="icon-btn lg:hidden" onClick={() => setMobileOpen(true)} aria-label="Menu" aria-haspopup="dialog" aria-expanded={mobileOpen} aria-controls="mobile-navigation-drawer"><Menu size={18} /></button>
+          <button ref={mobileMenuButtonRef} type="button" className="icon-btn lg:hidden" onClick={() => setMobileOpen(true)} aria-label="Menu" aria-haspopup="dialog" aria-expanded={mobileOpen} aria-controls={mobileOpen ? 'mobile-navigation-drawer' : undefined}><Menu size={18} /></button>
           <div className="flex items-center gap-2.5 min-w-0">
             <span className="w-1 h-6 rounded-full bg-gradient-to-b from-violet-500 to-indigo-500" />
             <h1 className="font-display font-extrabold text-[15px] sm:text-[17px] text-ink truncate tracking-tight">{title}</h1>
