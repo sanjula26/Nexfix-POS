@@ -1055,3 +1055,18 @@ test('offline sale sync parser accepts Online Transfer tender legs', () => {
   assert.ok(offlineSource.includes("payment: 'cash'|'card'|'bank'|'online_transfer'|'mobile'|'credit'"));
   assert.ok(offlineSource.includes("method: 'cash'|'card'|'bank'|'online_transfer'|'mobile'|'credit'"));
 });
+
+test('legacy queued Sale and GRN without original Cloud identity are blocked before remote writes', () => {
+  const offlineSource = readFileSync(new URL('../src/lib/offline.ts', import.meta.url), 'utf8');
+  const saleBlock = offlineSource.indexOf("if(op.type==='sale_create'){");
+  const saleGuard = offlineSource.indexOf('if (!parsed.cloudScope?.shopId?.trim() || !parsed.cloudScope.userId?.trim())', saleBlock);
+  const saleWrite = offlineSource.indexOf('const result = await completeSaleAtomic({', saleBlock);
+  const grnBlock = offlineSource.indexOf("if(op.type==='purchase_receive'){");
+  const grnGuard = offlineSource.indexOf('if (!parsed.cloudScope?.shopId?.trim() || !parsed.cloudScope.userId?.trim())', grnBlock);
+  const grnWrite = offlineSource.indexOf('const result = await receivePurchaseAtomic({', grnBlock);
+
+  assert.ok(saleGuard > saleBlock && saleGuard < saleWrite, 'Sale identity guard must run before the Cloud Sale RPC');
+  assert.ok(grnGuard > grnBlock && grnGuard < grnWrite, 'GRN identity guard must run before the Cloud receive RPC');
+  assert.ok(offlineSource.includes('blockedLegacyCloudRecord = true;'));
+  assert.ok(offlineSource.includes('pending: remaining.length, synced: false, conflict: true'));
+});
