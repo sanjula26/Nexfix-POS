@@ -110,6 +110,7 @@ export function flushSyncQueue():Promise<{flushed:number;pending:number;synced:b
   flushInFlight=(async()=>{
     const ops=await idbListQueue();
     let flushed=0;
+    let blockedLegacyCloudRecord = false;
     const acknowledged:string[]=[];
     const state=await idbLoadState();
     const catalogSyncCache = createNormalizedCatalogSyncCache<Awaited<ReturnType<typeof syncNormalizedCatalog>>>();
@@ -203,6 +204,12 @@ export function flushSyncQueue():Promise<{flushed:number;pending:number;synced:b
         };
         let parsed: ParsedSaleQueue;
         try { parsed = JSON.parse(op.payload) as ParsedSaleQueue; } catch { break; }
+        if (!parsed.cloudScope?.shopId?.trim() || !parsed.cloudScope.userId?.trim()) {
+          // Older queue rows have no provable originating Cloud identity. Keep them local;
+          // never replay them into whichever shop happens to be signed in now.
+          blockedLegacyCloudRecord = true;
+          break;
+        }
         const markRetry = async (reason: unknown) => {
           if (!parsed.cloudScope?.shopId || !parsed.cloudScope.userId) return;
           await markCloudRecordSyncRetry('sale', parsed.saleId, 'Offline sale sync', reason,
@@ -306,6 +313,12 @@ export function flushSyncQueue():Promise<{flushed:number;pending:number;synced:b
         };
         let parsed: ParsedPurchaseQueue;
         try { parsed = JSON.parse(op.payload) as ParsedPurchaseQueue; } catch { break; }
+        if (!parsed.cloudScope?.shopId?.trim() || !parsed.cloudScope.userId?.trim()) {
+          // Older queue rows have no provable originating Cloud identity. Keep them local;
+          // never replay them into whichever shop happens to be signed in now.
+          blockedLegacyCloudRecord = true;
+          break;
+        }
         const markRetry = async (reason: unknown) => {
           if (!parsed.cloudScope?.shopId || !parsed.cloudScope.userId) return;
           await markCloudRecordSyncRetry('purchase', parsed.purchaseId, 'Offline GRN sync', reason,
@@ -426,6 +439,12 @@ export function flushSyncQueue():Promise<{flushed:number;pending:number;synced:b
 
     if(acknowledged.length) await idbAcknowledgeQueue(acknowledged);
     const remaining=await idbListQueue();
+    if (blockedLegacyCloudRecord) {
+      if (typeof window !== 'undefined') window.setTimeout(() => window.alert(
+        'Nexfix POS: A pending Sale/GRN has no saved original Cloud shop and user identity. It was kept safely on this PC and was NOT sent to the currently signed-in shop. Sign in to the original Cloud account or contact support to review the pending record.'
+      ), 0);
+      return { flushed, pending: remaining.length, synced: false, conflict: true };
+    }
     const latestState=await idbLoadState();
     if(!latestState) return {flushed,pending:remaining.length,synced:false,conflict:false};
     const snapshotOps=remaining.filter(op=>op.type==='state_write' || op.type==='backup' || op.type==='custom');
