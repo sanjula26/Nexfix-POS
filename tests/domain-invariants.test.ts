@@ -1127,11 +1127,19 @@ test('cloud activity wrapper clears the indicator after success and failure', as
   assert.equal(failedState.lastSuccessOperation, successfulState.lastSuccessOperation);
 });
 
-test('Cloud indicator is green only after confirmed sync, amber while sending, and red otherwise', () => {
+test('Cloud indicator distinguishes sending, retrying, confirmed sync, and failed/not-synced states', () => {
   assert.equal(getCloudSyncIndicatorTone(true, false), 'sending');
-  assert.equal(getCloudSyncIndicatorTone(true, true), 'sending');
+  assert.equal(getCloudSyncIndicatorTone(true, true, true), 'sending');
+  assert.equal(getCloudSyncIndicatorTone(false, false, true), 'retrying');
   assert.equal(getCloudSyncIndicatorTone(false, true), 'synced');
   assert.equal(getCloudSyncIndicatorTone(false, false), 'not-synced');
+});
+
+test('automatic cloud retry is visible while waiting and a manual retry clears the scheduled timer', () => {
+  const syncManagerSource = readFileSync(new URL('../src/lib/syncManager.ts', import.meta.url), 'utf8').replace(/\\r\\n/g, '\\n');
+  assert.ok(syncManagerSource.includes("| 'retrying'"));
+  assert.ok(syncManagerSource.includes("publish({ ...state, status: 'retrying' })"));
+  assert.ok(syncManagerSource.includes("if (retryTimer !== null) {\\n    clearTimeout(retryTimer);"));
 });
 
 test('cloud sync details explain local queue, confirmed transfers, issues and safe retry', () => {
