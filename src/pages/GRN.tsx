@@ -591,7 +591,7 @@ export default function GRN() {
               </p>
             </div>
             <div className="flex items-center gap-3">
-              {formMode === 'receive' && <span className="text-xs text-sub" role="status">{draftSaveStatus === 'saving' ? 'Saving locally…' : draftSaveStatus === 'error' ? 'Save failed — retry required' : workingDraft?.savedAt ? 'Saved locally · ' + new Date(workingDraft.savedAt).toLocaleTimeString() : 'Local recovery ready'}</span>}
+              {formMode === 'receive' && <span className="text-xs text-sub" role="status">{draftSaveStatus === 'saving' ? 'Saving locally…' : draftSaveStatus === 'error' ? 'Save failed — retry required' : workingDraft?.savedAt ? 'Saved locally · ' + new Date(workingDraft.savedAt).toLocaleTimeString() : 'Ready for local auto-save'}</span>}
               {formMode === 'receive' && draftSaveStatus === 'error' && <button className="btn btn-soft !py-1.5 !px-2.5 !text-xs" onClick={() => void persistWorkingDraft()} disabled={actionRunning}>Retry save</button>}
               <button className="btn btn-soft" onClick={() => void closeForm()} disabled={actionRunning}><X size={14} /> Save & Close</button>
             </div>
@@ -871,7 +871,7 @@ export default function GRN() {
                               <Zap size={13} /> Process
                             </button>
                           )}
-                          {p.status === 'pending' && can('act:deleteRecords') && <button className="icon-btn !w-8 !h-8 hover:!text-rose-500" onClick={() => setDeleteId(p.id)} disabled={actionRunning}><Trash2 size={14} /></button>}
+                          {p.status === 'pending' && can('act:deleteRecords') && <button className="icon-btn !w-8 !h-8 hover:!text-rose-500" onClick={() => setDeleteId(p.id)} disabled={actionRunning || !recoveryLoaded || !!recoveryLoadError || !!workingDraft}><Trash2 size={14} /></button>}
                         </div>
                       </td>
                     </tr>
