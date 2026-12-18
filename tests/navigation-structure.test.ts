@@ -23,7 +23,7 @@ test('navigation keeps the task-based groups and quick access destinations', () 
   for (const group of ['Overview', 'Billing', 'Inventory', 'Credit', 'Purchasing & GRN', 'Services', 'Reports & Finance', 'Administration', 'Settings']) {
     assert.ok(layout.includes(`'${group}'`), `missing navigation group ${group}`);
   }
-  for (const path of ['/pos', '/inventory', '/credit-settle', '/grn', '/reports', '/mobile-dashboard']) {
+  for (const path of ['/pos', '/inventory', '/credit-settle', '/grn', '/reports', '/mobile-dashboard', '/settings']) {
     assert.ok(layout.includes(`to: '${path}'`), `missing quick access destination ${path}`);
   }
 });
@@ -76,4 +76,12 @@ test('mobile navigation drawer supports Escape, focus containment, and focus ret
   assert.match(layout, /event\.key === 'Escape'/);
   assert.match(layout, /event\.key !== 'Tab'/);
   assert.match(layout, /trigger\.focus\(\)/);
+});
+
+
+test('Settings is available in Quick Access only through its existing admin-only navigation gate', () => {
+  assert.match(layout, /\{ to: '\/settings', label: 'Settings', icon: Settings, group: 'Settings', adminOnly: true \}/);
+  assert.match(layout, /\{ to: '\/settings', label: 'Settings' \}/);
+  assert.match(layout, /if \(n\.adminOnly\) return user\?\.role === 'admin'/);
+  assert.match(layout, /nav: visible\.find\(n => n\.to === item\.to\)/);
 });
