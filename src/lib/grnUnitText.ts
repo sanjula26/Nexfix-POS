@@ -33,6 +33,7 @@ export function parseGrnUnitIdentifiers(
         return { imei: parts[0] || '', serial: parts.slice(1).join(',').trim() };
       }
       if (tracking.trackImei) return { imei: parts[0] || '' };
-      return { serial: parts[0] || '' };
+      // Serial-only values have no IMEI separator; preserve the entire line.
+      return { serial: line };
     });
 }
