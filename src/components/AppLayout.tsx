@@ -464,7 +464,7 @@ export default function AppLayout() {
   });
   const cloudSyncActive = cloudSyncPresentation.phase === 'syncing';
   const cloudSyncComplete = cloudSyncPresentation.phase === 'synced';
-  const cloudSyncBadgeTone = cloudSyncComplete ? 'synced' : cloudSyncActive ? 'syncing' : 'unsynced';
+  const cloudSyncBadgeTone = cloudSyncComplete ? 'synced' : cloudSyncActive ? 'syncing' : syncManagerState.status === 'retrying' ? 'retrying' : 'unsynced';
   const cloudSyncBadgeLabel = cloudSyncPresentation.badgeLabel;
   const cloudStatusLabel = cloudSyncPresentation.statusLabel;
   const cloudSyncTitle = cloudSyncPresentation.title;
@@ -473,7 +473,7 @@ export default function AppLayout() {
     : null;
   const cloudLastIssue = cloudActivity.lastError || syncManagerState.lastError;
   const showRetryCloudSync = syncManagerState.status !== 'conflict'
-    && (syncManagerState.pending > 0 || syncManagerState.status === 'error');
+    && (syncManagerState.pending > 0 || syncManagerState.status === 'error' || syncManagerState.status === 'retrying');
   const canRetryCloudSync = connectivity === 'online'
     && syncManagerState.status !== 'conflict'
     && syncManagerState.status !== 'syncing'
@@ -679,11 +679,11 @@ export default function AppLayout() {
               aria-controls="nexfix-cloud-sync-details"
               aria-label={`${cloudSyncTitle}. Open cloud sync details`}
               onClick={() => setCloudDetailsOpen(open => !open)}
-              className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-[11px] font-semibold transition-colors focus:outline-none focus:ring-2 focus:ring-violet-500/50 ${cloudSyncBadgeTone === 'synced' ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400' : cloudSyncBadgeTone === 'syncing' ? 'border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300' : 'border-rose-500/30 bg-rose-500/10 text-rose-600 dark:text-rose-400'}`}
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-[11px] font-semibold transition-colors focus:outline-none focus:ring-2 focus:ring-violet-500/50 ${cloudSyncBadgeTone === 'synced' ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400' : cloudSyncBadgeTone === 'syncing' ? 'border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300' : cloudSyncBadgeTone === 'retrying' ? 'border-violet-500/30 bg-violet-500/10 text-violet-700 dark:text-violet-300' : 'border-rose-500/30 bg-rose-500/10 text-rose-600 dark:text-rose-400'}`}
               title={cloudSyncTitle}
             >
-              {cloudSyncActive ? <CloudUpload size={15} className="animate-pulse" /> : cloudSyncComplete ? <CloudCheck size={15} /> : <Cloud size={15} />}
-              <span className={`h-1.5 w-1.5 rounded-full ${cloudSyncBadgeTone === 'synced' ? 'bg-emerald-500' : cloudSyncBadgeTone === 'syncing' ? 'bg-amber-500 animate-pulse' : 'bg-rose-500'}`} />
+              {cloudSyncActive ? <CloudUpload size={15} className="animate-pulse" /> : cloudSyncBadgeTone === 'retrying' ? <RefreshCw size={15} /> : cloudSyncComplete ? <CloudCheck size={15} /> : <Cloud size={15} />}
+              <span className={`h-1.5 w-1.5 rounded-full ${cloudSyncBadgeTone === 'synced' ? 'bg-emerald-500' : cloudSyncBadgeTone === 'syncing' ? 'bg-amber-500 animate-pulse' : cloudSyncBadgeTone === 'retrying' ? 'bg-violet-500' : 'bg-rose-500'}`} />
               <span className="hidden md:inline">{cloudSyncBadgeLabel}</span>
               {syncManagerState.pending > 0 && <span className="num">{syncManagerState.pending}</span>}
             </button>
@@ -745,7 +745,7 @@ export default function AppLayout() {
                       onClick={() => { void runSyncNow(); }}
                       className="shrink-0 rounded-lg border border-violet-500/30 bg-violet-500/10 px-3 py-2 text-[11px] font-bold text-violet-700 transition-colors hover:bg-violet-500/15 disabled:cursor-not-allowed disabled:opacity-40 dark:text-violet-300"
                     >
-                      {syncManagerState.status === 'syncing' || cloudSyncActive ? 'Sending…' : 'Retry sync'}
+                      {syncManagerState.status === 'syncing' || cloudSyncActive ? 'Sending…' : syncManagerState.status === 'retrying' ? 'Retry now' : 'Retry sync'}
                     </button>
                   ) : syncManagerState.status === 'conflict' ? (
                     <span className="text-[10px] font-semibold text-amber-600 dark:text-amber-300">Review conflict first</span>
