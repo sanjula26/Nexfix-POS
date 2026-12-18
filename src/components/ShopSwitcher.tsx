@@ -208,7 +208,7 @@ export default function ShopSwitcher() {
         </div>
         <p className="mt-2 text-xs text-faint">{hasSavedBinding
           ? 'This cloud account does not have access to the shop currently bound to this PC. Sign in with the original shop account. To use a different account, use a separate Windows profile or POS installation until an explicit rebind flow is available. No shop data was switched or uploaded.'
-          : 'This PC can keep using its existing local POS data. Bills and stock changes are saved on this PC only and are not uploaded or synced. Cloud sync stays blocked until the original shop binding is restored or a verified migration is completed. No local data was copied or uploaded.'}</p>
+          : 'This PC can keep using its existing local POS data. Bills and stock changes stay in this PC’s POS database; they are not sent to a different Cloud shop or other POS devices. A separately authorized Google Drive backup may still run under its own Recovery Key and backup settings. Restore the original Cloud shop binding or complete a verified migration before multi-PC Cloud Sync resumes.'}</p>
       </div>
     );
   }
