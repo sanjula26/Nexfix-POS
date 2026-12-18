@@ -25,6 +25,8 @@ test('session lock duration uses alarm-style hour and minute selectors up to 24 
 
 test('idle timeout locks the POS without a competing fixed 30-minute sign-out', () => {
   assert.match(layout, /setSessionLocked\(true\)/);
+  assert.match(layout, /PIN \/ PASSWORD/);
+  assert.match(layout, /Your password or admin unlock PIN/);
   assert.match(app, /Inactivity is handled by AppLayout's configurable lock overlay/);
   assert.doesNotMatch(app, /IDLE_LIMIT/);
   assert.doesNotMatch(app, /lastActivity >= IDLE_LIMIT/);
