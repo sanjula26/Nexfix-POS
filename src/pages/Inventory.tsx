@@ -525,6 +525,7 @@ export default function Inventory() {
         </table>
         <footer>Customer-safe price list · Purchase cost and margin are not included · {state.settings.phone || ''}</footer>
       </section>
+      {!shopId && <div className="rounded-xl border border-amber-300 bg-amber-50 text-amber-900 px-4 py-3 text-sm mb-4">Local-only mode: quantities below come from this PC’s saved POS data. Product edits and stock changes stay on this PC and will not sync to Cloud until the original shop binding is restored or a verified migration is completed.</div>}
       <div className="flex flex-wrap items-start justify-between gap-4 mb-6">
         <div>
           <Badge tone="blue" className="uppercase mb-2"><Layers size={11} /> Stock Control</Badge>
