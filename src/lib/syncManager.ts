@@ -5,6 +5,7 @@ export type SyncManagerStatus =
   | 'idle'
   | 'offline'
   | 'syncing'
+  | 'retrying'
   | 'synced'
   | 'conflict'
   | 'error';
@@ -61,6 +62,10 @@ export async function runSyncNow(): Promise<SyncManagerState> {
     return state;
   }
 
+  if (retryTimer !== null) {
+    clearTimeout(retryTimer);
+    retryTimer = null;
+  }
   syncing = true;
   publish({ ...state, status: 'syncing', lastError: null });
   try {
@@ -101,6 +106,7 @@ function scheduleRetry(): void {
   if (retryTimer !== null || getConnectivity() === 'offline') return;
   retryAttempt = Math.min(retryAttempt + 1, 6);
   const delayMs = Math.min(60000, 2000 * 2 ** (retryAttempt - 1));
+  publish({ ...state, status: 'retrying' });
   retryTimer = setTimeout(() => {
     retryTimer = null;
     void runSyncNow();
