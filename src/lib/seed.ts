@@ -116,6 +116,7 @@ const emptyState = (): POSState => {
       invoiceTitle: 'INVOICE', invoiceSubtitle: 'COMPUTER & PHONE SHOP', invoiceCurrency: 'Rs.', invoiceTaxLabel: 'Tax',
       invoiceTerms: 'Warranty and return conditions are subject to the shop policy.\nKeep this invoice for warranty and future reference.',
       invoiceFooter: 'Thank you for your purchase!', invoiceShowTax: true, taxRegistrationNo: '', invoicePlaceOfSupply: '',
+      securityIdleLockEnabled: true, securityIdleMinutes: 10,
     },
     permissions: { admin: adminPermissions, cashier: { ...DEFAULT_ROLE_PERMISSIONS.cashier }, manager: { ...DEFAULT_ROLE_PERMISSIONS.manager }, technician: { ...DEFAULT_ROLE_PERMISSIONS.technician } },
     counters: { bill: 0, po: 0, ex: 0, job: 0, quote: 0, claim: 0 },

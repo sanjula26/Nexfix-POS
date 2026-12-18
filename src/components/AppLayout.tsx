@@ -74,6 +74,7 @@ const QUICK_ACCESS = [
   { to: '/credit-settle', label: 'Credit' },
   { to: '/grn', label: 'GRN' },
   { to: '/reports', label: 'Reports' },
+  { to: '/settings', label: 'Settings' },
 ];
 
 const TITLES: [RegExp, string][] = [
@@ -682,9 +683,10 @@ export default function AppLayout() {
   }, [user?.id]);
 
   useEffect(() => {
-    if (!user) return;
+    if (!user || state.settings.securityIdleLockEnabled === false) return;
+    lastActivityRef.current = Date.now();
     const configured = Number(state.settings.securityIdleMinutes);
-    const minutes = Number.isFinite(configured) ? Math.min(120, Math.max(1, configured)) : 10;
+    const minutes = Number.isFinite(configured) ? Math.min(1440, Math.max(1, configured)) : 10;
     const timeoutMs = minutes * 60 * 1000;
     const markActivity = () => { if (!sessionLocked) lastActivityRef.current = Date.now(); };
     const events = ['pointerdown', 'keydown', 'touchstart', 'mousemove', 'wheel'];
@@ -700,7 +702,7 @@ export default function AppLayout() {
       events.forEach(event => window.removeEventListener(event, markActivity));
       window.clearInterval(timer);
     };
-  }, [user?.id, state.settings.securityIdleMinutes, sessionLocked]);
+  }, [user?.id, state.settings.securityIdleLockEnabled, state.settings.securityIdleMinutes, sessionLocked]);
 
   const unlockSecondsLeft = Math.max(0, Math.ceil((unlockLockedUntil - unlockNow) / 1000));
 
@@ -918,8 +920,8 @@ export default function AppLayout() {
             <div className="mx-auto mb-4 grid h-14 w-14 place-items-center rounded-2xl bg-violet-500/10 text-violet-500"><LockKeyhole size={25} /></div>
             <h2 className="text-center text-xl font-black text-ink">POS locked</h2>
             <p className="mt-2 text-center text-sm text-sub">The POS was locked after inactivity. Your current sale and offline work remain open.</p>
-            <label className="mt-6 block"><span className="mb-2 block text-[10px] font-bold tracking-[0.18em] text-sub">PASSWORD</span>
-              <input autoFocus type="password" value={unlockCredential} onChange={e => { setUnlockCredential(e.target.value); setUnlockError(''); }} className="input w-full" autoComplete="current-password" placeholder="Current password or admin unlock password" disabled={unlockSecondsLeft > 0} />
+            <label className="mt-6 block"><span className="mb-2 block text-[10px] font-bold tracking-[0.18em] text-sub">PIN / PASSWORD</span>
+              <input autoFocus type="password" value={unlockCredential} onChange={e => { setUnlockCredential(e.target.value); setUnlockError(''); }} className="input w-full" autoComplete="current-password" placeholder="Your password or admin unlock PIN" disabled={unlockSecondsLeft > 0} />
             </label>
             {unlockError && <div className="mt-3 rounded-xl border border-rose-400/30 bg-rose-500/10 px-3 py-2.5 text-xs text-rose-600 dark:text-rose-300">{unlockError}</div>}
             <button type="submit" disabled={unlockBusy || !unlockCredential || unlockSecondsLeft > 0} className="mt-5 w-full rounded-xl bg-gradient-to-r from-violet-600 to-indigo-600 px-4 py-3 text-sm font-extrabold text-white disabled:opacity-50">{unlockBusy ? 'Unlocking…' : unlockSecondsLeft > 0 ? `Locked — ${unlockSecondsLeft}s` : 'Unlock POS'}</button>

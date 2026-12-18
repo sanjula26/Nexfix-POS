@@ -70,27 +70,18 @@ function SessionSecurity() {
     const freshLogin = previousUserId.current === null;
     previousUserId.current = user.id;
     const SESSION_STARTED = 'nexfix_session_started_v1';
-    const IDLE_LIMIT = 30 * 60 * 1000;
     const REMEMBER_LIMIT = 30 * 24 * 60 * 60 * 1000;
     let startedAt = Number(localStorage.getItem(SESSION_STARTED) || 0);
     if (!startedAt || freshLogin) { startedAt = Date.now(); localStorage.setItem(SESSION_STARTED, String(startedAt)); }
-    let idleTimer: number | undefined;
-    let lastActivity = Date.now();
-    const resetIdle = () => {
-      lastActivity = Date.now();
-      if (idleTimer) clearTimeout(idleTimer);
-      idleTimer = window.setTimeout(() => { if (Date.now() - lastActivity >= IDLE_LIMIT) signOut(); }, IDLE_LIMIT);
-    };
-    const events = ['pointerdown', 'keydown', 'touchstart', 'mousemove', 'scroll'];
-    events.forEach(event => window.addEventListener(event, resetIdle));
-    resetIdle();
-    // Never auto-signOut sooner than 5 minutes (avoids race right after login)
-    const rememberTimer = window.setTimeout(() => signOut(), Math.max(5 * 60 * 1000, REMEMBER_LIMIT - Math.max(0, Date.now() - startedAt)));
-    return () => {
-      if (idleTimer) clearTimeout(idleTimer);
-      window.clearTimeout(rememberTimer);
-      events.forEach(event => window.removeEventListener(event, resetIdle));
-    };
+
+    // Inactivity is handled by AppLayout's configurable lock overlay. Do not
+    // sign out here: that would override the selected lock time and could
+    // close an active POS session instead of simply locking the screen.
+    const rememberTimer = window.setTimeout(
+      () => signOut(),
+      Math.max(5 * 60 * 1000, REMEMBER_LIMIT - Math.max(0, Date.now() - startedAt)),
+    );
+    return () => window.clearTimeout(rememberTimer);
   }, [user, signOut]);
   return null;
 }

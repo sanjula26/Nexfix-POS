@@ -353,6 +353,7 @@ export default function Settings() {
       receiptFooter: rest.receiptFooter || '', taxDefault: rest.taxDefault ?? 0, lowStockDefault: rest.lowStockDefault ?? 5,
       exchangeDays: rest.exchangeDays ?? 7, openingFloat: rest.openingFloat ?? 0, loyaltyPointsPerRs: rest.loyaltyPointsPerRs ?? 0.001, loyaltyPointValue: rest.loyaltyPointValue ?? 20, whatsappReceipts: rest.whatsappReceipts !== false,
       categories: rest.categories, brands: rest.brands, repairWarrantyDays: rest.repairWarrantyDays,
+      securityIdleLockEnabled: rest.securityIdleLockEnabled !== false,
       securityIdleMinutes: rest.securityIdleMinutes ?? 10,
       invoiceTitle: rest.invoiceTitle || 'INVOICE', invoiceSubtitle: rest.invoiceSubtitle || rest.tagline || 'COMPUTER & PHONE SHOP',
       invoiceCurrency: rest.invoiceCurrency || 'Rs.', invoiceTaxLabel: rest.invoiceTaxLabel || 'Tax',
@@ -590,9 +591,9 @@ export default function Settings() {
       invoiceSubtitle: s.invoiceSubtitle || f.invoiceSubtitle, invoiceCurrency: s.invoiceCurrency || f.invoiceCurrency,
       invoiceTaxLabel: s.invoiceTaxLabel || f.invoiceTaxLabel, invoiceTerms: s.invoiceTerms ?? f.invoiceTerms,
       invoiceFooter: s.invoiceFooter || f.invoiceFooter, invoiceShowTax: s.invoiceShowTax !== false,
-      taxRegistrationNo: s.taxRegistrationNo ?? f.taxRegistrationNo, invoicePlaceOfSupply: s.invoicePlaceOfSupply ?? f.invoicePlaceOfSupply, receiptLogoDataUrl: s.receiptLogoDataUrl || '', securityIdleMinutes: s.securityIdleMinutes ?? f.securityIdleMinutes,
+      taxRegistrationNo: s.taxRegistrationNo ?? f.taxRegistrationNo, invoicePlaceOfSupply: s.invoicePlaceOfSupply ?? f.invoicePlaceOfSupply, receiptLogoDataUrl: s.receiptLogoDataUrl || '', securityIdleLockEnabled: s.securityIdleLockEnabled !== false, securityIdleMinutes: s.securityIdleMinutes ?? f.securityIdleMinutes,
     }));
-  }, [state.settings.shopName, state.settings.phone, state.settings.email, state.settings.invoiceTitle, state.settings.invoiceTerms, state.settings.receiptLogoDataUrl]);
+  }, [state.settings.shopName, state.settings.phone, state.settings.email, state.settings.invoiceTitle, state.settings.invoiceTerms, state.settings.receiptLogoDataUrl, state.settings.securityIdleLockEnabled, state.settings.securityIdleMinutes]);
 
   const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
     setForm(f => ({ ...f, [k]: e.target.type === 'number' ? Number(e.target.value) || 0 : e.target.value }));
@@ -641,11 +642,11 @@ export default function Settings() {
     if (!Number.isFinite(openingFloat) || openingFloat < 0) return setBackupMsg('Opening float cannot be negative');
     if (!Number.isFinite(loyaltyPointsPerRs) || loyaltyPointsPerRs < 0 || loyaltyPointsPerRs > 10) return setBackupMsg('Loyalty points per Rs must be between 0 and 10');
     if (!Number.isFinite(loyaltyPointValue) || loyaltyPointValue < 0) return setBackupMsg('Loyalty point value cannot be negative');
-    if (!Number.isFinite(securityIdleMinutes) || !Number.isInteger(securityIdleMinutes) || securityIdleMinutes < 1 || securityIdleMinutes > 120) return setBackupMsg('Idle lock must be between 1 and 120 minutes');
+    if (!Number.isFinite(securityIdleMinutes) || !Number.isInteger(securityIdleMinutes) || securityIdleMinutes < 1 || securityIdleMinutes > 1440) return setBackupMsg('Idle lock must be between 1 minute and 24 hours');
     const promotions = (form.promotions || []).map(p => ({ ...p, name: p.name.trim(), category: p.category.trim(), discountPct: Number(p.discountPct) }));
     if (promotions.some(p => !p.name || !p.category || !Number.isFinite(p.discountPct) || p.discountPct <= 0 || p.discountPct > 100 || (p.startDate && p.endDate && p.endDate < p.startDate))) return setBackupMsg('Check promotion name, category, discount (1–100%) and dates');
     setBackupMsg('');
-    const nextSettings = { ...form, taxDefault, lowStockDefault, exchangeDays, openingFloat, loyaltyPointsPerRs, loyaltyPointValue, securityIdleMinutes, promotions };
+    const nextSettings = { ...form, taxDefault, lowStockDefault, exchangeDays, openingFloat, loyaltyPointsPerRs, loyaltyPointValue, securityIdleLockEnabled: form.securityIdleLockEnabled !== false, securityIdleMinutes, promotions };
     // updateSettings() owns the authenticated Drive metadata sync. Do not
     // call syncShopMetadataToGoogleDrive(nextSettings) here: nextSettings is
     // the Settings object itself, not { settings: nextSettings }, and sending
@@ -1220,11 +1221,37 @@ export default function Settings() {
           </div>
 
           <div className="card p-6 border border-sky-500/20">
-            <h3 className="font-bold text-ink flex items-center gap-2 mb-2"><span className="w-8 h-8 rounded-lg bg-sky-500/10 text-sky-500 flex items-center justify-center"><Lock size={15} /></span>Session Security</h3>
-            <p className="text-xs text-faint mb-4">Automatically lock the POS after inactivity. The current cart and offline data remain in memory; unlocking requires the current user's password, or the admin unlock password for an administrator.</p>
-            <Field label="Idle lock (minutes)" hint="1–120 minutes. Default is 10 minutes.">
-              <input type="number" min={1} max={120} className="input max-w-[180px]" value={form.securityIdleMinutes} onChange={num('securityIdleMinutes')} />
-            </Field>
+            <div className="flex items-center justify-between gap-3 mb-2">
+              <h3 className="font-bold text-ink flex items-center gap-2"><span className="w-8 h-8 rounded-lg bg-sky-500/10 text-sky-500 flex items-center justify-center"><Lock size={15} /></span>Session Security</h3>
+              <span className={form.securityIdleLockEnabled ? 'text-xs font-bold text-emerald-600 dark:text-emerald-400' : 'text-xs font-bold text-faint'}>{form.securityIdleLockEnabled ? 'ON' : 'OFF'}</span>
+            </div>
+            <p className="text-xs text-faint mb-4">When enabled, the POS locks after the selected period without activity. Your current sale and offline work stay open. Unlock with the current user's password or the administrator unlock password.</p>
+            <label className="flex items-center justify-between gap-3 rounded-xl border border-line bg-raised px-4 py-3 mb-4 cursor-pointer">
+              <span className="text-sm font-semibold text-ink">Automatic screen lock</span>
+              <Toggle checked={form.securityIdleLockEnabled !== false} onChange={enabled => setForm(current => ({ ...current, securityIdleLockEnabled: enabled }))} />
+            </label>
+            <fieldset disabled={form.securityIdleLockEnabled === false} className="space-y-2 disabled:opacity-50">
+              <legend className="text-[11px] font-bold uppercase tracking-wider text-sub mb-2">Lock after inactivity</legend>
+              <div className="grid grid-cols-2 gap-3 max-w-sm">
+                <Field label="Hours">
+                  <select className="input w-full" value={Math.floor(Number(form.securityIdleMinutes || 0) / 60)} onChange={event => {
+                    const hours = Math.max(0, Math.min(24, Number(event.target.value) || 0));
+                    setForm(current => ({ ...current, securityIdleMinutes: hours === 24 ? 1440 : hours * 60 + (Number(current.securityIdleMinutes || 0) % 60) }));
+                  }}>
+                    {Array.from({ length: 25 }, (_, hour) => <option key={hour} value={hour}>{String(hour).padStart(2, '0')}</option>)}
+                  </select>
+                </Field>
+                <Field label="Minutes">
+                  <select className="input w-full" disabled={Math.floor(Number(form.securityIdleMinutes || 0) / 60) === 24} value={Number(form.securityIdleMinutes || 0) % 60} onChange={event => {
+                    const minutes = Math.max(0, Math.min(59, Number(event.target.value) || 0));
+                    setForm(current => ({ ...current, securityIdleMinutes: Math.min(1440, Math.floor(Number(current.securityIdleMinutes || 0) / 60) * 60 + minutes) }));
+                  }}>
+                    {Array.from({ length: 60 }, (_, minute) => <option key={minute} value={minute}>{String(minute).padStart(2, '0')}</option>)}
+                  </select>
+                </Field>
+              </div>
+              <p className="text-[11px] text-faint">Choose hours and minutes like an alarm. Range: 00:01 to 24:00. Default: 00:10.</p>
+            </fieldset>
           </div>
 
           <div className="card p-6 border border-emerald-500/20">
