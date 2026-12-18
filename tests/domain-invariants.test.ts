@@ -35,6 +35,7 @@ import {
   cacheBranchStock,
   cacheBranchStockProduct,
   getCachedBranchStock,
+  getPOSBranchId,
   isBranchStockCacheReady,
   isLocalMainStockReady,
   shouldReadBranchStockProductFallback,
@@ -209,6 +210,12 @@ test('cloud-bound POS cannot use legacy local-main stock before branch resolutio
   assert.equal(isLocalMainStockReady('shop-1', true), false, 'multi-branch cloud shops must never fall back to aggregate stock');
   assert.equal(isLocalMainStockReady('', true), false, 'a multi-branch local cache must not use the local-main sentinel');
   assert.equal(isLocalMainStockReady('', false), true, 'legacy local-only single-branch mode remains available');
+});
+
+test('POS branch resolution ignores stale configured branches without a Cloud shop binding', () => {
+  assert.equal(getPOSBranchId('', 'branch-from-previous-shop'), 'local-main');
+  assert.equal(getPOSBranchId('   ', 'branch-from-previous-shop'), 'local-main');
+  assert.equal(getPOSBranchId('shop-1', 'branch-1'), 'branch-1');
 });
 
 test('unbound local POS uses its own stock and never borrows stale Cloud branch cache', () => {
