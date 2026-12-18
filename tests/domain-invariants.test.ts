@@ -675,8 +675,8 @@ test('GRN tracked identifier text supports IMEI-only, Serial-only and empty line
     [{ imei: '860000000000003' }, { imei: '860000000000004' }],
   );
   assert.deepEqual(
-    parseGrnUnitIdentifiers('SERIAL-A\r\nSERIAL-B', { trackImei: false, trackSerial: true }),
-    [{ serial: 'SERIAL-A' }, { serial: 'SERIAL-B' }],
+    parseGrnUnitIdentifiers('SERIAL-A, REV 2\r\nSERIAL-B', { trackImei: false, trackSerial: true }),
+    [{ serial: 'SERIAL-A, REV 2' }, { serial: 'SERIAL-B' }],
   );
 });
 
