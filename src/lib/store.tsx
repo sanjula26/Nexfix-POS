@@ -25,6 +25,7 @@ import { calculateDayEndTotals } from './dayEnd';
 import { addInventoryUnitsAtomic, deleteInventoryUnitAtomic, adjustBranchStockAtomic, completeSaleAtomic, ensureCloudShop, refreshCloudBranchStock, getCloudBranchStockQuantity, resolveCloudSalesmanId, registerTradeInAtomic, syncNormalizedCatalog, ensureCloudCustomerForSale, processSaleReturnAtomic, processPurchaseReturnAtomic, processRepairDeliveryAtomic, resolveSaleReturnLines, requestSaleReversal, approveSaleReversal, rejectSaleReversal, listSaleReversalRequests, receivePurchaseAtomic, getCloudShopId, resolveCloudBranchId } from './cloudSync';
 import { supabase, supabaseConfigured } from './supabase';
 import { getCachedBranchStock, invalidateCachedBranchStockProduct, isStaleBranchStockConflict, hasCachedBranchStock, hasMultipleCachedBranches, applyBranchStockDeltas, getDefaultBranchId, getPOSBranchId, shouldReadBranchStockProductFallback } from './branchStock';
+import { isCloudBranchStockScoped, resolvePosAvailableStock } from './posStockScope';
 import { getCommittedSaleWarrantyMonths, normalizeWarrantyMonths } from './receiptBranding';
 
 
@@ -1066,8 +1067,8 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
       return false;
     }
     const shopId = getCloudShopId();
-    const selectedBranchId = getPOSBranchId(getCloudShopId(), stateRef.current.settings.branchId);
-    const multipleBranches = hasMultipleCachedBranches(shopId);
+    const selectedBranchId = shopId ? getPOSBranchId(shopId, stateRef.current.settings.branchId) : 'local-main';
+    const multipleBranches = Boolean(shopId) && hasMultipleCachedBranches(shopId);
     const defaultBranchId = getDefaultBranchId(shopId) || 'local-main';
     const targetBranchId = selectedBranchId === 'local-main' ? defaultBranchId : selectedBranchId;
     let stockDelta = normalized.stock - (current?.stock || 0);
@@ -1081,8 +1082,8 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
         pushAudit('DENIED', 'Product', 'Another stock adjustment is in progress. Please wait before changing stock.');
         return false;
       }
-      const branchBound = selectedBranchId !== 'local-main';
-      const branchCacheReady = targetBranchId !== 'local-main' && hasCachedBranchStock(targetBranchId);
+      const branchBound = isCloudBranchStockScoped(shopId, selectedBranchId);
+      const branchCacheReady = isCloudBranchStockScoped(shopId, targetBranchId) && hasCachedBranchStock(targetBranchId);
       if (branchBound) {
         const cachedQty = getCachedBranchStock(targetBranchId, normalized.id);
         if (!branchCacheReady || (exists && cachedQty === null) || (cachedQty !== null && cachedQty + stockDelta < 0)) {
@@ -1094,7 +1095,7 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
       let cacheApplied = false;
       const adjustmentId = uid();
       try {
-        if (exists && supabaseConfigured && getConnectivity() === 'online') {
+        if (exists && shopId && supabaseConfigured && getConnectivity() === 'online') {
           const shop = await ensureCloudShop('Nexfix Shop');
           if (!shop.ok || !shop.shopId) {
             pushAudit('DENIED', 'Product', 'Blocked stock edit: ' + (shop.error || 'Cloud shop is unavailable.'));
@@ -1121,7 +1122,7 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
           if (shouldReadBranchStockProductFallback(refreshed)) {
             try { await getCloudBranchStockQuantity(shop.shopId, targetBranchId, normalized.id); } catch { /* next editor open will re-read */ }
           }
-        } else if (exists && supabaseConfigured) {
+        } else if (exists && shopId && supabaseConfigured) {
           if (branchCacheReady) {
             if (applyBranchStockDeltas(targetBranchId, { [normalized.id]: stockDelta })) cacheApplied = true;
             else if (branchBound) {
@@ -1153,7 +1154,7 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
       } finally {
         stockAdjustmentLockRef.current = false;
       }
-    } else if (!exists && selectedBranchId !== 'local-main') {
+    } else if (!exists && isCloudBranchStockScoped(shopId, selectedBranchId)) {
       if (!hasCachedBranchStock(selectedBranchId)) {
         pushAudit('DENIED', 'Product', 'Blocked initial stock because default-branch stock is missing. Connect online and refresh branch data.');
         return false;
@@ -1180,7 +1181,7 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
     // stay local until some later sale/GRN triggered a full catalog sync. Sync
     // the saved metadata promptly when this is an online cloud admin/manager;
     // syncNormalizedCatalog reconciles metadata but keeps cloud stock authoritative.
-    if (exists && stockDelta === 0 && supabaseConfigured
+    if (exists && stockDelta === 0 && shopId && supabaseConfigured
       && getConnectivity() === 'online' && (user.role === 'admin' || user.role === 'manager')) {
       try {
         const shop = await ensureCloudShop('Nexfix Shop');
@@ -1238,14 +1239,14 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
     if (!p || !Number.isFinite(p.stock) || p.stock + amount < 0) { pushAudit('DENIED', 'Product', `Blocked stock adjustment below zero for ${id}`); return false; }
     const adjustmentId = uid();
     const shopId = getCloudShopId();
-    const selectedBranchId = getPOSBranchId(getCloudShopId(), stateRef.current.settings.branchId);
-    if (hasMultipleCachedBranches(shopId) && selectedBranchId === 'local-main') {
+    const selectedBranchId = shopId ? getPOSBranchId(shopId, stateRef.current.settings.branchId) : 'local-main';
+    if (shopId && hasMultipleCachedBranches(shopId) && selectedBranchId === 'local-main') {
       pushAudit('DENIED', 'Product', 'Blocked stock adjustment because this POS is not assigned to an active branch.');
       return false;
     }
     const targetBranchId = selectedBranchId === 'local-main' ? (getDefaultBranchId(shopId) || 'local-main') : selectedBranchId;
-    const branchBound = selectedBranchId !== 'local-main';
-    const branchCacheReady = targetBranchId !== 'local-main' && hasCachedBranchStock(targetBranchId);
+    const branchBound = isCloudBranchStockScoped(shopId, selectedBranchId);
+    const branchCacheReady = isCloudBranchStockScoped(shopId, targetBranchId) && hasCachedBranchStock(targetBranchId);
     if (branchBound) {
       const cachedQty = getCachedBranchStock(targetBranchId, id);
       const serverVerifiedEdit = expectedBranchQty !== undefined;
@@ -1258,7 +1259,7 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
       }
     }
 
-    if (supabaseConfigured && getConnectivity() === 'online') {
+    if (shopId && supabaseConfigured && getConnectivity() === 'online') {
       const shop = await ensureCloudShop('Nexfix Shop');
       if (!shop.ok || !shop.shopId) {
         pushAudit('DENIED', 'Product', 'Blocked stock adjustment: ' + (shop.error || 'Cloud shop is unavailable; stock was not changed.'));
@@ -1287,7 +1288,7 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
         // Fall back to a single authoritative row read only when the full refresh failed.
         try { await getCloudBranchStockQuantity(shop.shopId, targetBranchId, id); } catch { /* the next editor open will re-read */ }
       }
-    } else if (supabaseConfigured) {
+    } else if (shopId && supabaseConfigured) {
       let cacheApplied = false;
       if (branchCacheReady) {
         if (applyBranchStockDeltas(targetBranchId, { [id]: amount })) cacheApplied = true;
@@ -1603,27 +1604,32 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
       pushAudit('DENIED', 'Sale', 'Blocked sale containing an inactive or missing product');
       return null;
     }
-    const selectedBranchId = getPOSBranchId(getCloudShopId(), state.settings.branchId);
     const shopIdForBranch = getCloudShopId();
+    const selectedBranchId = shopIdForBranch ? getPOSBranchId(shopIdForBranch, state.settings.branchId) : 'local-main';
     if (hasMultipleCachedBranches(shopIdForBranch) && selectedBranchId === 'local-main') {
       pushAudit('DENIED', 'Sale', 'Blocked sale because the shop default branch is unavailable on this POS.');
       return null;
     }
     const defaultBranchId = getDefaultBranchId(shopIdForBranch) || 'local-main';
-    const todaySession = state.sessions.find(x => x.cashierId === user.id && x.date === dkey(new Date()) && ((x.branchId || 'local-main') === selectedBranchId || ((x.branchId || 'local-main') === 'local-main' && selectedBranchId === defaultBranchId)));
+    const todaysSessions = state.sessions.filter(x => x.cashierId === user.id && x.date === dkey(new Date()));
+    const matchingSession = todaysSessions.find(x => (x.branchId || 'local-main') === selectedBranchId || ((x.branchId || 'local-main') === 'local-main' && selectedBranchId === defaultBranchId));
+    const localOnlyOpenSessions = !shopIdForBranch ? todaysSessions.filter(x => !x.closed) : [];
+    const todaySession = matchingSession || (localOnlyOpenSessions.length === 1 ? localOnlyOpenSessions[0] : undefined);
     if (!todaySession || todaySession.closed) {
       pushAudit('DENIED', 'Sale', 'Blocked sale because today\'s cash session is not open or is already closed');
       return null;
     }
     const s = state;
-    if (selectedBranchId !== 'local-main' && !hasCachedBranchStock(selectedBranchId)) {
+    if (isCloudBranchStockScoped(shopIdForBranch, selectedBranchId) && !hasCachedBranchStock(selectedBranchId)) {
       pushAudit('DENIED', 'Sale', 'Blocked offline sale because this branch stock cache is missing. Connect online and open Settings to refresh branch stock.');
       return null;
     }
-    const availableForBranch = (product: Product) => {
-      if (selectedBranchId === 'local-main') return product.stock;
-      return getCachedBranchStock(selectedBranchId, product.id) ?? 0;
-    };
+    const availableForBranch = (product: Product) => resolvePosAvailableStock(
+      shopIdForBranch,
+      selectedBranchId,
+      product.stock,
+      selectedBranchId === 'local-main' ? null : getCachedBranchStock(selectedBranchId, product.id),
+    ) ?? 0;
     const saleLines = applyCategoryPromotions(input.lines, s.products, s.settings);
     const items: SaleItem[] = [];
     const tradeIn = input.tradeIn;
@@ -1763,7 +1769,7 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
     const saleEventIso = saleEventTime.toISOString();
     const businessTimezone = s.settings.businessTimezone || DEFAULT_BUSINESS_TIMEZONE;
     const sale: Sale = {
-      id: input._saleId || uid(), branchId: getPOSBranchId(getCloudShopId(), stateRef.current.settings.branchId), billNo, date: saleEventIso,
+      id: input._saleId || uid(), branchId: !shopIdForBranch && todaySession ? (todaySession.branchId || 'local-main') : selectedBranchId, billNo, date: saleEventIso,
       businessDate: businessDateKey(saleEventTime, businessTimezone), businessTimezone,
       clientCreatedAt: saleEventIso, clientTimezone: getClientTimeZone(),
       timeSource: 'offline_device_unverified', clockAnomalyDetected: clockAnomalyDetectedRef.current,
@@ -1800,7 +1806,7 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
     const productsAfterTradeIn = tradeInUnit
       ? updatedProducts.map(p => p.id === tradeInUnit.productId ? { ...p, stock: p.stock + 1 } : p)
       : updatedProducts;
-    if (selectedBranchId !== 'local-main') {
+    if (isCloudBranchStockScoped(shopIdForBranch, selectedBranchId)) {
       const deltas: Record<string, number> = {};
       for (const nextProduct of productsAfterTradeIn) {
         const previous = s.products.find(product => product.id === nextProduct.id);
@@ -1884,7 +1890,9 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
       const targetBranchId = effectiveBranch(branchId);
       const today = dkey(new Date());
       const todaysSessions = sessionState.sessions.filter(session => session.cashierId === user.id && session.date === today);
-      const todaySession = todaysSessions.find(session => effectiveBranch(session.branchId) === targetBranchId);
+      const matchingSession = todaysSessions.find(session => effectiveBranch(session.branchId) === targetBranchId);
+      const localOnlyOpenSessions = !getCloudShopId() ? todaysSessions.filter(session => !session.closed) : [];
+      const todaySession = matchingSession || (localOnlyOpenSessions.length === 1 ? localOnlyOpenSessions[0] : undefined);
       if (!todaySession) {
         pushAudit('DENIED', 'Sale', 'Blocked sale because no open cash session matches the resolved POS branch');
         if (todaysSessions.length) {
@@ -1895,6 +1903,15 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
       if (todaySession.closed) throw new Error('Today\'s cash drawer is closed for the assigned branch. Open a new session before selling.');
     };
 
+    // Existing local data without its original shop binding is local-only.
+    // Never queue or upload this sale under whichever Cloud account is signed in.
+    if (!getCloudShopId()) {
+      assertOpenSessionForBranch('local-main');
+      const localSale = completeSale(input);
+      if (!localSale) throw new Error('Local sale was not completed. Check the open cashier session, available stock, IMEI/serial selections, and payment details.');
+      pushAudit('WARNING', 'Sale', 'Bill ' + localSale.billNo + ' was saved on this PC only. Cloud sync remains blocked until the original shop binding is restored or a verified migration is completed.');
+      return localSale;
+    }
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
       const localBranchId = getPOSBranchId(getCloudShopId(), stateRef.current.settings.branchId);
       if (hasMultipleCachedBranches(getCloudShopId()) && localBranchId === 'local-main') {
@@ -2680,8 +2697,8 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
       return { ok: false, error: 'You do not have permission to manage purchases.' };
     }
     const shopId = getCloudShopId();
-    const selectedBranchId = getPOSBranchId(getCloudShopId(), stateRef.current.settings.branchId);
-    const multipleBranches = hasMultipleCachedBranches(shopId);
+    const selectedBranchId = shopId ? getPOSBranchId(shopId, stateRef.current.settings.branchId) : 'local-main';
+    const multipleBranches = Boolean(shopId) && hasMultipleCachedBranches(shopId);
     const defaultBranchId = getDefaultBranchId(shopId) || 'local-main';
     const effectiveBranch = (branchId?: string) => !branchId || branchId === 'local-main' ? defaultBranchId : branchId;
     if (multipleBranches && selectedBranchId === 'local-main') {
@@ -2706,7 +2723,7 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
     purchaseReceiveLockRef.current = true;
     try {
       const online = getConnectivity() === 'online';
-      const cloudEnabled = supabaseConfigured;
+      const cloudEnabled = Boolean(shopId) && supabaseConfigured;
       const shop = cloudEnabled && online ? await ensureCloudShop('Nexfix Shop') : { ok: false as const };
 
       if (cloudEnabled && online) {
@@ -3572,10 +3589,10 @@ const deletePurchase = useCallback((id: string) => {
   /* ---------------- units (IMEI / serial) ---------------- */
   const saveUnit = useCallback(async (u: InventoryUnit): Promise<boolean> => {
     const shopId = getCloudShopId();
-    const selectedBranchId = getPOSBranchId(getCloudShopId(), stateRef.current.settings.branchId);
+    const selectedBranchId = shopId ? getPOSBranchId(shopId, stateRef.current.settings.branchId) : 'local-main';
     const defaultBranchId = getDefaultBranchId(shopId) || 'local-main';
     const effectiveBranch = (branchId?: string) => !branchId || branchId === 'local-main' ? defaultBranchId : branchId;
-    if (hasMultipleCachedBranches(shopId) && selectedBranchId === 'local-main') {
+    if (shopId && hasMultipleCachedBranches(shopId) && selectedBranchId === 'local-main') {
       pushAudit('DENIED', 'Unit', 'Blocked unit save because this POS is not assigned to an active branch.');
       return false;
     }
@@ -3606,7 +3623,7 @@ const deletePurchase = useCallback((id: string) => {
       pushAudit('DENIED', 'Unit', 'Blocked unit product reassignment');
       return false;
     }
-    if (existingUnit && effectiveBranch(existingUnit.branchId) !== targetBranchId) {
+    if (shopId && existingUnit && effectiveBranch(existingUnit.branchId) !== targetBranchId) {
       pushAudit('DENIED', 'Unit', 'Blocked editing a unit from another branch. Use a stock transfer to move units between branches.');
       return false;
     }
@@ -3633,7 +3650,7 @@ const deletePurchase = useCallback((id: string) => {
     let productStocks: Record<string, number> | undefined;
     let insertedCount: number | undefined;
 
-    if (supabaseConfigured && getConnectivity() === 'online') {
+    if (shopId && supabaseConfigured && getConnectivity() === 'online') {
       const shop = await ensureCloudShop('Nexfix Shop');
       if (!shop.ok || !shop.shopId) {
         pushAudit('DENIED', 'Unit', 'Tracked unit was not saved: ' + (shop.error || 'Cloud shop is unavailable.'));
@@ -3665,7 +3682,7 @@ const deletePurchase = useCallback((id: string) => {
           cacheIncremented = true;
         }
       }
-      if (supabaseConfigured) {
+      if (shopId && supabaseConfigured) {
         try {
           await queueInventoryUnitsAdd({ shopId: shopId || undefined, branchId: targetBranchId, deviceId: getMachineIdentity().id, units: [normalized], newUnitIds, operationId: uid() });
         } catch (error) {
@@ -3693,10 +3710,10 @@ const deletePurchase = useCallback((id: string) => {
 
   const saveUnitsBulk = useCallback(async (newUnits: InventoryUnit[], catalogProducts: Product[] = []): Promise<{ ok: boolean; added: number; errors: string[] }> => {
     const shopId = getCloudShopId();
-    const selectedBranchId = getPOSBranchId(getCloudShopId(), stateRef.current.settings.branchId);
+    const selectedBranchId = shopId ? getPOSBranchId(shopId, stateRef.current.settings.branchId) : 'local-main';
     const defaultBranchId = getDefaultBranchId(shopId) || 'local-main';
-    const effectiveBranch = (branchId?: string) => !branchId || branchId === 'local-main' ? defaultBranchId : branchId;
-    if (hasMultipleCachedBranches(shopId) && selectedBranchId === 'local-main') return { ok: false, added: 0, errors: ['This POS is not assigned to an active branch. Ask the shop admin to assign this PC before adding IMEI/serial units.'] };
+    const effectiveBranch = (branchId?: string) => !shopId || !branchId || branchId === 'local-main' ? defaultBranchId : branchId;
+    if (shopId && hasMultipleCachedBranches(shopId) && selectedBranchId === 'local-main') return { ok: false, added: 0, errors: ['This POS is not assigned to an active branch. Ask the shop admin to assign this PC before adding IMEI/serial units.'] };
     const targetBranchId = effectiveBranch(selectedBranchId);
     if (!user || !can('act:manageStock')) return { ok: false, added: 0, errors: ['You do not have permission to manage inventory units.'] };
     const currentState = stateRef.current;
@@ -3742,7 +3759,7 @@ const deletePurchase = useCallback((id: string) => {
     const toSync = [...accepted, ...replacements];
     let cacheDeltasApplied = false;
     let productStocks: Record<string, number> | undefined;
-    if (supabaseConfigured && getConnectivity() === 'online') {
+    if (shopId && supabaseConfigured && getConnectivity() === 'online') {
       const shop = await ensureCloudShop('Nexfix Shop');
       if (!shop.ok || !shop.shopId) return { ok: false, added: 0, errors: [...errors, shop.error || 'Cloud shop is unavailable.'] };
       const catalog = await syncNormalizedCatalog({ ...stateRef.current, products: currentProducts, units: [] }, shop.shopId);
@@ -3759,7 +3776,7 @@ const deletePurchase = useCallback((id: string) => {
           cacheDeltasApplied = true;
         }
       }
-      if (supabaseConfigured) {
+      if (shopId && supabaseConfigured) {
         try {
           await queueInventoryUnitsAdd({ shopId: shopId || undefined, branchId: targetBranchId, deviceId: getMachineIdentity().id, units: toSync, newUnitIds: accepted.map(unit => unit.id), operationId: uid() });
         } catch (error) {
@@ -3792,15 +3809,15 @@ const deletePurchase = useCallback((id: string) => {
     const unit = (snapshot.units || []).find(x => x.id === id);
     if (!unit) return false;
     const shopId = getCloudShopId();
-    const selectedBranchId = getPOSBranchId(getCloudShopId(), snapshot.settings.branchId);
+    const selectedBranchId = shopId ? getPOSBranchId(shopId, snapshot.settings.branchId) : 'local-main';
     const defaultBranchId = getDefaultBranchId(shopId) || 'local-main';
     const effectiveBranch = (branchId?: string) => !branchId || branchId === 'local-main' ? defaultBranchId : branchId;
-    if (hasMultipleCachedBranches(shopId) && selectedBranchId === 'local-main') {
+    if (shopId && hasMultipleCachedBranches(shopId) && selectedBranchId === 'local-main') {
       pushAudit('DENIED', 'Unit', 'Blocked unit delete because this POS is not assigned to an active branch.');
       return false;
     }
     const targetBranchId = effectiveBranch(selectedBranchId);
-    if (effectiveBranch(unit.branchId) !== targetBranchId) {
+    if (shopId && effectiveBranch(unit.branchId) !== targetBranchId) {
       pushAudit('DENIED', 'Unit', 'Blocked deleting a unit from another branch.');
       return false;
     }
@@ -3811,7 +3828,7 @@ const deletePurchase = useCallback((id: string) => {
 
     let cloudProductStock: number | undefined;
     let cacheDecremented = false;
-    if (supabaseConfigured && getConnectivity() === 'online') {
+    if (shopId && supabaseConfigured && getConnectivity() === 'online') {
       const shop = await ensureCloudShop('Nexfix Shop');
       if (!shop.ok || !shop.shopId) {
         pushAudit('DENIED', 'Unit', 'Tracked unit was not deleted: ' + (shop.error || 'Cloud shop is unavailable.'));
@@ -3843,7 +3860,7 @@ const deletePurchase = useCallback((id: string) => {
           cacheDecremented = true;
         }
       }
-      if (supabaseConfigured) {
+      if (shopId && supabaseConfigured) {
         try {
           await queueInventoryUnitDelete({ shopId: shopId || undefined, branchId: targetBranchId, deviceId: getMachineIdentity().id, unit, operationId: uid() });
         } catch (error) {
