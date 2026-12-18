@@ -982,10 +982,10 @@ test('queued Sale and GRN replay requires the original verified Cloud shop/user 
     assert.ok(writeIndex >= 0, `missing Cloud write: ${write}`);
     assert.ok(guardIndex < writeIndex, `identity guard must run before Cloud write: ${write}`);
   };
-  assertBefore(saleReplay, 'isCloudRecordReplayScopeValid(parsed.cloudScope, verifiedScope, activeScopeBeforeCatalog)', 'syncNormalizedCatalog(state, shop.shopId)');
+  assertBefore(saleReplay, 'isCloudRecordReplayScopeValid(parsed.cloudScope, verifiedScope, activeScopeBeforeCatalog)', 'syncCatalogOnce(state, shop.shopId)');
   assertBefore(saleReplay, 'isCloudRecordReplayScopeValid(parsed.cloudScope, verifiedScope, activeScopeBeforeSale)', 'completeSaleAtomic({');
   assertBefore(saleReplay, 'isCloudRecordReplayScopeValid(parsed.cloudScope, verifiedScope, activeScopeBeforeTradeIn)', 'registerTradeInAtomic({');
-  assertBefore(purchaseReplay, 'isCloudRecordReplayScopeValid(parsed.cloudScope, verifiedScope, activeScopeBeforeCatalog)', 'syncNormalizedCatalog(catalogState, shop.shopId)');
+  assertBefore(purchaseReplay, 'isCloudRecordReplayScopeValid(parsed.cloudScope, verifiedScope, activeScopeBeforeCatalog)', 'syncCatalogOnce(catalogState, shop.shopId)');
   assertBefore(purchaseReplay, 'isCloudRecordReplayScopeValid(parsed.cloudScope, verifiedScope, activeScopeBeforeReceive)', 'receivePurchaseAtomic({');
 });
 
@@ -1047,6 +1047,6 @@ test('cloud sync conflicts take precedence over pending labels and disable retry
 
 test('offline sale sync parser accepts Online Transfer tender legs', () => {
   const offlineSource = readFileSync(new URL('../src/lib/offline.ts', import.meta.url), 'utf8');
-  assert.match(offlineSource, /payment:'cash'\|'card'\|'bank'\|'online_transfer'\|'mobile'\|'credit'/);
-  assert.match(offlineSource, /method:'cash'\|'card'\|'bank'\|'online_transfer'\|'mobile'\|'credit'/);
+  assert.ok(offlineSource.includes("payment: 'cash'|'card'|'bank'|'online_transfer'|'mobile'|'credit'"));
+  assert.ok(offlineSource.includes("method: 'cash'|'card'|'bank'|'online_transfer'|'mobile'|'credit'"));
 });
