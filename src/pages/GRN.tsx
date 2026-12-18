@@ -7,6 +7,7 @@ import { fmtDate, fmtRs } from '../lib/utils';
 import { useBarcodeScanner } from '../lib/useBarcodeScanner';
 import type { Purchase, PurchaseItem } from '../lib/types';
 import { validatePurchaseUnitIdentifiers } from '../lib/purchaseReconciliation';
+import { parseGrnUnitIdentifiers, serializeGrnUnitIdentifiers } from '../lib/grnUnitText';
 import SearchableSelect from '../components/SearchableSelect';
 
 interface Row { productId: string; qty: number; cost: number; sellingPrice: number; updateSellingPrice: boolean; unitText: string; }
@@ -94,19 +95,13 @@ export default function GRN() {
       return { itemIdx, maxQty: Math.min(remaining, stock, unitStock), qty: 0, unitIds: [] };
     }));
   };
-  const edit = (p: Purchase) => { setFormError(''); setEditingId(p.id); setSupplierId(p.supplierId); setInvoiceNo(p.supplierInvoiceNo || ''); setNotes(p.notes || ''); setRows(p.items.map(i => ({ productId: i.productId, qty: i.qty, cost: i.cost, sellingPrice: i.sellingPrice ?? state.products.find(x => x.id === i.productId)?.price ?? 0, updateSellingPrice: !!i.updateSellingPrice, unitText: (i.unitIdentifiers || []).map(u => [u.imei, u.serial].filter(Boolean).join(',')).join('\\n') }))); setFormMode('receive'); setView('form'); };
+  const edit = (p: Purchase) => { setFormError(''); setEditingId(p.id); setSupplierId(p.supplierId); setInvoiceNo(p.supplierInvoiceNo || ''); setNotes(p.notes || ''); setRows(p.items.map(i => ({ productId: i.productId, qty: i.qty, cost: i.cost, sellingPrice: i.sellingPrice ?? state.products.find(x => x.id === i.productId)?.price ?? 0, updateSellingPrice: !!i.updateSellingPrice, unitText: serializeGrnUnitIdentifiers(i.unitIdentifiers) }))); setFormMode('receive'); setView('form'); };
 
   const buildItems = (): PurchaseItem[] => rows.filter(r => r.productId).map(r => {
     const product = state.products.find(p => p.id === r.productId);
     const qty = Number(r.qty);
-    const rawLines = r.unitText.split(/\r?\n/).map(x => x.trim()).filter(Boolean);
-    const unitIdentifiers = (product?.trackImei || product?.trackSerial)
-      ? rawLines.map(line => {
-          const parts = line.split(',').map(x => x.trim());
-          if (product.trackImei && product.trackSerial) return { imei: parts[0] || '', serial: parts.slice(1).join(',').trim() };
-          if (product.trackImei) return { imei: parts[0] || '' };
-          return { serial: parts[0] || '' };
-        })
+    const unitIdentifiers = product && (product.trackImei || product.trackSerial)
+      ? parseGrnUnitIdentifiers(r.unitText, { trackImei: product.trackImei, trackSerial: product.trackSerial })
       : undefined;
     return { productId: r.productId, name: product?.name || '', qty, cost: Number(r.cost), sellingPrice: Number(r.sellingPrice), updateSellingPrice: r.updateSellingPrice, ...(unitIdentifiers ? { unitIdentifiers } : {}) };
   });
@@ -202,7 +197,7 @@ export default function GRN() {
     const unitValidation = validatePurchaseUnitIdentifiers(purchase, state.products, state.units || []);
     if (!unitValidation.ok) {
       setConfirmId(null); setPriceChanges([]); setEditingId(purchase.id); setSupplierId(purchase.supplierId); setInvoiceNo(purchase.supplierInvoiceNo || ''); setNotes(purchase.notes || '');
-      setRows(purchase.items.map(i => ({ productId: i.productId, qty: i.qty, cost: i.cost, sellingPrice: i.sellingPrice ?? state.products.find(x => x.id === i.productId)?.price ?? 0, updateSellingPrice: !!i.updateSellingPrice, unitText: (i.unitIdentifiers || []).map(u => [u.imei, u.serial].filter(Boolean).join(',')).join('\\n') })));
+      setRows(purchase.items.map(i => ({ productId: i.productId, qty: i.qty, cost: i.cost, sellingPrice: i.sellingPrice ?? state.products.find(x => x.id === i.productId)?.price ?? 0, updateSellingPrice: !!i.updateSellingPrice, unitText: serializeGrnUnitIdentifiers(i.unitIdentifiers) })));
       setFormMode('receive'); setFormError(unitValidation.error || 'The GRN changed after the confirmation opened. Correct its IMEI/Serial data before processing.'); setView('form');
       return;
     }
@@ -529,7 +524,7 @@ export default function GRN() {
                                 if (!validation.ok) {
                                   setFormError(validation.error || 'This GRN has invalid IMEI/Serial values. Edit the draft and correct them before processing.');
                                   setEditingId(p.id); setSupplierId(p.supplierId); setInvoiceNo(p.supplierInvoiceNo || ''); setNotes(p.notes || '');
-                                  setRows(p.items.map(i => ({ productId: i.productId, qty: i.qty, cost: i.cost, sellingPrice: i.sellingPrice ?? state.products.find(x => x.id === i.productId)?.price ?? 0, updateSellingPrice: !!i.updateSellingPrice, unitText: (i.unitIdentifiers || []).map(u => [u.imei, u.serial].filter(Boolean).join(',')).join('\\n') })));
+                                  setRows(p.items.map(i => ({ productId: i.productId, qty: i.qty, cost: i.cost, sellingPrice: i.sellingPrice ?? state.products.find(x => x.id === i.productId)?.price ?? 0, updateSellingPrice: !!i.updateSellingPrice, unitText: serializeGrnUnitIdentifiers(i.unitIdentifiers) })));
                                   setFormMode('receive'); setView('form'); return;
                                 }
                                 setFormError(''); setFormMode('receive'); setPriceChanges([]); setConfirmId(p.id);
