@@ -32,6 +32,13 @@ export default function Settings() {
   const [backupMsg, setBackupMsg] = useState('');
   const [phoneLinkMsg, setPhoneLinkMsg] = useState('');
   const [autoHours, setAutoHours] = useState(backupMeta.autoBackupHours ?? 6);
+  const [storageFolderStatus, setStorageFolderStatus] = useState<{
+    ok?: boolean; configured?: boolean; available?: boolean; folderPath?: string | null;
+    storageMode?: 'indexeddb' | 'migration_pending' | 'folder_primary' | 'unknown'; error?: string;
+  } | null>(null);
+  const [storageFolderBusy, setStorageFolderBusy] = useState(false);
+  const [storageFolderLoading, setStorageFolderLoading] = useState(false);
+  const [storageFolderMsg, setStorageFolderMsg] = useState('');
   const gEnabled = isGoogleSyncEnabled();
   const recoveryScope = getDriveShopId() || getCloudShopId() || '';
   const [gMsg, setGMsg] = useState('');
@@ -389,7 +396,74 @@ export default function Settings() {
   const [cloudSessionStatus, setCloudSessionStatus] = useState<{ loading: boolean; email?: string; error?: string; shopName?: string }>({ loading: true });
   const [legacyOtpBusy, setLegacyOtpBusy] = useState(false);
   const [legacyOtpMsg, setLegacyOtpMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  const desktopApi=(window as Window & {nexfixDesktop?:{isPackaged?:boolean;isPortable?:boolean;getUpdateStatus?:()=>Promise<{supported?:boolean;authorized?:boolean;available?:boolean;version?:string|null;downloading?:boolean}>;getVersion?:()=>Promise<string>;copyText?:(text:string)=>Promise<boolean>;openExternal?:(url:string)=>Promise<boolean>;checkForUpdates?:()=>Promise<{supported?:boolean;available?:boolean;version?:string|null;error?:string}>;downloadAndInstallUpdate?:()=>Promise<{supported?:boolean;started?:boolean;error?:string}>;clearUpdateCredentials?:()=>Promise<unknown>;clearCloudUpdaterDeviceToken?:()=>Promise<{ok?:boolean;error?:string}>;onUpdateEvent?:(listener:(event:{type:string;version?:string;percent?:number;message?:string})=>void)=>(()=>void);onAuthCallback?:(listener:(event:{code:string;flowId?:string})=>void)=>(()=>void)}}).nexfixDesktop;
+  const desktopApi=(window as Window & {nexfixDesktop?:{isDesktop?:boolean;exitApp?:()=>Promise<boolean>;isPackaged?:boolean;isPortable?:boolean;getPOSOverflowFolder?:()=>Promise<{ok?:boolean;configured?:boolean;available?:boolean;folderPath?:string|null;storageMode?:'indexeddb'|'migration_pending'|'folder_primary'|'unknown';error?:string}>;choosePOSOverflowFolder?:()=>Promise<{ok?:boolean;canceled?:boolean;configured?:boolean;available?:boolean;folderPath?:string|null;storageMode?:'indexeddb'|'migration_pending'|'folder_primary'|'unknown';error?:string}>;getUpdateStatus?:()=>Promise<{supported?:boolean;authorized?:boolean;available?:boolean;version?:string|null;downloading?:boolean}>;getVersion?:()=>Promise<string>;copyText?:(text:string)=>Promise<boolean>;openExternal?:(url:string)=>Promise<boolean>;checkForUpdates?:()=>Promise<{supported?:boolean;available?:boolean;version?:string|null;error?:string}>;downloadAndInstallUpdate?:()=>Promise<{supported?:boolean;started?:boolean;error?:string}>;clearUpdateCredentials?:()=>Promise<unknown>;clearCloudUpdaterDeviceToken?:()=>Promise<{ok?:boolean;error?:string}>;onUpdateEvent?:(listener:(event:{type:string;version?:string;percent?:number;message?:string})=>void)=>(()=>void);onAuthCallback?:(listener:(event:{code:string;flowId?:string})=>void)=>(()=>void)}}).nexfixDesktop;
+
+  useEffect(() => {
+    if (!desktopApi?.isDesktop || user?.role !== 'admin' || !desktopApi.getPOSOverflowFolder) return;
+    let active = true;
+    setStorageFolderLoading(true);
+    void desktopApi.getPOSOverflowFolder().then(status => {
+      if (!active) return;
+      setStorageFolderStatus(status || { ok: false, storageMode: 'unknown' });
+      if (!status?.ok) setStorageFolderMsg(status?.error || 'Could not verify the desktop storage-folder status.');
+    }).catch(error => {
+      if (active) {
+        const message = error instanceof Error ? error.message : 'Could not read the desktop storage-folder status.';
+        setStorageFolderStatus({ ok: false, storageMode: 'unknown', error: message });
+        setStorageFolderMsg(message);
+      }
+    }).finally(() => {
+      if (active) setStorageFolderLoading(false);
+    });
+    return () => { active = false; };
+  }, [desktopApi, user?.role]);
+
+  const chooseOrReconnectStorageFolder = async () => {
+    if (!desktopApi?.isDesktop || !desktopApi?.choosePOSOverflowFolder || storageFolderBusy) return;
+    const previousFolderPath = storageFolderStatus?.folderPath || null;
+    setStorageFolderBusy(true);
+    setStorageFolderMsg('');
+    try {
+      const result = await desktopApi.choosePOSOverflowFolder();
+      if (!result?.ok) {
+        setStorageFolderStatus(result || { ok: false, storageMode: 'unknown' });
+        setStorageFolderMsg(result?.error || 'The storage folder could not be selected. The current setting is unchanged.');
+        return;
+      }
+      if (result.canceled) return;
+      setStorageFolderStatus(result);
+      if (result.storageMode === 'migration_pending') {
+        setStorageFolderMsg('Original migration folder verified. Closing POS safely so startup can reconcile the interrupted migration…');
+        const requested = await desktopApi.exitApp?.();
+        if (!requested) {
+          setStorageFolderMsg('The folder was verified, but POS could not close automatically. Close Nexfix fully and reopen it to continue safe storage recovery.');
+        }
+        return;
+      }
+      if (result.storageMode === 'folder_primary') {
+        const locationChanged = !previousFolderPath || !result.folderPath ||
+          previousFolderPath.toLowerCase() !== result.folderPath.toLowerCase();
+        if (locationChanged) {
+          setStorageFolderMsg('Storage location changed. Closing POS safely; reopen Nexfix to unlock and verify the folder at its new location…');
+          const requested = await desktopApi.exitApp?.();
+          if (!requested) {
+            setStorageFolderMsg('The folder was saved, but POS could not close automatically. Close Nexfix fully and reopen it to verify the new location.');
+          }
+          return;
+        }
+        setStorageFolderMsg('Original encrypted storage folder verified. Refreshing POS startup checks…');
+        window.setTimeout(() => window.location.reload(), 500);
+      } else if (result.storageMode === 'indexeddb') {
+        setStorageFolderMsg('Overflow folder saved. IndexedDB remains primary until a verified quota migration completes.');
+      } else {
+        setStorageFolderMsg(result.error || 'The selected storage folder could not be verified.');
+      }
+    } catch (error) {
+      setStorageFolderMsg(error instanceof Error ? error.message : 'The storage folder could not be selected.');
+    } finally {
+      setStorageFolderBusy(false);
+    }
+  };
 
   const refreshCloudSessionStatus = useCallback(async () => {
     if (!supabaseConfigured || !supabase) {
@@ -1246,7 +1320,26 @@ export default function Settings() {
 
           <div className="card p-6">
             <h3 className="font-bold text-ink flex items-center gap-2 mb-2"><span className="w-8 h-8 rounded-lg bg-sky-500/10 text-sky-500 flex items-center justify-center"><Database size={15} /></span>Data &amp; Backup</h3>
-            <p className="text-xs text-faint mb-3">Primary store: <b className="text-ink">IndexedDB</b> (large capacity). localStorage kept as fast cache. Works fully offline — auto-syncs when the network returns.</p>
+            <p className="text-xs text-faint mb-3">Primary store: <b className="text-ink">{!desktopApi?.isDesktop ? 'IndexedDB' : storageFolderLoading ? 'Checking…' : storageFolderStatus?.ok && storageFolderStatus.storageMode === 'migration_pending' ? 'Recovery required' : storageFolderStatus?.ok && storageFolderStatus.storageMode === 'folder_primary' ? 'Encrypted local folder' : storageFolderStatus?.ok && storageFolderStatus.storageMode === 'indexeddb' ? 'IndexedDB' : 'Not verified'}</b>{!desktopApi?.isDesktop || storageFolderStatus?.ok && storageFolderStatus.storageMode === 'indexeddb' ? ' (large capacity).' : storageFolderStatus?.ok && storageFolderStatus.storageMode === 'folder_primary' ? ' (verified folder-primary mode).' : ' (storage status unavailable).' } localStorage is kept as a fast cache. Works fully offline — auto-syncs when the network returns.</p>
+            {desktopApi?.isDesktop && user?.role === 'admin' && (
+              <div className="rounded-xl border border-sky-500/20 bg-sky-500/[0.04] p-3.5 mb-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="text-[12px] font-bold text-ink">Desktop storage folder</p>
+                    <p className={`mt-1 text-[11px] font-semibold ${storageFolderStatus?.storageMode === 'folder_primary' ? 'text-emerald-600 dark:text-emerald-400' : 'text-sub'}`}>
+                      {storageFolderLoading ? 'Checking storage configuration…' : storageFolderStatus?.ok === false || storageFolderStatus?.storageMode === 'unknown' ? 'Storage configuration needs repair' : storageFolderStatus?.storageMode === 'migration_pending' ? 'Storage migration interrupted — recovery required before POS can resume' : storageFolderStatus?.storageMode === 'folder_primary' ? 'Encrypted folder is the primary data store' : storageFolderStatus?.ok && storageFolderStatus.configured ? 'Selected as overflow destination; IndexedDB is still primary' : storageFolderStatus?.ok && storageFolderStatus.configured === false ? 'No overflow folder selected' : 'Storage status not verified'}
+                    </p>
+                    {storageFolderStatus?.folderPath && <p className="mt-1 break-all font-mono text-[10px] text-faint">{storageFolderStatus.folderPath}</p>}
+                    {storageFolderStatus?.configured && storageFolderStatus.available === false && <p className="mt-1 text-[11px] font-semibold text-rose-500">{storageFolderStatus.storageMode === 'migration_pending' ? 'Migration recovery required — reconnect the original drive and reopen Nexfix.' : storageFolderStatus.storageMode === 'folder_primary' ? 'Primary folder unavailable — reconnect the original drive.' : 'Overflow destination unavailable — reconnect or choose another folder.'}</p>}
+                  </div>
+                  <button type="button" className="btn btn-soft shrink-0" onClick={() => void chooseOrReconnectStorageFolder()} disabled={storageFolderBusy || storageFolderLoading || !desktopApi.choosePOSOverflowFolder}>
+                    {storageFolderBusy ? 'Checking folder…' : storageFolderStatus?.storageMode === 'unknown' || storageFolderStatus?.ok === false ? 'Recover storage folder' : storageFolderStatus?.storageMode === 'migration_pending' || storageFolderStatus?.storageMode === 'folder_primary' ? 'Reconnect original folder' : 'Choose overflow folder'}
+                  </button>
+                </div>
+                {storageFolderMsg && <p role="status" className="mt-2 text-[11px] font-semibold text-sky-600 dark:text-sky-400">{storageFolderMsg}</p>}
+                <p className="mt-2 text-[10px] leading-4 text-faint">Changing or reconnecting a primary folder is verified against the existing profile ID. If the local storage pointer is damaged, choose the original folder containing the verified Nexfix primary marker; an unmarked folder will be rejected and IndexedDB will not be selected automatically. If migration is pending, reconnect the original folder and reopen Nexfix so startup can reconcile the migration; POS must not fall back to stale IndexedDB data. If a folder-primary path changes, POS closes fully and must be reopened so the main process releases the old encrypted profile path before startup verification. A same-path folder-primary reconnect refreshes startup checks. A newly selected overflow folder does not move data until the quota migration is verified.</p>
+              </div>
+            )}
             <div className="flex flex-wrap gap-2 mb-4 text-[11px] font-semibold"><span className={`badge ${connectivity === 'online' ? 'bg-emerald-500/15 text-emerald-600' : 'bg-rose-500/15 text-rose-500'}`}>{connectivity === 'online' ? '● ONLINE' : '● OFFLINE'}</span>{pendingQueueCount > 0 && <span className="badge bg-amber-500/15 text-amber-600">{pendingQueueCount} queued write(s)</span>}{backupMeta.lastManualBackupAt && <span className="badge bg-sky-500/10 text-sky-600">Last manual: {new Date(backupMeta.lastManualBackupAt).toLocaleString()}</span>}{backupMeta.lastAutoBackupAt && <span className="badge bg-violet-500/10 text-violet-600">Last auto: {new Date(backupMeta.lastAutoBackupAt).toLocaleString()}</span>}{backupMeta.lastCloudBackupAt && <span className="badge bg-emerald-500/10 text-emerald-600">Last cloud: {new Date(backupMeta.lastCloudBackupAt).toLocaleString()}</span>}{backupMeta.lastCloudBackupError && <span className="badge bg-rose-500/10 text-rose-600" title={backupMeta.lastCloudBackupError}>Last cloud error: {backupMeta.lastCloudBackupError}</span>}</div>
             <div className="rounded-xl border border-line bg-raised/40 p-3.5 mb-4"><div className="text-[12px] font-bold text-ink mb-2">Auto backup interval</div><div className="flex flex-wrap items-center gap-2">{[0, 1 / 60, 5 / 60, 0.25, 0.5, 1, 3, 6, 12, 24].map(h => <button key={h} type="button" className={`btn !py-1.5 !px-3 text-[12px] ${autoHours === h ? 'btn-primary' : 'btn-soft'}`} onClick={async () => { const saved = await setAutoBackupHours(h); if (saved) { setAutoHours(h); setBackupMsg(h === 0 ? 'Auto-backup disabled' : `Auto-backup every ${h < 1 ? Math.round(h * 60) + 'm' : h + 'h'}`); } else { setBackupMsg('Auto-backup interval could not be saved. Your previous setting is unchanged.'); } }}>{h === 0 ? 'OFF' : h < 1 ? `${Math.round(h * 60)}m` : `${h}h`}</button>)}</div><p className="text-[11px] text-faint mt-2">When due, an encrypted backup snapshot is saved to the configured Google Drive shop backup folder automatically. A best-effort cloud backup is also attempted when closing the POS while online.</p></div>
             <div className="flex flex-wrap gap-2.5">

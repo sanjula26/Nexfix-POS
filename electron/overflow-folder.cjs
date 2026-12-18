@@ -3,11 +3,68 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const { execFileSync } = require('node:child_process');
 const { readProfileManifest } = require('./storage-profile.cjs');
 
 const CONFIG_VERSION = 2;
 const CONFIG_FILE = 'overflow-folder.json';
 const PRIMARY_MARKER_FILE = 'nexfix-pos-primary-storage.json';
+
+function validateWindowsVolumeInfo(volumeInfo, expectedDeviceId) {
+  if (!volumeInfo || typeof volumeInfo !== 'object' || Array.isArray(volumeInfo)) {
+    throw new Error('Nexfix could not verify the selected Windows drive. Choose a local NTFS drive.');
+  }
+  const deviceId = typeof volumeInfo.DeviceID === 'string' ? volumeInfo.DeviceID.trim().toUpperCase() : '';
+  const expected = typeof expectedDeviceId === 'string' ? expectedDeviceId.trim().toUpperCase() : '';
+  const driveType = Number(volumeInfo.DriveType);
+  const fileSystem = typeof volumeInfo.FileSystem === 'string' ? volumeInfo.FileSystem.trim().toUpperCase() : '';
+  if (!deviceId || !expected || deviceId !== expected) {
+    throw new Error('Nexfix could not verify the selected Windows drive identity. Reconnect the drive and try again.');
+  }
+  if (![2, 3].includes(driveType)) {
+    throw new Error('Network, optical and unsupported drive types are not supported for POS storage. Choose a local drive or attached external drive.');
+  }
+  if (fileSystem !== 'NTFS') {
+    throw new Error('POS storage folders require an NTFS drive. exFAT, FAT32 and other file systems are not supported.');
+  }
+  return { deviceId, driveType, fileSystem };
+}
+
+function inspectWindowsVolume(deviceId, options = {}) {
+  const query = options.queryVolume || ((executable, args, commandOptions) =>
+    execFileSync(executable, args, commandOptions));
+  const expectedDeviceId = String(deviceId || '').trim().toUpperCase().replace(/[\\/]+$/, '');
+  if (!/^[A-Z]:$/.test(expectedDeviceId)) {
+    throw new Error('Nexfix could not identify the selected Windows drive. Choose a local NTFS drive.');
+  }
+  const script = String.raw`$ErrorActionPreference = 'Stop'
+$volume = Get-CimInstance -ClassName Win32_LogicalDisk -Filter ("DeviceID='" + $env:NEXFIX_STORAGE_VOLUME_ROOT + "'")
+if ($null -eq $volume) { throw 'Selected drive was not found.' }
+[pscustomobject]@{ DeviceID = [string]$volume.DeviceID; DriveType = [int]$volume.DriveType; FileSystem = [string]$volume.FileSystem } | ConvertTo-Json -Compress`;
+  let output;
+  try {
+    output = query('powershell.exe', [
+      '-NoProfile',
+      '-NonInteractive',
+      '-Command',
+      script,
+    ], {
+      encoding: 'utf8',
+      timeout: 10000,
+      windowsHide: true,
+      env: { ...process.env, NEXFIX_STORAGE_VOLUME_ROOT: expectedDeviceId },
+    });
+  } catch {
+    throw new Error('Nexfix could not verify the selected Windows drive type and file system. POS storage was not changed.');
+  }
+  let volumeInfo;
+  try {
+    volumeInfo = JSON.parse(String(output || '').trim());
+  } catch {
+    throw new Error('Nexfix received invalid Windows drive information. POS storage was not changed.');
+  }
+  return validateWindowsVolumeInfo(volumeInfo, expectedDeviceId);
+}
 
 function validateFolder(folderPath, options = {}) {
   const fsApi = options.fsApi || fs;
@@ -38,6 +95,9 @@ function validateFolder(folderPath, options = {}) {
   const root = pathApi.parse(canonical).root;
   if (canonical.toLowerCase() === root.toLowerCase()) {
     throw new Error('Choose a folder inside the drive, not the drive root itself.');
+  }
+  if ((options.platform || process.platform) === 'win32') {
+    inspectWindowsVolume(root, { queryVolume: options.queryVolume });
   }
 
   const probePath = pathApi.join(canonical, '.nexfix-write-check-' + crypto.randomBytes(8).toString('hex'));
@@ -216,6 +276,32 @@ function createOverflowFolderManager(options = {}) {
     return canonicalProfileDirectory;
   }
 
+  function assertSafePrimaryFolderRebind(current, selectedRoot) {
+    if (!current || !['migration_pending', 'folder_primary'].includes(current.storageMode)) return;
+    let originalStat;
+    try {
+      originalStat = fsApi.lstatSync(current.folderPath);
+    } catch (error) {
+      if (error && (error.code === 'ENOENT' || error.code === 'ENOTDIR')) return;
+      throw new Error('The original POS storage folder cannot be safely checked. Keep POS closed and reconnect the original drive before selecting another folder.');
+    }
+    if (originalStat.isSymbolicLink() || !originalStat.isDirectory()) {
+      throw new Error('The configured original POS storage path is not a normal folder. Keep POS closed and verify the original drive.');
+    }
+    let originalRoot;
+    try {
+      originalRoot = fsApi.realpathSync(current.folderPath);
+    } catch {
+      throw new Error('The original POS storage folder still exists but its location cannot be verified. Reconnect that drive before selecting another folder.');
+    }
+    const sameFolder = process.platform === 'win32'
+      ? originalRoot.toLowerCase() === selectedRoot.toLowerCase()
+      : originalRoot === selectedRoot;
+    if (!sameFolder) {
+      throw new Error('The original primary POS storage folder is still available. Reconnect that exact folder; selecting another copy could open stale shop data. Use a verified storage migration for a deliberate move.');
+    }
+  }
+
   function getPreference() {
     let config;
     try {
@@ -301,12 +387,20 @@ function createOverflowFolderManager(options = {}) {
   }
 
   async function chooseFolder() {
-    const current = readConfig();
+    let current = null;
+    let configReadError = null;
+    try {
+      current = readConfig();
+    } catch (error) {
+      configReadError = error;
+    }
     const window = BrowserWindow.getAllWindows()[0];
     const result = await dialog.showOpenDialog(window || undefined, {
-      title: ['migration_pending', 'folder_primary'].includes(current?.storageMode)
-        ? 'Reconnect the original Nexfix POS storage folder'
-        : 'Choose Nexfix POS overflow storage folder',
+      title: configReadError
+        ? 'Recover the existing Nexfix POS primary storage folder'
+        : ['migration_pending', 'folder_primary'].includes(current?.storageMode)
+          ? 'Reconnect the original Nexfix POS storage folder'
+          : 'Choose Nexfix POS overflow storage folder',
       buttonLabel: 'Use this folder',
       properties: ['openDirectory', 'createDirectory'],
     });
@@ -315,6 +409,22 @@ function createOverflowFolderManager(options = {}) {
     }
     const folderPath = validateFolder(result.filePaths[0], { fsApi, pathApi });
     const marker = readPrimaryMarker(folderPath);
+    if (configReadError) {
+      // A corrupt local pointer cannot tell us whether IndexedDB or a folder is
+      // authoritative. Recover only when the owner explicitly selects a folder
+      // whose portable marker and encrypted profile manifest agree.
+      if (!marker) {
+        throw new Error('The saved POS storage configuration is damaged. The selected folder has no verified primary-profile marker, so Nexfix cannot safely restore the storage location or switch to IndexedDB. Choose the original encrypted primary folder or contact support.');
+      }
+      assertPrimaryProfileAtRoot(folderPath, marker.profileDirectoryName, marker.profileId);
+      saveConfig({
+        folderPath,
+        storageMode: 'folder_primary',
+        profileDirectoryName: marker.profileDirectoryName,
+        profileId: marker.profileId,
+      });
+      return { ok: true, canceled: false, ...getPreference() };
+    }
     if (['migration_pending', 'folder_primary'].includes(current?.storageMode) || marker) {
       const profileDirectoryName = ['migration_pending', 'folder_primary'].includes(current?.storageMode)
         ? current.profileDirectoryName
@@ -323,6 +433,7 @@ function createOverflowFolderManager(options = {}) {
         ? current.profileId
         : marker.profileId;
       assertPrimaryProfileAtRoot(folderPath, profileDirectoryName, profileId);
+      assertSafePrimaryFolderRebind(current, folderPath);
       if (current?.storageMode === 'migration_pending') {
         if (marker) throw new Error('The migration-pending folder unexpectedly contains a primary marker. POS remains blocked.');
         saveConfig({ folderPath, storageMode: 'migration_pending', profileDirectoryName, profileId });
@@ -467,6 +578,8 @@ module.exports = {
   CONFIG_VERSION,
   CONFIG_FILE,
   PRIMARY_MARKER_FILE,
+  validateWindowsVolumeInfo,
+  inspectWindowsVolume,
   validateFolder,
   createOverflowFolderManager,
   registerOverflowFolderIpc,

@@ -1,6 +1,7 @@
 'use strict';
 
 const path = require('node:path');
+const { inspectWindowsVolume } = require('./overflow-folder.cjs');
 const { POSProfileSession } = require('./profile-session.cjs');
 const {
   createMigrationJournal,
@@ -87,6 +88,9 @@ function registerPOSProfileIpc(options) {
     });
     if (result.canceled || !result.filePaths?.[0]) return { ok: true, canceled: true };
     const root = path.resolve(result.filePaths[0]);
+    if ((options.platform || process.platform) === 'win32') {
+      inspectWindowsVolume(path.parse(root).root, { queryVolume: options.queryStorageVolume });
+    }
     selectedRoots.add(root);
     return { ok: true, canceled: false, storageRoot: root, reusedConfiguredFolder: false };
   });

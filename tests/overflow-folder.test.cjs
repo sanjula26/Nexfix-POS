@@ -6,6 +6,8 @@ const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
 const {
+  validateWindowsVolumeInfo,
+  inspectWindowsVolume,
   validateFolder,
   createOverflowFolderManager,
   registerOverflowFolderIpc,
@@ -16,6 +18,82 @@ const { createManagedProfileDirectory } = require('../electron/storage-profile.c
 function temporaryDirectory() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'nexfix-overflow-test-'));
 }
+
+test('Windows volume policy accepts local and attached external NTFS drives only', () => {
+  assert.deepEqual(validateWindowsVolumeInfo({
+    DeviceID: 'C:',
+    DriveType: 3,
+    FileSystem: 'NTFS',
+  }, 'C:'), {
+    deviceId: 'C:',
+    driveType: 3,
+    fileSystem: 'NTFS',
+  });
+  assert.deepEqual(validateWindowsVolumeInfo({
+    DeviceID: 'E:',
+    DriveType: 2,
+    FileSystem: 'ntfs',
+  }, 'E:'), {
+    deviceId: 'E:',
+    driveType: 2,
+    fileSystem: 'NTFS',
+  });
+});
+
+test('Windows volume policy rejects mapped network drives and unsupported drive types', () => {
+  assert.throws(
+    () => validateWindowsVolumeInfo({ DeviceID: 'Z:', DriveType: 4, FileSystem: 'NTFS' }, 'Z:'),
+    /Network, optical and unsupported drive types/,
+  );
+  assert.throws(
+    () => validateWindowsVolumeInfo({ DeviceID: 'D:', DriveType: 5, FileSystem: 'CDFS' }, 'D:'),
+    /Network, optical and unsupported drive types/,
+  );
+});
+
+test('Windows volume policy rejects exFAT, FAT32 and missing file-system metadata', () => {
+  for (const fileSystem of ['exFAT', 'FAT32', '', null]) {
+    assert.throws(
+      () => validateWindowsVolumeInfo({ DeviceID: 'E:', DriveType: 2, FileSystem: fileSystem }, 'E:'),
+      /require an NTFS drive/,
+    );
+  }
+});
+
+test('Windows volume policy rejects mismatched or missing drive identity', () => {
+  assert.throws(
+    () => validateWindowsVolumeInfo({ DeviceID: 'F:', DriveType: 3, FileSystem: 'NTFS' }, 'E:'),
+    /drive identity/,
+  );
+  assert.throws(
+    () => validateWindowsVolumeInfo(null, 'E:'),
+    /could not verify the selected Windows drive/,
+  );
+});
+
+test('Windows volume inspection queries the exact drive without shell interpolation', () => {
+  let invocation;
+  const result = inspectWindowsVolume('e:\\', {
+    queryVolume: (executable, args, options) => {
+      invocation = { executable, args, options };
+      return JSON.stringify({ DeviceID: 'E:', DriveType: 2, FileSystem: 'NTFS' });
+    },
+  });
+  assert.deepEqual(result, { deviceId: 'E:', driveType: 2, fileSystem: 'NTFS' });
+  assert.equal(invocation.executable, 'powershell.exe');
+  assert.equal(invocation.options.shell, undefined);
+  assert.equal(invocation.options.timeout, 10000);
+  assert.equal(invocation.options.env.NEXFIX_STORAGE_VOLUME_ROOT, 'E:');
+  assert.throws(() => inspectWindowsVolume('\\\\server\\share', {
+    queryVolume: () => { throw new Error('must not run'); },
+  }), /could not identify the selected Windows drive/);
+  assert.throws(() => inspectWindowsVolume('F:', {
+    queryVolume: () => { throw new Error('CIM unavailable'); },
+  }), /could not verify the selected Windows drive type and file system/);
+  assert.throws(() => inspectWindowsVolume('F:', {
+    queryVolume: () => 'not-json',
+  }), /received invalid Windows drive information/);
+});
 
 test('overflow folder validation accepts a writable existing directory and removes its probe', () => {
   const root = temporaryDirectory();
@@ -243,7 +321,7 @@ test('verified profile cutover persists folder-primary mode and can safely roll 
   }
 });
 
-test('primary folder can only be rebound to a folder containing the same verified profile', async () => {
+test('primary folder reconnect rejects stale copies while the original exists and accepts the same profile after disconnect', async () => {
   const root = temporaryDirectory();
   const userData = path.join(root, 'user-data');
   const selected = path.join(root, 'shop-data');
@@ -272,6 +350,11 @@ test('primary folder can only be rebound to a folder containing the same verifie
     await assert.rejects(manager.chooseFolder(), /does not contain the configured primary POS profile/);
     assert.equal(manager.getPreference().storageMode, 'folder_primary');
     nextSelection = replacement;
+    await assert.rejects(manager.chooseFolder(), /original primary POS storage folder is still available/);
+    assert.equal(manager.getPreference().folderPath, fs.realpathSync(selected));
+
+    // A different path is accepted only after the original primary location is genuinely unavailable.
+    fs.rmSync(selected, { recursive: true, force: true });
     const reconnected = await manager.chooseFolder();
     assert.equal(reconnected.storageMode, 'folder_primary');
     assert.equal(reconnected.profileId, profile.manifest.profileId);
@@ -405,6 +488,62 @@ test('overflow folder IPC rejects untrusted renderer calls and only registers sc
     const chosen = await handlers.get('pos-overflow-folder:choose')({ trusted: true });
     assert.equal(chosen.ok, true);
     assert.equal(manager.getPreference().available, true);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('corrupt local config can be recovered only from a user-selected verified primary marker', async () => {
+  const root = temporaryDirectory();
+  const userData = path.join(root, 'user-data');
+  const selected = path.join(root, 'shop-data');
+  fs.mkdirSync(selected);
+  const app = { getPath: () => userData };
+  const BrowserWindow = { getAllWindows: () => [] };
+  const dialog = { showOpenDialog: async () => ({ canceled: false, filePaths: [selected] }) };
+  const manager = createOverflowFolderManager({ app, dialog, BrowserWindow });
+  try {
+    await manager.chooseFolder();
+    const profile = createManagedProfileDirectory(selected, 'Nexfix POS Data', {
+      profileId: require('node:crypto').randomUUID(),
+      label: 'NexFix POS Storage',
+    });
+    manager.markPrimary(profile.directory, profile.manifest.profileId);
+    fs.writeFileSync(manager.configPath, '{ damaged config', 'utf8');
+
+    const afterCorruption = createOverflowFolderManager({ app, dialog, BrowserWindow });
+    const beforeRecovery = afterCorruption.getPreference();
+    assert.equal(beforeRecovery.ok, false);
+    assert.equal(beforeRecovery.storageMode, 'unknown');
+    const recovered = await afterCorruption.chooseFolder();
+    assert.equal(recovered.ok, true);
+    assert.equal(recovered.storageMode, 'folder_primary');
+    assert.equal(recovered.profileId, profile.manifest.profileId);
+    assert.equal(recovered.folderPath, fs.realpathSync(selected));
+    assert.equal(recovered.available, true);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('corrupt local config without a verified marker fails closed and is not overwritten', async () => {
+  const root = temporaryDirectory();
+  const userData = path.join(root, 'user-data');
+  const selected = path.join(root, 'unmarked-folder');
+  fs.mkdirSync(selected);
+  const app = { getPath: () => userData };
+  const BrowserWindow = { getAllWindows: () => [] };
+  const dialog = { showOpenDialog: async () => ({ canceled: false, filePaths: [selected] }) };
+  const manager = createOverflowFolderManager({ app, dialog, BrowserWindow });
+  try {
+    await manager.chooseFolder();
+    fs.writeFileSync(manager.configPath, '{ damaged config', 'utf8');
+    const damagedBytes = fs.readFileSync(manager.configPath, 'utf8');
+    const afterCorruption = createOverflowFolderManager({ app, dialog, BrowserWindow });
+    await assert.rejects(afterCorruption.chooseFolder(), /cannot safely restore the storage location or switch to IndexedDB/);
+    assert.equal(fs.readFileSync(manager.configPath, 'utf8'), damagedBytes);
+    assert.equal(afterCorruption.getPreference().storageMode, 'unknown');
+    assert.equal(fs.existsSync(path.join(selected, PRIMARY_MARKER_FILE)), false);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
