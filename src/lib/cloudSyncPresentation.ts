@@ -23,12 +23,13 @@ export interface CloudSyncPresentation {
 /** Green means confirmed completion; an active upload is never shown as synced. */
 export function deriveCloudSyncPresentation(input: CloudSyncPresentationInput): CloudSyncPresentation {
   const active = input.activeTransfers > 0 || input.syncStatus === 'syncing';
-  const hasIssue = input.syncStatus === 'conflict' || input.syncStatus === 'error' || Boolean(input.lastError);
+  const hasIssue = input.syncStatus === 'conflict' || input.syncStatus === 'error' || input.syncStatus === 'retrying' || Boolean(input.lastError);
   const hasConfirmedSuccess = Number.isFinite(input.lastSuccessAt);
   const synced = Boolean(
     input.hasCloudScope &&
     !active &&
     !hasIssue &&
+    input.syncStatus !== 'offline' &&
     input.connectivity === 'online' &&
     input.pending === 0 &&
     hasConfirmedSuccess,

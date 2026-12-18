@@ -80,6 +80,19 @@ test('a new cloud identity cannot inherit the previous identity synced badge', (
   assert.equal(result.badgeLabel, 'Not synced');
 });
 
+test('a scheduled retry never appears Synced after an earlier successful transfer', () => {
+  const result = deriveCloudSyncPresentation({ ...base, syncStatus: 'retrying', lastError: null });
+  assert.equal(result.phase, 'retrying');
+  assert.equal(result.badgeLabel, 'Retrying');
+  assert.match(result.statusLabel, /automatic retry is scheduled/i);
+});
+
+test('an offline sync-manager state cannot appear Synced from stale browser connectivity', () => {
+  const result = deriveCloudSyncPresentation({ ...base, connectivity: 'online', syncStatus: 'offline' });
+  assert.equal(result.phase, 'unsynced');
+  assert.equal(result.badgeLabel, 'Offline');
+});
+
 test('unknown connectivity never reports a confirmed cloud sync', () => {
   const result = deriveCloudSyncPresentation({
     ...base,
