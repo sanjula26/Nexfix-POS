@@ -1606,7 +1606,7 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
     }
     const shopIdForBranch = getCloudShopId();
     const selectedBranchId = shopIdForBranch ? getPOSBranchId(shopIdForBranch, state.settings.branchId) : 'local-main';
-    if (hasMultipleCachedBranches(shopIdForBranch) && selectedBranchId === 'local-main') {
+    if (shopIdForBranch && hasMultipleCachedBranches(shopIdForBranch) && selectedBranchId === 'local-main') {
       pushAudit('DENIED', 'Sale', 'Blocked sale because the shop default branch is unavailable on this POS.');
       return null;
     }
