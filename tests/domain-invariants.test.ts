@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import type { POSState } from '../src/lib/types.ts';
+import { parseGrnUnitIdentifiers, serializeGrnUnitIdentifiers } from '../src/lib/grnUnitText.ts';
+import { buildGrnWorkingDraftScope, isValidGrnWorkingDraft } from '../src/lib/grnWorkingDraft.ts';
 import type { QueueOp } from '../src/lib/db.ts';
 import { cloudRecordScopeKey, getCloudRecordSyncIssue, getCloudRecordSyncStatus, getPendingCloudRecordKeys, isCloudRecordReplayScopeValid, resetCloudRecordSyncSnapshotForScope, type CloudRecordSyncSnapshot } from '../src/lib/cloudRecordSync.ts';
 import { beginCloudActivity, getCloudActivityState, withCloudActivity } from '../src/lib/cloudActivity.ts';
@@ -1085,4 +1087,83 @@ test('queueWrite materializes only explicitly offline-created sales, never histo
     'only explicitly offline-created sales may become individual Cloud replay jobs');
   assert.ok(queueWriteSource.includes('cloudScope: getCloudActivityScope() || undefined'),
     'an offline sale must retain the Cloud identity active when its queue entry is created');
+});
+
+test('GRN IMEI/Serial text round-trips one real line per tracked unit', () => {
+  const units = [
+    { imei: '860000000000001', serial: 'SERIAL-001' },
+    { imei: '860000000000002', serial: 'SERIAL-002' },
+  ];
+  const text = serializeGrnUnitIdentifiers(units);
+  assert.equal(text, '860000000000001,SERIAL-001\n860000000000002,SERIAL-002');
+  assert.deepEqual(parseGrnUnitIdentifiers(text, { trackImei: true, trackSerial: true }), units);
+  assert.equal(text.split(/\r?\n/).length, 2);
+});
+
+test('GRN tracked identifier text supports IMEI-only, Serial-only and empty lines', () => {
+  assert.deepEqual(
+    parseGrnUnitIdentifiers('860000000000003\n\n860000000000004', { trackImei: true, trackSerial: false }),
+    [{ imei: '860000000000003' }, { imei: '860000000000004' }],
+  );
+  assert.deepEqual(
+    parseGrnUnitIdentifiers('SERIAL-A, REV 2\r\nSERIAL-B', { trackImei: false, trackSerial: true }),
+    [{ serial: 'SERIAL-A, REV 2' }, { serial: 'SERIAL-B' }],
+  );
+});
+
+test('GRN edit and validation-reopen paths all use real-line serialization', () => {
+  const grnSource = readFileSync(new URL('../src/pages/GRN.tsx', import.meta.url), 'utf8');
+  assert.equal((grnSource.match(/serializeGrnUnitIdentifiers\(i\.unitIdentifiers\)/g) || []).length, 3);
+  assert.match(grnSource, /parseGrnUnitIdentifiers\(r\.unitText/);
+});
+
+test('GRN working draft keys are isolated by Cloud shop and actual POS branch', () => {
+  const shopA = buildGrnWorkingDraftScope('cloud-shop-a', 'Shop A', 'branch-a');
+  const shopB = buildGrnWorkingDraftScope('cloud-shop-b', 'Shop A', 'branch-a');
+  const branchB = buildGrnWorkingDraftScope('cloud-shop-a', 'Shop A', 'branch-b');
+  assert.notEqual(shopA.key, shopB.key);
+  assert.notEqual(shopA.key, branchB.key);
+  assert.equal(shopA.shopKey, 'cloud:cloud-shop-a');
+
+  const localOne = buildGrnWorkingDraftScope('', '  Main   Shop  ', 'local-main');
+  const localTwo = buildGrnWorkingDraftScope('', 'main shop', 'local-main');
+  assert.equal(localOne.key, localTwo.key);
+  assert.notEqual(localOne.key, buildGrnWorkingDraftScope('', 'Main Shop', 'branch-b').key);
+});
+
+test('GRN recovery accepts complete partial-entry drafts but rejects malformed records', () => {
+  const draft = {
+    version: 1 as const,
+    id: 'draft-1',
+    editingId: null,
+    supplierId: 'supplier-1',
+    invoiceNo: 'INV-PARTIAL',
+    notes: 'Work not yet received',
+    rows: [{
+      productId: 'product-1',
+      qty: 2,
+      cost: 120,
+      sellingPrice: 150,
+      updateSellingPrice: false,
+      unitText: 'IMEI-ONE\\n',
+    }],
+    savedAt: '2026-12-18T10:00:00.000Z',
+    shopKey: 'cloud:shop-a',
+    branchId: 'branch-a',
+  };
+  assert.equal(isValidGrnWorkingDraft(draft), true);
+  assert.equal(isValidGrnWorkingDraft({ ...draft, version: 2 }), false);
+  assert.equal(isValidGrnWorkingDraft({ ...draft, rows: [{ ...draft.rows[0], qty: Number.NaN }] }), false);
+  assert.equal(isValidGrnWorkingDraft({ ...draft, savedAt: 'not-a-date' }), false);
+});
+
+test('GRN UI keeps unfinished forms local, scoped and unprocessed until explicit confirmation', () => {
+  const source = readFileSync(new URL('../src/pages/GRN.tsx', import.meta.url), 'utf8');
+  assert.match(source, /getPOSBranchId\(cloudShopId, settingsRef\.current\.branchId\)/);
+  assert.match(source, /idbGetMetaValue<unknown>\(scope\.key\)/);
+  assert.match(source, /setTimeout\(\(\) => \{/);
+  assert.match(source, /Save & Close/);
+  assert.match(source, /Stock has not been changed/);
+  assert.match(source, /idbDeleteMetaValue\(workingDraftScope\.key\)/);
+  assert.match(source, /if \(!recoveryLoaded \|\| recoveryLoadError/);
 });
