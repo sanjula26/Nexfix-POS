@@ -29,6 +29,9 @@ export async function queueWrite(note?:string):Promise<void>{
       .map(op=>op.id.slice('sale:'.length)),
   );
   for(const sale of state.sales){
+    // Only replay sales explicitly created offline. Historical/server-confirmed
+    // receipts must never be re-attributed to whichever Cloud shop is signed in now.
+    if(sale.timeSource !== 'offline_device_unverified') continue;
     if(existingSaleIds.has(sale.id)) continue;
     const payload={
       cloudScope: getCloudActivityScope() || undefined,
