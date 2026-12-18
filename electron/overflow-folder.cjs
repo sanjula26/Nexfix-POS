@@ -33,7 +33,7 @@ function validateWindowsVolumeInfo(volumeInfo, expectedDeviceId) {
 function inspectWindowsVolume(deviceId, options = {}) {
   const query = options.queryVolume || ((executable, args, commandOptions) =>
     execFileSync(executable, args, commandOptions));
-  const expectedDeviceId = String(deviceId || '').trim().toUpperCase();
+  const expectedDeviceId = String(deviceId || '').trim().toUpperCase().replace(/[\\/]+$/, '');
   if (!/^[A-Z]:$/.test(expectedDeviceId)) {
     throw new Error('Nexfix could not identify the selected Windows drive. Choose a local NTFS drive.');
   }
