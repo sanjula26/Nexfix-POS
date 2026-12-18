@@ -59,7 +59,7 @@ if ($null -eq $volume) { throw 'Selected drive was not found.' }
   }
   let volumeInfo;
   try {
-    volumeInfo = JSON.parse(String(output || '').replace(/^\\uFEFF/, '').trim());
+    volumeInfo = JSON.parse(String(output || '').trim());
   } catch {
     throw new Error('Nexfix received invalid Windows drive information. POS storage was not changed.');
   }
