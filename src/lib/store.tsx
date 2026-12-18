@@ -1614,7 +1614,9 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
     const todaysSessions = state.sessions.filter(x => x.cashierId === user.id && x.date === dkey(new Date()));
     const matchingSession = todaysSessions.find(x => (x.branchId || 'local-main') === selectedBranchId || ((x.branchId || 'local-main') === 'local-main' && selectedBranchId === defaultBranchId));
     const localOnlyOpenSessions = !shopIdForBranch ? todaysSessions.filter(x => !x.closed) : [];
-    const todaySession = matchingSession || (localOnlyOpenSessions.length === 1 ? localOnlyOpenSessions[0] : undefined);
+    const todaySession = !shopIdForBranch && localOnlyOpenSessions.length === 1
+      ? localOnlyOpenSessions[0]
+      : matchingSession;
     if (!todaySession || todaySession.closed) {
       pushAudit('DENIED', 'Sale', 'Blocked sale because today\'s cash session is not open or is already closed');
       return null;
@@ -1892,7 +1894,9 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
       const todaysSessions = sessionState.sessions.filter(session => session.cashierId === user.id && session.date === today);
       const matchingSession = todaysSessions.find(session => effectiveBranch(session.branchId) === targetBranchId);
       const localOnlyOpenSessions = !getCloudShopId() ? todaysSessions.filter(session => !session.closed) : [];
-      const todaySession = matchingSession || (localOnlyOpenSessions.length === 1 ? localOnlyOpenSessions[0] : undefined);
+      const todaySession = !getCloudShopId() && localOnlyOpenSessions.length === 1
+        ? localOnlyOpenSessions[0]
+        : matchingSession;
       if (!todaySession) {
         pushAudit('DENIED', 'Sale', 'Blocked sale because no open cash session matches the resolved POS branch');
         if (todaysSessions.length) {
