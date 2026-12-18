@@ -74,6 +74,7 @@ const QUICK_ACCESS = [
   { to: '/credit-settle', label: 'Credit' },
   { to: '/grn', label: 'GRN' },
   { to: '/reports', label: 'Reports' },
+  { to: '/settings', label: 'Settings' },
 ];
 
 const TITLES: [RegExp, string][] = [
@@ -682,7 +683,7 @@ export default function AppLayout() {
   }, [user?.id]);
 
   useEffect(() => {
-    if (!user) return;
+    if (!user || state.settings.securityIdleLockEnabled === false) return;
     const configured = Number(state.settings.securityIdleMinutes);
     const minutes = Number.isFinite(configured) ? Math.min(120, Math.max(1, configured)) : 10;
     const timeoutMs = minutes * 60 * 1000;
@@ -700,7 +701,7 @@ export default function AppLayout() {
       events.forEach(event => window.removeEventListener(event, markActivity));
       window.clearInterval(timer);
     };
-  }, [user?.id, state.settings.securityIdleMinutes, sessionLocked]);
+  }, [user?.id, state.settings.securityIdleLockEnabled, state.settings.securityIdleMinutes, sessionLocked]);
 
   const unlockSecondsLeft = Math.max(0, Math.ceil((unlockLockedUntil - unlockNow) / 1000));
 
