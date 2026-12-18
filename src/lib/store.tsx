@@ -1913,7 +1913,7 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
       assertOpenSessionForBranch('local-main');
       const localSale = completeSale(input);
       if (!localSale) throw new Error('Local sale was not completed. Check the open cashier session, available stock, IMEI/serial selections, and payment details.');
-      pushAudit('WARNING', 'Sale', 'Bill ' + localSale.billNo + ' was saved on this PC only. Cloud sync remains blocked until the original shop binding is restored or a verified migration is completed.');
+      pushAudit('WARNING', 'Sale', 'Bill ' + localSale.billNo + ' was saved in this PC’s POS database. POS Cloud shop sync remains blocked until the original binding is restored or a verified migration is completed; separately authorized Google Drive backup follows its own settings.');
       return localSale;
     }
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
