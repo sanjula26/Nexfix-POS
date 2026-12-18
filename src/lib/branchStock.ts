@@ -138,6 +138,10 @@ export function isLocalMainStockReady(shopId: string, multipleBranches: boolean)
 
 /** Resolve the branch used by the single-branch POS UI without requiring a Settings selector. */
 export function getPOSBranchId(shopId: string, configuredBranchId?: string | null): string {
+  // A configured/cached branch ID is meaningful only inside a verified Cloud
+  // shop scope. If the saved shop binding is absent, this PC must behave as a
+  // local-main POS and must never inherit a stale branch from a previous account.
+  if (!shopId.trim()) return 'local-main';
   // Once resolved online, the device's server-side branch assignment is the
   // source of truth even if the old local Settings value is stale.
   const cachedDeviceBranchId = getCachedPOSDeviceBranchId(shopId);
