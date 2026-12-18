@@ -3,6 +3,7 @@ import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import type { POSState } from '../src/lib/types.ts';
 import { parseGrnUnitIdentifiers, serializeGrnUnitIdentifiers } from '../src/lib/grnUnitText.ts';
+import { buildGrnWorkingDraftScope, isValidGrnWorkingDraft } from '../src/lib/grnWorkingDraft.ts';
 import { clearUpdaterCredentialsForRecovery, isUpdaterAuthorizationError } from '../src/lib/updaterErrors.ts';
 import { hasValidCustomerCreditPayment } from '../src/lib/creditPaymentBackupValidation.ts';
 import { buildCreditSettlementSyncFingerprint } from '../src/lib/creditSettlementSyncFingerprint.ts';
@@ -684,4 +685,44 @@ test('GRN edit and validation-reopen paths all use real-line serialization', () 
   const grnSource = readFileSync(new URL('../src/pages/GRN.tsx', import.meta.url), 'utf8');
   assert.equal((grnSource.match(/serializeGrnUnitIdentifiers\(i\.unitIdentifiers\)/g) || []).length, 3);
   assert.match(grnSource, /parseGrnUnitIdentifiers\(r\.unitText/);
+});
+
+test('GRN working draft keys are isolated by Cloud shop and actual POS branch', () => {
+  const shopA = buildGrnWorkingDraftScope('cloud-shop-a', 'Shop A', 'branch-a');
+  const shopB = buildGrnWorkingDraftScope('cloud-shop-b', 'Shop A', 'branch-a');
+  const branchB = buildGrnWorkingDraftScope('cloud-shop-a', 'Shop A', 'branch-b');
+  assert.notEqual(shopA.key, shopB.key);
+  assert.notEqual(shopA.key, branchB.key);
+  assert.equal(shopA.shopKey, 'cloud:cloud-shop-a');
+
+  const localOne = buildGrnWorkingDraftScope('', '  Main   Shop  ', 'local-main');
+  const localTwo = buildGrnWorkingDraftScope('', 'main shop', 'local-main');
+  assert.equal(localOne.key, localTwo.key);
+  assert.notEqual(localOne.key, buildGrnWorkingDraftScope('', 'Main Shop', 'branch-b').key);
+});
+
+test('GRN recovery accepts complete partial-entry drafts but rejects malformed records', () => {
+  const draft = {
+    version: 1 as const,
+    id: 'draft-1',
+    editingId: null,
+    supplierId: 'supplier-1',
+    invoiceNo: 'INV-PARTIAL',
+    notes: 'Work not yet received',
+    rows: [{
+      productId: 'product-1',
+      qty: 2,
+      cost: 120,
+      sellingPrice: 150,
+      updateSellingPrice: false,
+      unitText: 'IMEI-ONE\\n',
+    }],
+    savedAt: '2026-12-18T10:00:00.000Z',
+    shopKey: 'cloud:shop-a',
+    branchId: 'branch-a',
+  };
+  assert.equal(isValidGrnWorkingDraft(draft), true);
+  assert.equal(isValidGrnWorkingDraft({ ...draft, version: 2 }), false);
+  assert.equal(isValidGrnWorkingDraft({ ...draft, rows: [{ ...draft.rows[0], qty: Number.NaN }] }), false);
+  assert.equal(isValidGrnWorkingDraft({ ...draft, savedAt: 'not-a-date' }), false);
 });
