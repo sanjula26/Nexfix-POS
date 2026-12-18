@@ -6,6 +6,8 @@ const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
 const {
+  validateWindowsVolumeInfo,
+  inspectWindowsVolume,
   validateFolder,
   createOverflowFolderManager,
   registerOverflowFolderIpc,
@@ -16,6 +18,76 @@ const { createManagedProfileDirectory } = require('../electron/storage-profile.c
 function temporaryDirectory() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'nexfix-overflow-test-'));
 }
+
+test('Windows volume policy accepts local and attached external NTFS drives only', () => {
+  assert.deepEqual(validateWindowsVolumeInfo({
+    DeviceID: 'C:',
+    DriveType: 3,
+    FileSystem: 'NTFS',
+  }, 'C:'), {
+    deviceId: 'C:',
+    driveType: 3,
+    fileSystem: 'NTFS',
+  });
+  assert.deepEqual(validateWindowsVolumeInfo({
+    DeviceID: 'E:',
+    DriveType: 2,
+    FileSystem: 'ntfs',
+  }, 'E:'), {
+    deviceId: 'E:',
+    driveType: 2,
+    fileSystem: 'NTFS',
+  });
+});
+
+test('Windows volume policy rejects mapped network drives and unsupported drive types', () => {
+  assert.throws(
+    () => validateWindowsVolumeInfo({ DeviceID: 'Z:', DriveType: 4, FileSystem: 'NTFS' }, 'Z:'),
+    /Network, optical and unsupported drive types/,
+  );
+  assert.throws(
+    () => validateWindowsVolumeInfo({ DeviceID: 'D:', DriveType: 5, FileSystem: 'CDFS' }, 'D:'),
+    /Network, optical and unsupported drive types/,
+  );
+});
+
+test('Windows volume policy rejects exFAT, FAT32 and missing file-system metadata', () => {
+  for (const fileSystem of ['exFAT', 'FAT32', '', null]) {
+    assert.throws(
+      () => validateWindowsVolumeInfo({ DeviceID: 'E:', DriveType: 2, FileSystem: fileSystem }, 'E:'),
+      /require an NTFS drive/,
+    );
+  }
+});
+
+test('Windows volume policy rejects mismatched or missing drive identity', () => {
+  assert.throws(
+    () => validateWindowsVolumeInfo({ DeviceID: 'F:', DriveType: 3, FileSystem: 'NTFS' }, 'E:'),
+    /drive identity/,
+  );
+  assert.throws(
+    () => validateWindowsVolumeInfo(null, 'E:'),
+    /could not verify the selected Windows drive/,
+  );
+});
+
+test('Windows volume inspection queries the exact drive without shell interpolation', () => {
+  let invocation;
+  const result = inspectWindowsVolume('e:', {
+    queryVolume: (executable, args, options) => {
+      invocation = { executable, args, options };
+      return JSON.stringify({ DeviceID: 'E:', DriveType: 2, FileSystem: 'NTFS' });
+    },
+  });
+  assert.deepEqual(result, { deviceId: 'E:', driveType: 2, fileSystem: 'NTFS' });
+  assert.equal(invocation.executable, 'powershell.exe');
+  assert.equal(invocation.options.shell, undefined);
+  assert.equal(invocation.options.timeout, 10000);
+  assert.equal(invocation.options.env.NEXFIX_STORAGE_VOLUME_ROOT, 'E:');
+  assert.throws(() => inspectWindowsVolume('\\\\server\\share', {
+    queryVolume: () => { throw new Error('must not run'); },
+  }), /could not identify the selected Windows drive/);
+});
 
 test('overflow folder validation accepts a writable existing directory and removes its probe', () => {
   const root = temporaryDirectory();
