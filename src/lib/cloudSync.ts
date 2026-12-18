@@ -131,7 +131,7 @@ export async function ensureCloudShop(shopName = 'Nexfix Shop'): Promise<{ ok: b
     if (hasLocalBusinessData(localState) || hasStoredLocalBusinessData()) {
       return {
         ok: false,
-        error: 'This PC has existing local POS data but no saved cloud-shop binding. For safety, cloud sync is blocked; restore the original shop binding or request a verified migration before syncing.',
+        error: 'This PC has existing local POS data but no saved Cloud shop binding. Automatic Cloud setup and multi-PC sync are blocked to protect the original shop data. Local sales, stock edits, GRN and IMEI/Serial updates can continue in this PC’s POS database only; they are not sent to a different Cloud shop or other POS devices. Restore the original Cloud shop binding or request a verified migration before syncing. Separately authorized Google Drive backup may still run under its own Recovery Key and settings.',
       };
     }
     setCloudShopId(membership.shop_id);
