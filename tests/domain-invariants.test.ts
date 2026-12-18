@@ -994,10 +994,16 @@ test('sync manager publishes retrying only while a retry timer is scheduled and 
   assert.match(syncManagerSource, /if \\(retryTimer !== null\\) \\{\\s*clearTimeout\\(retryTimer\\);\\s*retryTimer = null;/);
 });
 
+test('sync manager schedules bounded retries when queue flush leaves operations pending', () => {
+  const syncManagerSource = readFileSync(new URL('../src/lib/syncManager.ts', import.meta.url), 'utf8').replace(/\\r\\n/g, '\\n');
+  assert.match(syncManagerSource, /else if \\(result\.synced && result\.pending === 0\\)/);
+  assert.match(syncManagerSource, /else if \\(result\.pending > 0\\) \\{[\\s\\S]*?publish\\(\\{ \\.\\.\\.state, status: 'error', pending: result\.pending, lastError: message \\}\\);[\\s\\S]*?scheduleRetry\\(\\);/);
+});
+
 test('cloud sync conflicts take precedence over pending labels and disable retry actions', () => {
   const layoutSource = readFileSync(new URL('../src/components/AppLayout.tsx', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 
-  assert.ok(layoutSource.includes("const showRetryCloudSync = syncManagerState.status !== 'conflict'\n    && (syncManagerState.pending > 0 || syncManagerState.status === 'error');"));
+  assert.ok(layoutSource.includes("const showRetryCloudSync = syncManagerState.status !== 'conflict'\n    && (syncManagerState.pending > 0 || syncManagerState.status === 'error' || syncManagerState.status === 'retrying');"));
   const cloudStatusSource = readFileSync(new URL('../src/lib/cloudSyncPresentation.ts', import.meta.url), 'utf8');
   assert.ok(layoutSource.includes('const cloudSyncPresentation = deriveCloudSyncPresentation({'));
   const conflictBranch = "if (input.syncStatus === 'conflict')";
