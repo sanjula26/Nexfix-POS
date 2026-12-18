@@ -991,7 +991,7 @@ test('sync manager publishes retrying only while a retry timer is scheduled and 
   const syncManagerSource = readFileSync(new URL('../src/lib/syncManager.ts', import.meta.url), 'utf8').replace(/\\r\\n/g, '\\n');
   assert.ok(syncManagerSource.includes("| 'retrying'"));
   assert.ok(syncManagerSource.includes("publish({ ...state, status: 'retrying' })"));
-  assert.ok(syncManagerSource.includes("if (retryTimer !== null) {\\n    clearTimeout(retryTimer);"));
+  assert.match(syncManagerSource, /if \\(retryTimer !== null\\) \\{\\s*clearTimeout\\(retryTimer\\);\\s*retryTimer = null;/);
 });
 
 test('cloud sync conflicts take precedence over pending labels and disable retry actions', () => {
