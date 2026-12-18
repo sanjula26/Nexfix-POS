@@ -1612,7 +1612,10 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
     }
     const defaultBranchId = getDefaultBranchId(shopIdForBranch) || 'local-main';
     const todaysSessions = state.sessions.filter(x => x.cashierId === user.id && x.date === dkey(new Date()));
-    const matchingSession = todaysSessions.find(x => (x.branchId || 'local-main') === selectedBranchId || ((x.branchId || 'local-main') === 'local-main' && selectedBranchId === defaultBranchId));
+    const matchesSelectedBranch = (session: DaySession) => (session.branchId || 'local-main') === selectedBranchId
+      || ((session.branchId || 'local-main') === 'local-main' && selectedBranchId === defaultBranchId);
+    const matchingSession = todaysSessions.find(session => !session.closed && matchesSelectedBranch(session))
+      || todaysSessions.find(matchesSelectedBranch);
     const localOnlyOpenSessions = !shopIdForBranch ? todaysSessions.filter(x => !x.closed) : [];
     const todaySession = !shopIdForBranch && localOnlyOpenSessions.length === 1
       ? localOnlyOpenSessions[0]
@@ -1892,7 +1895,8 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
       const targetBranchId = effectiveBranch(branchId);
       const today = dkey(new Date());
       const todaysSessions = sessionState.sessions.filter(session => session.cashierId === user.id && session.date === today);
-      const matchingSession = todaysSessions.find(session => effectiveBranch(session.branchId) === targetBranchId);
+      const matchingSession = todaysSessions.find(session => !session.closed && effectiveBranch(session.branchId) === targetBranchId)
+        || todaysSessions.find(session => effectiveBranch(session.branchId) === targetBranchId);
       const localOnlyOpenSessions = !getCloudShopId() ? todaysSessions.filter(session => !session.closed) : [];
       const todaySession = !getCloudShopId() && localOnlyOpenSessions.length === 1
         ? localOnlyOpenSessions[0]
