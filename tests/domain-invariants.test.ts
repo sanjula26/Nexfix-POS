@@ -726,3 +726,14 @@ test('GRN recovery accepts complete partial-entry drafts but rejects malformed r
   assert.equal(isValidGrnWorkingDraft({ ...draft, rows: [{ ...draft.rows[0], qty: Number.NaN }] }), false);
   assert.equal(isValidGrnWorkingDraft({ ...draft, savedAt: 'not-a-date' }), false);
 });
+
+test('GRN UI keeps unfinished forms local, scoped and unprocessed until explicit confirmation', () => {
+  const source = readFileSync(new URL('../src/pages/GRN.tsx', import.meta.url), 'utf8');
+  assert.match(source, /getPOSBranchId\(cloudShopId, settingsRef\.current\.branchId\)/);
+  assert.match(source, /idbGetMetaValue<unknown>\(scope\.key\)/);
+  assert.match(source, /setTimeout\(\(\) => \{/);
+  assert.match(source, /Save & Close/);
+  assert.match(source, /Stock has not been changed/);
+  assert.match(source, /idbDeleteMetaValue\(workingDraftScope\.key\)/);
+  assert.match(source, /if \(!recoveryLoaded \|\| recoveryLoadError/);
+});
