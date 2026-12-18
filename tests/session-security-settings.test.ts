@@ -12,6 +12,7 @@ test('session auto-lock is optional and defaults on for existing installations',
   assert.match(settings, /securityIdleLockEnabled: rest\.securityIdleLockEnabled !== false/);
   assert.match(settings, /Toggle checked=\{form\.securityIdleLockEnabled !== false\}/);
   assert.match(layout, /state\.settings\.securityIdleLockEnabled === false\) return/);
+  assert.match(layout, /Math\.min\(1440, Math\.max\(1, configured\)\)/);
 });
 
 test('session lock duration uses alarm-style hour and minute selectors up to 24 hours', () => {
