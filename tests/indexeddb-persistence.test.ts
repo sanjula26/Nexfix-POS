@@ -47,7 +47,7 @@ test('IndexedDB persists local GRN working drafts across module reload and delet
     assert.equal(await idbPutMetaValue(key, draft), true);
     assert.deepEqual(await idbGetMetaValue(key), draft);
 
-    const reopenedDb = await import(\`../src/lib/db.ts?grn-working-draft=\${Date.now()}\`);
+    const reopenedDb = await import(`../src/lib/db.ts?grn-working-draft=${Date.now()}`);
     assert.deepEqual(await reopenedDb.idbGetMetaValue(key), draft);
     assert.equal(await reopenedDb.idbDeleteMetaValue(key), true);
     assert.equal(await idbGetMetaValue(key), null);
