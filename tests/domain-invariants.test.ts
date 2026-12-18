@@ -664,24 +664,24 @@ test('GRN IMEI/Serial text round-trips one real line per tracked unit', () => {
     { imei: '860000000000002', serial: 'SERIAL-002' },
   ];
   const text = serializeGrnUnitIdentifiers(units);
-  assert.equal(text, '860000000000001,SERIAL-001\\n860000000000002,SERIAL-002');
+  assert.equal(text, '860000000000001,SERIAL-001\n860000000000002,SERIAL-002');
   assert.deepEqual(parseGrnUnitIdentifiers(text, { trackImei: true, trackSerial: true }), units);
-  assert.equal(text.split(/\\r?\\n/).length, 2);
+  assert.equal(text.split(/\r?\n/).length, 2);
 });
 
 test('GRN tracked identifier text supports IMEI-only, Serial-only and empty lines', () => {
   assert.deepEqual(
-    parseGrnUnitIdentifiers('860000000000003\\n\\n860000000000004', { trackImei: true, trackSerial: false }),
+    parseGrnUnitIdentifiers('860000000000003\n\n860000000000004', { trackImei: true, trackSerial: false }),
     [{ imei: '860000000000003' }, { imei: '860000000000004' }],
   );
   assert.deepEqual(
-    parseGrnUnitIdentifiers('SERIAL-A\\r\\nSERIAL-B', { trackImei: false, trackSerial: true }),
+    parseGrnUnitIdentifiers('SERIAL-A\r\nSERIAL-B', { trackImei: false, trackSerial: true }),
     [{ serial: 'SERIAL-A' }, { serial: 'SERIAL-B' }],
   );
 });
 
 test('GRN edit and validation-reopen paths all use real-line serialization', () => {
   const grnSource = readFileSync(new URL('../src/pages/GRN.tsx', import.meta.url), 'utf8');
-  assert.equal((grnSource.match(/serializeGrnUnitIdentifiers\\(i\\.unitIdentifiers\\)/g) || []).length, 3);
-  assert.match(grnSource, /parseGrnUnitIdentifiers\\(r\\.unitText/);
+  assert.equal((grnSource.match(/serializeGrnUnitIdentifiers\(i\.unitIdentifiers\)/g) || []).length, 3);
+  assert.match(grnSource, /parseGrnUnitIdentifiers\(r\.unitText/);
 });

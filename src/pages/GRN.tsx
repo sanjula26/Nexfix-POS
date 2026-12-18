@@ -101,7 +101,7 @@ export default function GRN() {
     const product = state.products.find(p => p.id === r.productId);
     const qty = Number(r.qty);
     const unitIdentifiers = product && (product.trackImei || product.trackSerial)
-      ? parseGrnUnitIdentifiers(r.unitText, { trackImei: product.trackImei, trackSerial: product.trackSerial })
+      ? parseGrnUnitIdentifiers(r.unitText, { trackImei: Boolean(product.trackImei), trackSerial: Boolean(product.trackSerial) })
       : undefined;
     return { productId: r.productId, name: product?.name || '', qty, cost: Number(r.cost), sellingPrice: Number(r.sellingPrice), updateSellingPrice: r.updateSellingPrice, ...(unitIdentifiers ? { unitIdentifiers } : {}) };
   });
