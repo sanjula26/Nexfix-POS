@@ -1242,7 +1242,7 @@ export default function Settings() {
                   </select>
                 </Field>
                 <Field label="Minutes">
-                  <select className="input w-full" value={Number(form.securityIdleMinutes || 0) % 60} onChange={event => {
+                  <select className="input w-full" disabled={Math.floor(Number(form.securityIdleMinutes || 0) / 60) === 24} value={Number(form.securityIdleMinutes || 0) % 60} onChange={event => {
                     const minutes = Math.max(0, Math.min(59, Number(event.target.value) || 0));
                     setForm(current => ({ ...current, securityIdleMinutes: Math.min(1440, Math.floor(Number(current.securityIdleMinutes || 0) / 60) * 60 + minutes) }));
                   }}>
