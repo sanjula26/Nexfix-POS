@@ -1070,3 +1070,19 @@ test('legacy queued Sale and GRN without original Cloud identity are blocked bef
   assert.ok(offlineSource.includes('blockedLegacyCloudRecord = true;'));
   assert.ok(offlineSource.includes('pending: remaining.length, synced: false, conflict: true'));
 });
+
+test('queueWrite materializes only explicitly offline-created sales, never historical confirmed receipts', () => {
+  const offlineSource = readFileSync(new URL('../src/lib/offline.ts', import.meta.url), 'utf8');
+  const queueStart = offlineSource.indexOf('export async function queueWrite');
+  const queueEnd = offlineSource.indexOf('export async function queueBranchStockAdjustment', queueStart);
+  assert.ok(queueStart >= 0 && queueEnd > queueStart);
+  const queueWriteSource = offlineSource.slice(queueStart, queueEnd);
+  const loop = queueWriteSource.indexOf('for(const sale of state.sales)');
+  const offlineOnlyGuard = queueWriteSource.indexOf("if(sale.timeSource !== 'offline_device_unverified') continue;");
+  const payload = queueWriteSource.indexOf('const payload={', loop);
+  const enqueue = queueWriteSource.indexOf("type:'sale_create'", loop);
+  assert.ok(loop >= 0 && offlineOnlyGuard > loop && payload > offlineOnlyGuard && enqueue > payload,
+    'only explicitly offline-created sales may become individual Cloud replay jobs');
+  assert.ok(queueWriteSource.includes('cloudScope: getCloudActivityScope() || undefined'),
+    'an offline sale must retain the Cloud identity active when its queue entry is created');
+});
