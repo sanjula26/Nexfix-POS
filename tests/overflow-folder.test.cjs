@@ -73,7 +73,7 @@ test('Windows volume policy rejects mismatched or missing drive identity', () =>
 
 test('Windows volume inspection queries the exact drive without shell interpolation', () => {
   let invocation;
-  const result = inspectWindowsVolume('e:', {
+  const result = inspectWindowsVolume('e:\\', {
     queryVolume: (executable, args, options) => {
       invocation = { executable, args, options };
       return JSON.stringify({ DeviceID: 'E:', DriveType: 2, FileSystem: 'NTFS' });
@@ -87,6 +87,12 @@ test('Windows volume inspection queries the exact drive without shell interpolat
   assert.throws(() => inspectWindowsVolume('\\\\server\\share', {
     queryVolume: () => { throw new Error('must not run'); },
   }), /could not identify the selected Windows drive/);
+  assert.throws(() => inspectWindowsVolume('F:', {
+    queryVolume: () => { throw new Error('CIM unavailable'); },
+  }), /could not verify the selected Windows drive type and file system/);
+  assert.throws(() => inspectWindowsVolume('F:', {
+    queryVolume: () => 'not-json',
+  }), /received invalid Windows drive information/);
 });
 
 test('overflow folder validation accepts a writable existing directory and removes its probe', () => {
