@@ -9,6 +9,7 @@ import { hasValidCustomerCreditPayment } from '../src/lib/creditPaymentBackupVal
 import { buildCreditSettlementSyncFingerprint } from '../src/lib/creditSettlementSyncFingerprint.ts';
 import { buildNormalizedCatalogSyncFingerprint } from '../src/lib/cloudSyncFingerprint.ts';
 import { beginCloudActivity, getCloudActivityState, withCloudActivity } from '../src/lib/cloudActivity.ts';
+import { deriveCloudSyncPresentation } from '../src/lib/cloudSyncPresentation.ts';
 import { createSuccessfulSingleFlightCache } from '../src/lib/successfulSyncCache.ts';
 import {
   allocateCreditPaymentFIFO,
@@ -962,6 +963,36 @@ test('queued Sale and GRN replay requires the original verified Cloud shop/user 
   assertBefore(purchaseReplay, 'isCloudRecordReplayScopeValid(parsed.cloudScope, verifiedScope, activeScopeBeforeReceive)', 'receivePurchaseAtomic({');
 });
 
+
+test('cloud sync retrying state is distinct from active transfer and confirmed completion', () => {
+  const common = {
+    activeTransfers: 0,
+    lastError: 'temporary network failure',
+    lastSuccessAt: null,
+    lastSuccessOperation: null,
+    operations: [],
+    pending: 2,
+    connectivity: 'online' as const,
+    hasCloudScope: true,
+  };
+  const retrying = deriveCloudSyncPresentation({ ...common, syncStatus: 'retrying' });
+  assert.equal(retrying.phase, 'retrying');
+  assert.equal(retrying.badgeLabel, 'Retrying');
+  assert.match(retrying.statusLabel, /automatic retry is scheduled/i);
+
+  const failed = deriveCloudSyncPresentation({ ...common, syncStatus: 'error' });
+  assert.equal(failed.badgeLabel, 'Issue');
+
+  const sending = deriveCloudSyncPresentation({ ...common, activeTransfers: 1, syncStatus: 'syncing' });
+  assert.equal(sending.badgeLabel, 'Sending');
+});
+
+test('sync manager publishes retrying only while a retry timer is scheduled and clears it on manual retry', () => {
+  const syncManagerSource = readFileSync(new URL('../src/lib/syncManager.ts', import.meta.url), 'utf8').replace(/\\r\\n/g, '\\n');
+  assert.ok(syncManagerSource.includes("| 'retrying'"));
+  assert.ok(syncManagerSource.includes("publish({ ...state, status: 'retrying' })"));
+  assert.ok(syncManagerSource.includes("if (retryTimer !== null) {\\n    clearTimeout(retryTimer);"));
+});
 
 test('cloud sync conflicts take precedence over pending labels and disable retry actions', () => {
   const layoutSource = readFileSync(new URL('../src/components/AppLayout.tsx', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
