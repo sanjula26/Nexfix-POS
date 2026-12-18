@@ -8,6 +8,9 @@ import {
   idbClearQueue,
   idbClearRestoreCheckpoint,
   idbEnqueue,
+  idbDeleteMetaValue,
+  idbGetMetaValue,
+  idbPutMetaValue,
   idbGetCloudSyncMeta,
   idbSetCloudSyncMeta,
   idbGetCloudRecordSyncStatuses,
@@ -31,6 +34,50 @@ after(async () => {
   await idbClearQueue();
   await idbClearRestoreCheckpoint();
 });
+
+test('IndexedDB persists local GRN working drafts across module reload and deletes only the selected key', async () => {
+  const key = 'test_grn_working_draft_recovery_v1';
+  const draft = {
+    version: 1,
+    id: 'draft-recovery-1',
+    editingId: null,
+    supplierId: 'supplier-1',
+    invoiceNo: 'INV-PARTIAL',
+    notes: 'Stopped before finishing',
+    rows: [{ productId: 'product-1', qty: 3, cost: 120, sellingPrice: 150, updateSellingPrice: false, unitText: 'IMEI-PARTIAL' }],
+    savedAt: '2026-12-18T08:00:00.000Z',
+    shopKey: 'cloud:shop-a',
+    branchId: 'branch-a',
+  };
+
+  try {
+    assert.equal(await idbPutMetaValue(key, draft), true);
+    assert.deepEqual(await idbGetMetaValue(key), draft);
+
+    const reopenedDb = await import(`../src/lib/db.ts?grn-working-draft=${Date.now()}`);
+    assert.deepEqual(await reopenedDb.idbGetMetaValue(key), draft);
+    assert.equal(await reopenedDb.idbDeleteMetaValue(key), true);
+    assert.equal(await idbGetMetaValue(key), null);
+  } finally {
+    await idbDeleteMetaValue(key);
+  }
+});
+
+test('IndexedDB GRN recovery read failures are surfaced instead of treated as an empty draft slot', async () => {
+  const originalTransaction = IDBDatabase.prototype.transaction;
+  IDBDatabase.prototype.transaction = function (...args: Parameters<IDBDatabase['transaction']>) {
+    const stores = Array.isArray(args[0]) ? args[0] : [args[0]];
+    if (stores.includes('meta')) throw new DOMException('Injected GRN metadata read failure', 'InvalidStateError');
+    return originalTransaction.apply(this, args);
+  } as IDBDatabase['transaction'];
+
+  try {
+    await assert.rejects(idbGetMetaValue('test_grn_recovery_read_failure'), /Injected GRN metadata read failure/);
+  } finally {
+    IDBDatabase.prototype.transaction = originalTransaction;
+  }
+});
+
 
 test('cloud sync metadata persists independently per shop and cloud user', async () => {
   const first = {
