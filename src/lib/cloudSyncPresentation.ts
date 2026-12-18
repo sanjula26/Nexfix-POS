@@ -1,4 +1,4 @@
-export type CloudSyncStatus = 'idle' | 'offline' | 'syncing' | 'synced' | 'conflict' | 'error';
+export type CloudSyncStatus = 'idle' | 'offline' | 'syncing' | 'retrying' | 'synced' | 'conflict' | 'error';
 export type CloudConnectivity = 'online' | 'offline' | 'unknown';
 
 export interface CloudSyncPresentationInput {
@@ -14,8 +14,8 @@ export interface CloudSyncPresentationInput {
 }
 
 export interface CloudSyncPresentation {
-  phase: 'syncing' | 'synced' | 'unsynced';
-  badgeLabel: 'Sending' | 'Synced' | 'Conflict' | 'Issue' | 'Pending' | 'Offline' | 'Not connected' | 'Not synced';
+  phase: 'syncing' | 'retrying' | 'synced' | 'unsynced';
+  badgeLabel: 'Sending' | 'Retrying' | 'Synced' | 'Conflict' | 'Issue' | 'Pending' | 'Offline' | 'Not connected' | 'Not synced';
   statusLabel: string;
   title: string;
 }
@@ -66,6 +66,14 @@ export function deriveCloudSyncPresentation(input: CloudSyncPresentationInput): 
       badgeLabel: 'Conflict',
       statusLabel: 'A sync conflict needs review',
       title: `Cloud sync conflict — ${input.pending} update(s) need attention`,
+    };
+  }
+  if (input.syncStatus === 'retrying') {
+    return {
+      phase: 'retrying',
+      badgeLabel: 'Retrying',
+      statusLabel: 'Cloud sync failed — automatic retry is scheduled',
+      title: `Cloud sync will retry automatically: ${input.lastError || 'temporary network issue'}`,
     };
   }
   if (hasIssue) {
