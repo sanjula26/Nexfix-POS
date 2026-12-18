@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ClipboardCheck, Plus, Pencil, Printer, Zap, Trash2, X, Search, PackageCheck } from 'lucide-react';
 import { usePOS } from '../lib/store';
@@ -8,10 +8,21 @@ import { useBarcodeScanner } from '../lib/useBarcodeScanner';
 import type { Purchase, PurchaseItem } from '../lib/types';
 import { validatePurchaseUnitIdentifiers } from '../lib/purchaseReconciliation';
 import { parseGrnUnitIdentifiers, serializeGrnUnitIdentifiers } from '../lib/grnUnitText';
+import { getCloudShopId } from '../lib/cloudSync';
+import { getPOSBranchId } from '../lib/branchStock';
+import { idbDeleteMetaValue, idbGetMetaValue, idbPutMetaValue } from '../lib/db';
+import { buildGrnWorkingDraftScope, isValidGrnWorkingDraft, type GrnWorkingDraft, type GrnWorkingDraftScope } from '../lib/grnWorkingDraft';
 import SearchableSelect from '../components/SearchableSelect';
 
 interface Row { productId: string; qty: number; cost: number; sellingPrice: number; updateSellingPrice: boolean; unitText: string; }
 const emptyRow = (): Row => ({ productId: '', qty: 1, cost: 0, sellingPrice: 0, updateSellingPrice: false, unitText: '' });
+
+let grnDraftSequence = 0;
+function createGrnDraftId(): string {
+  try { if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') return crypto.randomUUID(); } catch { /* use the local fallback */ }
+  grnDraftSequence += 1;
+  return 'grn-draft-' + Date.now().toString(36) + '-' + grnDraftSequence.toString(36);
+}
 
 function escapeHtml(value: unknown): string {
   return String(value ?? '')
@@ -57,6 +68,70 @@ export default function GRN() {
   const [actionRunning, setActionRunning] = useState(false);
   const [invoiceWarning, setInvoiceWarning] = useState(false);
   const [highlightedId, setHighlightedId] = useState<string | null>(null);
+  const settingsRef = useRef(state.settings);
+  settingsRef.current = state.settings;
+  const [workingDraftScope, setWorkingDraftScope] = useState<GrnWorkingDraftScope | null>(null);
+  const workingDraftScopeRef = useRef<GrnWorkingDraftScope | null>(null);
+  const [workingDraft, setWorkingDraft] = useState<GrnWorkingDraft | null>(null);
+  const [recoveryLoaded, setRecoveryLoaded] = useState(false);
+  const [recoveryLoadError, setRecoveryLoadError] = useState('');
+  const [recoveryCorrupt, setRecoveryCorrupt] = useState(false);
+  const [recoveryRetry, setRecoveryRetry] = useState(0);
+  const [draftSaveStatus, setDraftSaveStatus] = useState<'loading' | 'saved' | 'saving' | 'error'>('loading');
+  const [confirmWorkingDraftDiscard, setConfirmWorkingDraftDiscard] = useState(false);
+  const draftIdRef = useRef('');
+  const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const saveSequenceRef = useRef(0);
+  const latestWorkingDraftRef = useRef<GrnWorkingDraft | null>(null);
+  const isReceivingFormRef = useRef(false);
+  const resolveWorkingDraftScope = useCallback(() => {
+    const cloudShopId = getCloudShopId();
+    const branchId = getPOSBranchId(cloudShopId, settingsRef.current.branchId);
+    return buildGrnWorkingDraftScope(cloudShopId, settingsRef.current.shopName, branchId);
+  }, []);
+  const isWorkingDraftScopeCurrent = useCallback((expected: GrnWorkingDraftScope | null) => {
+    if (!expected) return false;
+    return resolveWorkingDraftScope().key === expected.key;
+  }, [resolveWorkingDraftScope]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const scope = resolveWorkingDraftScope();
+    workingDraftScopeRef.current = scope;
+    setWorkingDraftScope(scope);
+    setRecoveryLoaded(false);
+    setRecoveryLoadError('');
+    setRecoveryCorrupt(false);
+    setDraftSaveStatus('loading');
+    void idbGetMetaValue<unknown>(scope.key).then(saved => {
+      if (cancelled) return;
+      if (saved === null) {
+        setWorkingDraft(null);
+        setDraftSaveStatus('saved');
+        setRecoveryLoaded(true);
+        return;
+      }
+      if (!isValidGrnWorkingDraft(saved) || saved.shopKey !== scope.shopKey || saved.branchId !== scope.branchId) {
+        setWorkingDraft(null);
+        setRecoveryCorrupt(true);
+        setRecoveryLoadError('The unfinished GRN recovery record is damaged or belongs to a different shop/branch. It was kept safe. Discard it only after you are sure it is no longer needed.');
+        setDraftSaveStatus('error');
+        setRecoveryLoaded(true);
+        return;
+      }
+      setWorkingDraft(saved);
+      setDraftSaveStatus('saved');
+      setRecoveryLoaded(true);
+    }).catch(() => {
+      if (cancelled) return;
+      setWorkingDraft(null);
+      setDraftSaveStatus('error');
+      setRecoveryLoadError('Could not check unfinished GRN recovery data in local storage. Retry this check before creating, editing or processing a GRN.');
+      setRecoveryLoaded(false);
+    });
+    return () => { cancelled = true; };
+  }, [recoveryRetry, resolveWorkingDraftScope]);
+
   const drafts = state.purchases.filter(p => p.status === 'pending');
   const processed = state.purchases.filter(p => p.status === 'received');
   const q = search.trim().toLowerCase();
@@ -78,7 +153,7 @@ export default function GRN() {
     return next;
   }));
 
-  const startNew = () => { setFormError(''); setHighlightedId(null); setInvoiceWarning(false); setEditingId(null); setSupplierId(''); setInvoiceNo(''); setNotes(''); setRows([emptyRow()]); setFormMode('receive'); setReturnGrnId(''); setReturnPurchase(null); setReturnLines([]); setReturnReason(''); setView('form'); };
+  const startNew = () => { if (workingDraft || !recoveryLoaded || recoveryLoadError) return; draftIdRef.current = createGrnDraftId(); setFormError(''); setHighlightedId(null); setInvoiceWarning(false); setEditingId(null); setSupplierId(''); setInvoiceNo(''); setNotes(''); setRows([emptyRow()]); setFormMode('receive'); setReturnGrnId(''); setReturnPurchase(null); setReturnLines([]); setReturnReason(''); setView('form'); };
   const openReturn = (p: Purchase) => {
     const returnedByItem = new Map<number, number>();
     for (const ret of state.purchaseReturns || []) if (ret.purchaseId === p.id) for (const item of ret.items) returnedByItem.set(item.itemIdx, (returnedByItem.get(item.itemIdx) || 0) + item.qty);
@@ -95,7 +170,170 @@ export default function GRN() {
       return { itemIdx, maxQty: Math.min(remaining, stock, unitStock), qty: 0, unitIds: [] };
     }));
   };
-  const edit = (p: Purchase) => { setFormError(''); setEditingId(p.id); setSupplierId(p.supplierId); setInvoiceNo(p.supplierInvoiceNo || ''); setNotes(p.notes || ''); setRows(p.items.map(i => ({ productId: i.productId, qty: i.qty, cost: i.cost, sellingPrice: i.sellingPrice ?? state.products.find(x => x.id === i.productId)?.price ?? 0, updateSellingPrice: !!i.updateSellingPrice, unitText: serializeGrnUnitIdentifiers(i.unitIdentifiers) }))); setFormMode('receive'); setView('form'); };
+  const edit = (p: Purchase) => {
+    if (workingDraft || !recoveryLoaded || recoveryLoadError) return;
+    draftIdRef.current = createGrnDraftId();
+    setFormError('');
+    setEditingId(p.id);
+    setSupplierId(p.supplierId);
+    setInvoiceNo(p.supplierInvoiceNo || '');
+    setNotes(p.notes || '');
+    setRows(p.items.map(i => ({ productId: i.productId, qty: i.qty, cost: i.cost, sellingPrice: i.sellingPrice ?? state.products.find(x => x.id === i.productId)?.price ?? 0, updateSellingPrice: !!i.updateSellingPrice, unitText: serializeGrnUnitIdentifiers(i.unitIdentifiers) })));
+    setFormMode('receive');
+    setView('form');
+  };
+
+  const makeWorkingDraft = useCallback((): GrnWorkingDraft | null => {
+    const scope = workingDraftScopeRef.current;
+    if (!scope) return null;
+    return {
+      version: 1,
+      id: draftIdRef.current || createGrnDraftId(),
+      editingId,
+      supplierId,
+      invoiceNo,
+      notes,
+      rows: rows.map(row => ({ ...row })),
+      savedAt: new Date().toISOString(),
+      shopKey: scope.shopKey,
+      branchId: scope.branchId,
+    };
+  }, [editingId, supplierId, invoiceNo, notes, rows]);
+
+  latestWorkingDraftRef.current = makeWorkingDraft();
+  isReceivingFormRef.current = view === 'form' && formMode === 'receive' && recoveryLoaded && !recoveryLoadError;
+
+  const persistWorkingDraft = useCallback(async (): Promise<boolean> => {
+    if (formMode !== 'receive') return true;
+    const scope = workingDraftScopeRef.current;
+    if (!recoveryLoaded || recoveryLoadError || !scope) {
+      setDraftSaveStatus('error');
+      setFormError(recoveryLoadError || 'Local GRN recovery is not ready. Retry the recovery check before leaving this GRN.');
+      return false;
+    }
+    if (!isWorkingDraftScopeCurrent(scope)) {
+      setDraftSaveStatus('error');
+      setFormError('The active Cloud shop or POS branch changed while this GRN was open. Close and reopen the GRN page under the correct shop/branch before saving.');
+      return false;
+    }
+    if (saveTimerRef.current) {
+      clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
+    saveSequenceRef.current += 1;
+    const snapshot = makeWorkingDraft();
+    if (!snapshot) return false;
+    draftIdRef.current = snapshot.id;
+    setDraftSaveStatus('saving');
+    const saved = await idbPutMetaValue(scope.key, snapshot);
+    if (!saved) {
+      setDraftSaveStatus('error');
+      setFormError('Local GRN draft save failed. Check available disk/storage space and retry before leaving this form. Stock has not been changed.');
+      return false;
+    }
+    setWorkingDraft(snapshot);
+    setDraftSaveStatus('saved');
+    return true;
+  }, [formMode, recoveryLoaded, recoveryLoadError, isWorkingDraftScopeCurrent, makeWorkingDraft]);
+
+  const closeForm = async () => {
+    if (actionRunning) return;
+    if (formMode === 'receive') {
+      const saved = await persistWorkingDraft();
+      if (!saved) return;
+    }
+    setView('list');
+  };
+
+  const resumeWorkingDraft = () => {
+    if (!workingDraft || !isWorkingDraftScopeCurrent(workingDraftScopeRef.current)) {
+      setFormError('The active shop or POS branch changed. Reopen GRN under the original shop/branch before resuming this local recovery copy.');
+      return;
+    }
+    if (workingDraft.editingId) {
+      const existing = state.purchases.find(x => x.id === workingDraft.editingId);
+      if (!existing || existing.status !== 'pending') {
+        setFormError('The GRN linked to this recovery copy is no longer a pending draft. Confirm its saved/processed status before discarding the recovery copy.');
+        return;
+      }
+    }
+    draftIdRef.current = workingDraft.id;
+    setEditingId(workingDraft.editingId);
+    setSupplierId(workingDraft.supplierId);
+    setInvoiceNo(workingDraft.invoiceNo);
+    setNotes(workingDraft.notes);
+    setRows(workingDraft.rows.length ? workingDraft.rows.map(row => ({ ...row })) : [emptyRow()]);
+    setFormMode('receive');
+    setFormError('');
+    setView('form');
+  };
+
+  const discardWorkingDraft = async () => {
+    const scope = workingDraftScopeRef.current;
+    if (!scope || !isWorkingDraftScopeCurrent(scope)) {
+      setFormError('The active shop or POS branch changed. Reopen the original shop/branch before discarding its recovery copy.');
+      setConfirmWorkingDraftDiscard(false);
+      return;
+    }
+    const deleted = await idbDeleteMetaValue(scope.key);
+    if (!deleted) {
+      setFormError('Could not delete the unfinished local GRN recovery copy. Please retry.');
+      setConfirmWorkingDraftDiscard(false);
+      return;
+    }
+    setWorkingDraft(null);
+    setRecoveryCorrupt(false);
+    setRecoveryLoadError('');
+    setRecoveryLoaded(true);
+    setDraftSaveStatus('saved');
+    draftIdRef.current = '';
+    setConfirmWorkingDraftDiscard(false);
+  };
+
+  useEffect(() => {
+    if (!recoveryLoaded || recoveryLoadError || !workingDraftScope || view !== 'form' || formMode !== 'receive') return;
+    const sequence = ++saveSequenceRef.current;
+    if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+    saveTimerRef.current = setTimeout(() => {
+      saveTimerRef.current = null;
+      if (sequence !== saveSequenceRef.current) return;
+      if (!isWorkingDraftScopeCurrent(workingDraftScope)) {
+        setDraftSaveStatus('error');
+        setFormError('The active Cloud shop or POS branch changed. This GRN was not moved to another shop/branch. Reopen GRN under its original scope.');
+        return;
+      }
+      const snapshot = makeWorkingDraft();
+      if (!snapshot) return;
+      draftIdRef.current = snapshot.id;
+      setDraftSaveStatus('saving');
+      void idbPutMetaValue(workingDraftScope.key, snapshot).then(saved => {
+        if (sequence !== saveSequenceRef.current) return;
+        if (saved) {
+          setWorkingDraft(snapshot);
+          setDraftSaveStatus('saved');
+        } else {
+          setDraftSaveStatus('error');
+          setFormError('GRN auto-save failed. Check local storage space and use Retry save before closing this form. Stock has not been changed.');
+        }
+      });
+    }, 450);
+    return () => {
+      if (saveTimerRef.current) {
+        clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = null;
+      }
+    };
+  }, [recoveryLoaded, recoveryLoadError, workingDraftScope, view, formMode, isWorkingDraftScopeCurrent, makeWorkingDraft]);
+
+  // Debounced auto-save is the primary recovery mechanism. This final local checkpoint
+  // is best-effort only and is restricted to the exact shop/branch that opened the form.
+  useEffect(() => () => {
+    const snapshot = latestWorkingDraftRef.current;
+    const scope = workingDraftScopeRef.current;
+    if (isReceivingFormRef.current && snapshot && scope && isWorkingDraftScopeCurrent(scope)) {
+      void idbPutMetaValue(scope.key, { ...snapshot, savedAt: new Date().toISOString() });
+    }
+  }, [isWorkingDraftScopeCurrent]);
 
   const buildItems = (): PurchaseItem[] => rows.filter(r => r.productId).map(r => {
     const product = state.products.find(p => p.id === r.productId);
@@ -132,8 +370,13 @@ export default function GRN() {
     return '';
   };
 
-  const saveDraft = () => {
+  const saveDraft = async () => {
     if (actionRunning) return;
+    if (!recoveryLoaded || recoveryLoadError || !workingDraftScope) {
+      setFormError(recoveryLoadError || 'Local GRN recovery is not ready. Retry before saving this GRN.');
+      return;
+    }
+    if (!(await persistWorkingDraft())) return;
     const supplier = state.suppliers.find(s => s.id === supplierId);
     const items = buildItems();
     const error = validateForm(items);
@@ -143,6 +386,7 @@ export default function GRN() {
     setFormError('');
     try {
       const payload = { supplierId: supplier.id, supplierName: supplier.name, supplierInvoiceNo: invoiceNo.trim() || undefined, notes: notes.trim() || undefined, items, total: items.reduce((sum, i) => sum + i.qty * i.cost, 0) };
+      let savedId = editingId;
       if (editingId) {
         const result = updateGRNDraft(editingId, payload);
         if (!result.ok) { setFormError(result.error || 'Unable to update this GRN draft.'); return; }
@@ -150,7 +394,24 @@ export default function GRN() {
       } else {
         const result = saveGRNDraft(payload);
         if (!result.ok || !result.purchase) { setFormError(result.error || 'Unable to save this GRN draft.'); return; }
+        savedId = result.purchase.id;
         setHighlightedId(result.purchase.id);
+        setEditingId(savedId);
+      }
+
+      const deleted = await idbDeleteMetaValue(workingDraftScope.key);
+      if (deleted) {
+        setWorkingDraft(null);
+        draftIdRef.current = '';
+        setDraftSaveStatus('saved');
+      } else {
+        const snapshot = makeWorkingDraft();
+        if (snapshot && savedId) {
+          const preserved = { ...snapshot, editingId: savedId };
+          if (await idbPutMetaValue(workingDraftScope.key, preserved)) setWorkingDraft(preserved);
+        }
+        setDraftSaveStatus('error');
+        setFormError('The GRN was saved, but its temporary recovery copy could not be cleared. Confirm the saved GRN, then discard the recovery copy to avoid reopening stale data.');
       }
       setView('list');
     } finally {
@@ -158,8 +419,13 @@ export default function GRN() {
     }
   };
 
-  const askProcess = () => {
+  const askProcess = async () => {
     if (actionRunning) return;
+    if (!recoveryLoaded || recoveryLoadError || !workingDraftScope) {
+      setFormError(recoveryLoadError || 'Local GRN recovery is not ready. Retry before processing stock.');
+      return;
+    }
+    if (!(await persistWorkingDraft())) return;
     const supplier = state.suppliers.find(s => s.id === supplierId);
     const items = buildItems();
     const error = validateForm(items);
@@ -169,7 +435,6 @@ export default function GRN() {
     const conflicts = items.map(i => { const p = state.products.find(x => x.id === i.productId); return p && i.updateSellingPrice && i.sellingPrice !== p.price ? { name: p.name, old: p.price, next: i.sellingPrice || p.price } : null; }).filter(Boolean) as Array<{ name: string; old: number; next: number }>;
     setPriceChanges(conflicts);
     setActionRunning(true);
-    setFormError('');
     try {
       const payload = { supplierId: supplier.id, supplierName: supplier.name, supplierInvoiceNo: invoiceNo.trim() || undefined, notes: notes.trim() || undefined, items, total: items.reduce((sum, i) => sum + i.qty * i.cost, 0) };
       if (editingId) {
@@ -179,6 +444,7 @@ export default function GRN() {
       } else {
         const result = saveGRNDraft(payload);
         if (!result.ok || !result.purchase) { setFormError(result.error || 'Unable to save this GRN draft.'); return; }
+        setEditingId(result.purchase.id);
         setConfirmId(result.purchase.id);
       }
     } finally {
@@ -188,6 +454,11 @@ export default function GRN() {
 
   const process = async () => {
     if (!confirmId || actionRunning) return;
+    if (!recoveryLoaded || recoveryLoadError || !workingDraftScope || !isWorkingDraftScopeCurrent(workingDraftScope)) {
+      setFormError(recoveryLoadError || 'Local GRN recovery is not ready or the active shop/branch changed. Retry before processing stock.');
+      setConfirmId(null);
+      return;
+    }
     const purchase = state.purchases.find(p => p.id === confirmId);
     if (!purchase || purchase.status !== 'pending') {
       setConfirmId(null); setPriceChanges([]);
@@ -210,6 +481,22 @@ export default function GRN() {
         setView('form');
         return;
       }
+      if (workingDraft) {
+        const deleted = await idbDeleteMetaValue(workingDraftScope.key);
+        if (deleted) {
+          setWorkingDraft(null);
+          draftIdRef.current = '';
+          setDraftSaveStatus('saved');
+        } else {
+          const snapshot = makeWorkingDraft();
+          if (snapshot) {
+            const preserved = { ...snapshot, editingId: confirmId };
+            if (await idbPutMetaValue(workingDraftScope.key, preserved)) setWorkingDraft(preserved);
+          }
+          setDraftSaveStatus('error');
+          setFormError('Stock was processed successfully, but its temporary recovery copy could not be cleared. Confirm the GRN is processed, then discard the stale recovery copy.');
+        }
+      }
       setReceivedForTags(purchase.items.map(item => ({ productId: item.productId, qty: Math.max(1, Math.floor(item.qty || 1)) })));
       setConfirmId(null); setPriceChanges([]);
       setFormError(''); setView('list');
@@ -225,8 +512,36 @@ export default function GRN() {
         chipTone="blue"
         title="Goods Received Notes"
         sub={processed.length + ' processed · ' + drafts.length + ' drafts'}
-        actions={<button className="btn btn-primary" onClick={startNew}><Plus size={15} /> New GRN</button>}
+        actions={<button className="btn btn-primary" onClick={startNew} disabled={!recoveryLoaded || !!recoveryLoadError || !!workingDraft}><Plus size={15} /> New GRN</button>}
       />
+
+      {!recoveryLoaded && (
+        <div className="card p-3 mb-4 text-xs text-sub" role="status">Checking local unfinished GRN recovery data… New GRNs and stock processing are temporarily paused until this check finishes.</div>
+      )}
+      {view === 'list' && workingDraft && (
+        <div className="card p-4 mb-5 border border-amber-500/30 bg-amber-500/[0.05]">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="min-w-0">
+              <div className="font-bold text-ink">Unfinished GRN recovered</div>
+              <div className="text-sm text-sub mt-1">Saved locally on this PC at {fmtDate(workingDraft.savedAt)}. Continue from the saved fields and rows. Stock has not been changed.</div>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <button className="btn btn-primary" onClick={resumeWorkingDraft} disabled={!isWorkingDraftScopeCurrent(workingDraftScopeRef.current)}><Pencil size={14}/> Continue GRN</button>
+              <button className="btn btn-soft" onClick={() => setConfirmWorkingDraftDiscard(true)}>Discard</button>
+            </div>
+          </div>
+        </div>
+      )}
+      {view === 'list' && recoveryLoadError && (
+        <div className="card p-4 mb-5 border border-rose-500/30 bg-rose-500/[0.05]" role="alert">
+          <div className="font-bold text-ink">GRN recovery check needs attention</div>
+          <p className="text-sm text-sub mt-1">{recoveryLoadError}</p>
+          <div className="flex flex-wrap gap-2 mt-3">
+            <button className="btn btn-soft" onClick={() => setRecoveryRetry(value => value + 1)}>Retry recovery check</button>
+            {recoveryCorrupt && <button className="btn btn-danger-soft" onClick={() => setConfirmWorkingDraftDiscard(true)}>Discard damaged recovery copy</button>}
+          </div>
+        </div>
+      )}
 
       {receivedForTags.length > 0 && <div className="card p-4 mb-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border border-emerald-500/30 bg-emerald-500/[0.05]"><div><div className="font-bold text-ink">GRN processed successfully</div><div className="text-sm text-sub mt-1">Print product price labels for {receivedForTags.length} received product line(s). Received quantities will be preselected as label copies.</div></div>{can('page:pricetags') && <button className="btn btn-primary" onClick={() => { try { sessionStorage.setItem('nexfix_grn_price_tags_v1', JSON.stringify({ items: receivedForTags })); } catch { setFormError('Could not prepare the price-tag selection. Open Price Tags and select products manually.'); return; } navigate('/price-tags'); }}><Printer size={15}/> Print price tags for these items</button>}</div>}
 
@@ -256,7 +571,11 @@ export default function GRN() {
                 {formMode === 'return' ? 'Return received items to the supplier and deduct stock automatically.' : 'Stock is updated only when the GRN is processed.'}
               </p>
             </div>
-            <button className="btn btn-soft" onClick={() => setView('list')} disabled={actionRunning}><X size={14} /> Close</button>
+            <div className="flex items-center gap-3">
+              {formMode === 'receive' && <span className="text-xs text-sub" role="status">{draftSaveStatus === 'saving' ? 'Saving locally…' : draftSaveStatus === 'error' ? 'Save failed — retry required' : workingDraft?.savedAt ? 'Saved locally · ' + new Date(workingDraft.savedAt).toLocaleTimeString() : 'Local recovery ready'}</span>}
+              {formMode === 'receive' && draftSaveStatus === 'error' && <button className="btn btn-soft !py-1.5 !px-2.5 !text-xs" onClick={() => void persistWorkingDraft()} disabled={actionRunning}>Retry save</button>}
+              <button className="btn btn-soft" onClick={() => void closeForm()} disabled={actionRunning}><X size={14} /> Save & Close</button>
+            </div>
           </div>
 
           {!editingId && (
@@ -477,10 +796,10 @@ export default function GRN() {
               </div>
 
               <div className="flex gap-2.5 mt-5">
-                <button className="btn btn-primary flex-1" onClick={saveDraft} disabled={actionRunning}>
+                <button className="btn btn-primary flex-1" onClick={() => void saveDraft()} disabled={actionRunning || !recoveryLoaded || !!recoveryLoadError}>
                   <ClipboardCheck size={15} /> {actionRunning ? 'Saving...' : 'Save draft'}
                 </button>
-                <button className="btn btn-outline-emerald flex-1" onClick={askProcess} disabled={actionRunning}>
+                <button className="btn btn-outline-emerald flex-1" onClick={() => void askProcess()} disabled={actionRunning || !recoveryLoaded || !!recoveryLoadError}>
                   <Zap size={15} /> {actionRunning ? 'Saving...' : 'Save & process'}
                 </button>
               </div>
@@ -513,12 +832,12 @@ export default function GRN() {
                       <td className="td num font-bold text-right">{fmtRs(p.total)}</td>
                       <td className="td">
                         <div className="flex justify-end gap-1">
-                          {p.status === 'pending' && <button className="icon-btn !w-8 !h-8" title="Edit" onClick={() => edit(p)} disabled={actionRunning}><Pencil size={14} /></button>}
+                          {p.status === 'pending' && <button className="icon-btn !w-8 !h-8" title="Edit" onClick={() => edit(p)} disabled={actionRunning || !recoveryLoaded || !!recoveryLoadError || !!workingDraft}><Pencil size={14} /></button>}
                           <button className="icon-btn !w-8 !h-8" title="Print" onClick={() => { setPrintReady(false); setPrintPreview({ grn: p, html: grnPrintHtml(p, state.settings.shopName) }); }} disabled={actionRunning}><Printer size={14} /></button>
                           {p.status === 'pending' && (
                             <button
                               className="btn btn-outline-emerald !py-1.5 !px-2.5 !text-xs"
-                              disabled={actionRunning}
+                              disabled={actionRunning || !recoveryLoaded || !!recoveryLoadError || !!workingDraft}
                               onClick={() => {
                                 const validation = validatePurchaseUnitIdentifiers(p, state.products, state.units || []);
                                 if (!validation.ok) {
@@ -544,6 +863,14 @@ export default function GRN() {
           )}
         </div>
       )}
+
+      <Modal open={confirmWorkingDraftDiscard} onClose={() => setConfirmWorkingDraftDiscard(false)} title={recoveryCorrupt ? "Discard damaged GRN recovery data?" : "Discard unfinished GRN?"}>
+        <p className="text-sm text-sub">This removes only the unfinished local GRN recovery copy for the current shop and POS branch. It does not delete a saved GRN or change stock. This cannot be undone.</p>
+        <div className="flex gap-2 mt-5">
+          <button className="btn btn-danger-soft flex-1" onClick={() => void discardWorkingDraft()} disabled={!workingDraftScope}>Discard local recovery</button>
+          <button className="btn btn-soft flex-1" onClick={() => setConfirmWorkingDraftDiscard(false)}>Keep recovery</button>
+        </div>
+      </Modal>
 
       <Modal open={!!confirmId} onClose={() => !actionRunning && setConfirmId(null)} title="Process GRN?" sub="Stock will be added once, and the GRN becomes immutable.">
         <p className="text-sm text-sub">This action updates inventory and records the receipt in the inventory ledger. It cannot be repeated after processing.</p>
