@@ -136,9 +136,10 @@ export default function Inventory() {
   }, [shopId, selectedBranchId, branchStockLoadedBranchId]);
 
   const stockFor = useCallback((product: Product): number | null => {
-    if (!shopId || selectedBranchId === 'local-main') return isLocalMainStockReady(shopId, multipleBranches) ? product.stock : null;
+    if (!shopId) return resolvePosAvailableStock('', selectedBranchId, product.stock, null);
+    if (selectedBranchId === 'local-main') return isLocalMainStockReady(shopId, multipleBranches) ? product.stock : null;
     if (!isBranchStockCacheReady(selectedBranchId, branchStockLoadedBranchId, hasCachedBranchStock(selectedBranchId), cachedDeviceBranchId, offline)) return null;
-    return getCachedBranchStock(selectedBranchId, product.id);
+    return resolvePosAvailableStock(shopId, selectedBranchId, product.stock, getCachedBranchStock(selectedBranchId, product.id));
   }, [shopId, selectedBranchId, multipleBranches, branchStockLoadedBranchId, branchStockCacheVersion, cachedDeviceBranchId, offline]);
 
   const submitStockTake = async () => {
