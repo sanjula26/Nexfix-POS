@@ -1194,3 +1194,27 @@ test('GRN UI keeps unfinished forms local, scoped and unprocessed until explicit
   assert.match(source, /idbDeleteMetaValue\(workingDraftScope\.key\)/);
   assert.match(source, /if \(!recoveryLoaded \|\| recoveryLoadError/);
 });
+
+
+test('unbound local POS sale stays on this PC and bypasses Cloud shop binding', () => {
+  const storeSource = readFileSync(new URL('../src/lib/store.tsx', import.meta.url), 'utf8');
+  const start = storeSource.indexOf('const completeSaleCloud =');
+  const end = storeSource.indexOf('const refundSale =', start);
+  assert.ok(start >= 0 && end > start, 'cloud sale handler should be present');
+  const saleHandler = storeSource.slice(start, end);
+
+  const localOnlyStart = saleHandler.indexOf('if (!getCloudShopId())');
+  const offlineFallbackStart = saleHandler.indexOf("if (typeof navigator !== 'undefined' && !navigator.onLine)", localOnlyStart);
+  const cloudResolution = saleHandler.indexOf("const shop = await ensureCloudShop('Nexfix Shop')");
+  assert.ok(localOnlyStart >= 0, 'missing original shop binding must be handled explicitly');
+  assert.ok(offlineFallbackStart > localOnlyStart, 'unbound local-only handling must run before the ordinary offline fallback');
+  assert.ok(cloudResolution > offlineFallbackStart, 'Cloud shop resolution must happen only after the unbound local-only branch');
+
+  const localOnlyBranch = saleHandler.slice(localOnlyStart, offlineFallbackStart);
+  assert.ok(localOnlyBranch.includes("assertOpenSessionForBranch('local-main')"), 'local-only sale must validate the local cashier session');
+  assert.ok(localOnlyBranch.includes('const localSale = completeSale(input)'), 'local-only sale must use the local sale transaction');
+  assert.ok(localOnlyBranch.includes('return localSale'), 'successful local-only sale must return without entering Cloud checkout');
+  assert.ok(localOnlyBranch.includes('POS Cloud shop sync remains blocked'), 'the local-only result must explain that multi-PC Cloud sync remains blocked');
+  assert.ok(!localOnlyBranch.includes('ensureCloudShop('), 'unbound local-only sale must not attempt automatic Cloud-shop binding');
+  assert.ok(!localOnlyBranch.includes('completeSaleAtomic('), 'unbound local-only sale must not send an atomic Cloud sale');
+});
