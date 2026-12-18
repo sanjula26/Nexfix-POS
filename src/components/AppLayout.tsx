@@ -684,6 +684,7 @@ export default function AppLayout() {
 
   useEffect(() => {
     if (!user || state.settings.securityIdleLockEnabled === false) return;
+    lastActivityRef.current = Date.now();
     const configured = Number(state.settings.securityIdleMinutes);
     const minutes = Number.isFinite(configured) ? Math.min(120, Math.max(1, configured)) : 10;
     const timeoutMs = minutes * 60 * 1000;
