@@ -3,11 +3,68 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const { execFileSync } = require('node:child_process');
 const { readProfileManifest } = require('./storage-profile.cjs');
 
 const CONFIG_VERSION = 2;
 const CONFIG_FILE = 'overflow-folder.json';
 const PRIMARY_MARKER_FILE = 'nexfix-pos-primary-storage.json';
+
+function validateWindowsVolumeInfo(volumeInfo, expectedDeviceId) {
+  if (!volumeInfo || typeof volumeInfo !== 'object' || Array.isArray(volumeInfo)) {
+    throw new Error('Nexfix could not verify the selected Windows drive. Choose a local NTFS drive.');
+  }
+  const deviceId = typeof volumeInfo.DeviceID === 'string' ? volumeInfo.DeviceID.trim().toUpperCase() : '';
+  const expected = typeof expectedDeviceId === 'string' ? expectedDeviceId.trim().toUpperCase() : '';
+  const driveType = Number(volumeInfo.DriveType);
+  const fileSystem = typeof volumeInfo.FileSystem === 'string' ? volumeInfo.FileSystem.trim().toUpperCase() : '';
+  if (!deviceId || !expected || deviceId !== expected) {
+    throw new Error('Nexfix could not verify the selected Windows drive identity. Reconnect the drive and try again.');
+  }
+  if (![2, 3].includes(driveType)) {
+    throw new Error('Network, optical and unsupported drive types are not supported for POS storage. Choose a local drive or attached external drive.');
+  }
+  if (fileSystem !== 'NTFS') {
+    throw new Error('POS storage folders require an NTFS drive. exFAT, FAT32 and other file systems are not supported.');
+  }
+  return { deviceId, driveType, fileSystem };
+}
+
+function inspectWindowsVolume(deviceId, options = {}) {
+  const query = options.queryVolume || ((executable, args, commandOptions) =>
+    execFileSync(executable, args, commandOptions));
+  const expectedDeviceId = String(deviceId || '').trim().toUpperCase();
+  if (!/^[A-Z]:$/.test(expectedDeviceId)) {
+    throw new Error('Nexfix could not identify the selected Windows drive. Choose a local NTFS drive.');
+  }
+  const script = String.raw`$ErrorActionPreference = 'Stop'
+$volume = Get-CimInstance -ClassName Win32_LogicalDisk -Filter ("DeviceID='" + $env:NEXFIX_STORAGE_VOLUME_ROOT + "'")
+if ($null -eq $volume) { throw 'Selected drive was not found.' }
+[pscustomobject]@{ DeviceID = [string]$volume.DeviceID; DriveType = [int]$volume.DriveType; FileSystem = [string]$volume.FileSystem } | ConvertTo-Json -Compress`;
+  let output;
+  try {
+    output = query('powershell.exe', [
+      '-NoProfile',
+      '-NonInteractive',
+      '-Command',
+      script,
+    ], {
+      encoding: 'utf8',
+      timeout: 10000,
+      windowsHide: true,
+      env: { ...process.env, NEXFIX_STORAGE_VOLUME_ROOT: expectedDeviceId },
+    });
+  } catch {
+    throw new Error('Nexfix could not verify the selected Windows drive type and file system. POS storage was not changed.');
+  }
+  let volumeInfo;
+  try {
+    volumeInfo = JSON.parse(String(output || '').replace(/^\\uFEFF/, '').trim());
+  } catch {
+    throw new Error('Nexfix received invalid Windows drive information. POS storage was not changed.');
+  }
+  return validateWindowsVolumeInfo(volumeInfo, expectedDeviceId);
+}
 
 function validateFolder(folderPath, options = {}) {
   const fsApi = options.fsApi || fs;
@@ -38,6 +95,9 @@ function validateFolder(folderPath, options = {}) {
   const root = pathApi.parse(canonical).root;
   if (canonical.toLowerCase() === root.toLowerCase()) {
     throw new Error('Choose a folder inside the drive, not the drive root itself.');
+  }
+  if ((options.platform || process.platform) === 'win32') {
+    inspectWindowsVolume(root, { queryVolume: options.queryVolume });
   }
 
   const probePath = pathApi.join(canonical, '.nexfix-write-check-' + crypto.randomBytes(8).toString('hex'));
@@ -518,6 +578,8 @@ module.exports = {
   CONFIG_VERSION,
   CONFIG_FILE,
   PRIMARY_MARKER_FILE,
+  validateWindowsVolumeInfo,
+  inspectWindowsVolume,
   validateFolder,
   createOverflowFolderManager,
   registerOverflowFolderIpc,
