@@ -43,12 +43,15 @@ export default function Units() {
   const defaultBranchId=getDefaultBranchId(shopId)||'local-main';
   const effectiveBranch=(branchId?:string)=>!branchId||branchId==='local-main'?defaultBranchId:branchId;
   const branchSelectionReady=!(multipleBranches&&selectedBranchId==='local-main');
-  const units=allUnits.filter(unit=>branchSelectionReady&&effectiveBranch(unit.branchId)===effectiveBranch(selectedBranchId));
+  // Without a verified Cloud shop binding, the unit list is local to this PC.
+  // Include legacy rows carrying a previous shop branch ID; do not hide them.
+  const units=allUnits.filter(unit=>branchSelectionReady&&(!shopId||effectiveBranch(unit.branchId)===effectiveBranch(selectedBranchId)));
   const trackedProducts=useMemo(()=>products.filter(p=>p.trackImei||p.trackSerial),[products]);
   const [bulkOpen,setBulkOpen]=useState(false); const [bulkProductId,setBulkProductId]=useState(''); const [bulkText,setBulkText]=useState(''); const [bulkMsg,setBulkMsg]=useState(''); const [bulkErrors,setBulkErrors]=useState<string[]>([]);
   const openBulk=()=>{setBulkProductId(trackedProducts[0]?.id||'');setBulkText('');setBulkMsg('');setBulkErrors([]);setBulkOpen(true)};
   const rows=useMemo(()=>{ const query=q.trim().toLowerCase(); return units.filter(u=>{ if(status!=='all'&&u.status!==status)return false; if(!query)return true; const p=products.find(x=>x.id===u.productId); return `${p?.name||''} ${u.imei||''} ${u.serial||''}`.toLowerCase().includes(query); }); },[units,products,q,status]);
   return <div className="space-y-6">
+     {!shopId&&<div className="rounded-xl border border-amber-300 bg-amber-50 text-amber-900 px-4 py-3 text-sm">Local-only mode: all IMEI/Serial units saved on this PC are shown, including older branch labels. Unit edits stay in this PC’s POS database; they are not sent to a Cloud shop or other POS devices. Separately authorized Google Drive backup may still run under its own Recovery Key and settings.</div>}
     <PageHeading title="Units / IMEI & Serial" sub="Track individual sellable units and warranty status." actions={can('act:manageStock')&&trackedProducts.length>0?<div className="flex items-center gap-3 shrink-0"><button type="button" className="btn btn-soft !px-4 !py-2.5" disabled={!branchSelectionReady} onClick={openBulk}><ClipboardList size={16}/> Bulk add</button><button type="button" className="btn btn-primary !px-4 !py-2.5 shadow-sm" disabled={!branchSelectionReady} onClick={()=>{setEditing(null);setIsNew(true)}}><Plus size={16}/> Add unit</button></div>:undefined}/>
     {!branchSelectionReady&&<div className="rounded-xl border border-amber-300 bg-amber-50 text-amber-900 px-4 py-3 text-sm">This POS is not assigned to an active branch. Ask the shop admin to assign this PC before viewing or adding IMEI/serial units.</div>}
     <div className="grid grid-cols-1 gap-4 md:grid-cols-3"><SearchInput value={q} onChange={setQ} placeholder="Search IMEI, serial or product"/><select className="input" value={status} onChange={e=>setStatus(e.target.value)}><option value="all">All statuses</option>{(Object.keys(STATUS_LABEL) as UnitStatus[]).map(s=><option key={s} value={s}>{STATUS_LABEL[s]}</option>)}</select><div className="rounded-xl border border-line bg-raised px-4 py-3 text-sm text-sub">Showing {rows.length} of {units.length} units</div></div>

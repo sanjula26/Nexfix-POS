@@ -11,6 +11,7 @@ import SearchableSelect from '../components/SearchableSelect';
 import type { Product, InventoryUnit } from '../lib/types';
 import { buildStockCatalogueRows } from '../lib/stockCatalogue';
 import { getCachedBranchStock, getCachedPOSDeviceBranchId, getPOSBranchId, hasCachedBranchStock, hasMultipleCachedBranches, isBranchStockCacheReady, isLocalMainStockReady } from '../lib/branchStock';
+import { resolvePosAvailableStock } from '../lib/posStockScope';
 import { ensureCloudShop, getCloudShopId, getCloudBranchStockQuantity, refreshCloudBranchStock, resolveCloudBranchId } from '../lib/cloudSync';
 import { getExpectedBranchQtyForStockAdjustment, validateBranchStockEdit } from '../lib/branchStockEditor';
 
@@ -79,13 +80,15 @@ export default function Inventory() {
   const [branchStockLoadedBranchId, setBranchStockLoadedBranchId] = useState('');
   const [branchStockLoadMessage, setBranchStockLoadMessage] = useState('');
   const shopId = getCloudShopId();
-  const selectedBranchId = getPOSBranchId(shopId, state.settings.branchId);
-  const multipleBranches = hasMultipleCachedBranches(shopId);
+  // If the original shop binding is missing, this screen is strictly local-only.
+  // Ignore stale branch IDs/caches from the previous Cloud session and show Product.stock.
+  const selectedBranchId = shopId ? getPOSBranchId(shopId, state.settings.branchId) : 'local-main';
+  const multipleBranches = Boolean(shopId) && hasMultipleCachedBranches(shopId);
   const offline = typeof navigator !== 'undefined' && !navigator.onLine;
   const cachedDeviceBranchId = getCachedPOSDeviceBranchId(shopId) || '';
-  const branchStockReady = selectedBranchId === 'local-main'
+  const branchStockReady = !shopId || (selectedBranchId === 'local-main'
     ? isLocalMainStockReady(shopId, multipleBranches)
-    : isBranchStockCacheReady(selectedBranchId, branchStockLoadedBranchId, hasCachedBranchStock(selectedBranchId), cachedDeviceBranchId, offline);
+    : isBranchStockCacheReady(selectedBranchId, branchStockLoadedBranchId, hasCachedBranchStock(selectedBranchId), cachedDeviceBranchId, offline));
 
   // Inventory must hydrate the assigned branch cache itself. The old cache was
   // populated only by Settings or after a stock transaction, so a fresh POS
@@ -133,9 +136,10 @@ export default function Inventory() {
   }, [shopId, selectedBranchId, branchStockLoadedBranchId]);
 
   const stockFor = useCallback((product: Product): number | null => {
+    if (!shopId) return resolvePosAvailableStock('', selectedBranchId, product.stock, null);
     if (selectedBranchId === 'local-main') return isLocalMainStockReady(shopId, multipleBranches) ? product.stock : null;
     if (!isBranchStockCacheReady(selectedBranchId, branchStockLoadedBranchId, hasCachedBranchStock(selectedBranchId), cachedDeviceBranchId, offline)) return null;
-    return getCachedBranchStock(selectedBranchId, product.id);
+    return resolvePosAvailableStock(shopId, selectedBranchId, product.stock, getCachedBranchStock(selectedBranchId, product.id));
   }, [shopId, selectedBranchId, multipleBranches, branchStockLoadedBranchId, branchStockCacheVersion, cachedDeviceBranchId, offline]);
 
   const submitStockTake = async () => {
@@ -237,7 +241,7 @@ export default function Inventory() {
     const shopIdAtOpen = shopId;
     let initialStock = product.stock;
     let stockReady = true;
-    if (!tracked && branchIdAtOpen !== 'local-main') {
+    if (shopIdAtOpen && !tracked && branchIdAtOpen !== 'local-main') {
       const result = await getCloudBranchStockQuantity(shopIdAtOpen, branchIdAtOpen, product.id);
       if (!result.ok) {
         stockReady = false;
@@ -248,9 +252,9 @@ export default function Inventory() {
     }
     setBranchStockDraftDirty(false);
     setBranchStockEditReady(stockReady);
-    setBranchStockExpectedQty(stockReady && !tracked && branchIdAtOpen !== 'local-main' ? initialStock : null);
-    setBranchStockExpectedBranchId(stockReady && !tracked && branchIdAtOpen !== 'local-main' ? branchIdAtOpen : null);
-    setBranchStockExpectedShopId(stockReady && !tracked && branchIdAtOpen !== 'local-main' ? shopIdAtOpen : null);
+    setBranchStockExpectedQty(stockReady && shopIdAtOpen && !tracked && branchIdAtOpen !== 'local-main' ? initialStock : null);
+    setBranchStockExpectedBranchId(stockReady && shopIdAtOpen && !tracked && branchIdAtOpen !== 'local-main' ? branchIdAtOpen : null);
+    setBranchStockExpectedShopId(stockReady && shopIdAtOpen && !tracked && branchIdAtOpen !== 'local-main' ? shopIdAtOpen : null);
     setEditing({ ...product, stock: initialStock });
     setIsNew(false);
   };
@@ -342,7 +346,7 @@ export default function Inventory() {
         return;
       }
     } else {
-      const branchScopedExisting = !isNew && selectedBranchId !== 'local-main' && !!current;
+      const branchScopedExisting = Boolean(shopId) && !isNew && selectedBranchId !== 'local-main' && !!current;
       const branchStockEdit = branchScopedExisting && !currentTracked && !nextTracked;
       const shouldApplyBranchStockEdit = branchStockEdit && branchStockDraftDirty;
       const currentBranchStock = shouldApplyBranchStockEdit ? branchStockExpectedQty : null;
@@ -521,6 +525,7 @@ export default function Inventory() {
         </table>
         <footer>Customer-safe price list · Purchase cost and margin are not included · {state.settings.phone || ''}</footer>
       </section>
+      {!shopId && <div className="rounded-xl border border-amber-300 bg-amber-50 text-amber-900 px-4 py-3 text-sm mb-4">Local-only mode: quantities below come from this PC’s saved POS data. Product edits and stock changes are not sent to a different Cloud shop or other POS devices. Separately authorized Google Drive backup may still run under its own Recovery Key and backup settings. Restore the original Cloud shop binding or complete a verified migration before multi-PC Cloud Sync resumes.</div>}
       <div className="flex flex-wrap items-start justify-between gap-4 mb-6">
         <div>
           <Badge tone="blue" className="uppercase mb-2"><Layers size={11} /> Stock Control</Badge>

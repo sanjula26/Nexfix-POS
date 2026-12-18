@@ -29,11 +29,13 @@ import {
   getSupplierOutstanding,
 } from '../src/lib/supplierPayments.ts';
 import { getExpectedBranchQtyForStockAdjustment, validateBranchStockEdit } from '../src/lib/branchStockEditor.ts';
+import { isCloudBranchStockScoped, resolvePosAvailableStock } from '../src/lib/posStockScope.ts';
 import {
   applyBranchStockDeltas,
   cacheBranchStock,
   cacheBranchStockProduct,
   getCachedBranchStock,
+  getPOSBranchId,
   isBranchStockCacheReady,
   isLocalMainStockReady,
   shouldReadBranchStockProductFallback,
@@ -208,6 +210,31 @@ test('cloud-bound POS cannot use legacy local-main stock before branch resolutio
   assert.equal(isLocalMainStockReady('shop-1', true), false, 'multi-branch cloud shops must never fall back to aggregate stock');
   assert.equal(isLocalMainStockReady('', true), false, 'a multi-branch local cache must not use the local-main sentinel');
   assert.equal(isLocalMainStockReady('', false), true, 'legacy local-only single-branch mode remains available');
+});
+
+test('POS branch resolution ignores stale configured branches without a Cloud shop binding', () => {
+  assert.equal(getPOSBranchId('', 'branch-from-previous-shop'), 'local-main');
+  assert.equal(getPOSBranchId('   ', 'branch-from-previous-shop'), 'local-main');
+  assert.equal(getPOSBranchId('shop-1', 'branch-1'), 'branch-1');
+});
+
+test('unbound local POS uses its own stock and never borrows stale Cloud branch cache', () => {
+  assert.equal(isCloudBranchStockScoped('', 'branch-old'), false);
+  assert.equal(isCloudBranchStockScoped(null, 'branch-old'), false);
+  assert.equal(isCloudBranchStockScoped('shop-1', 'local-main'), false);
+  assert.equal(isCloudBranchStockScoped('shop-1', 'branch-1'), true);
+
+  // Old cached Cloud branch quantity is deliberately ignored when the original
+  // shop binding is missing: local Product.stock remains the only local source.
+  assert.equal(resolvePosAvailableStock('', 'branch-old', 12, 2), 12);
+  assert.equal(resolvePosAvailableStock(undefined, 'branch-old', 12, 0), 12);
+});
+
+test('Cloud-bound POS requires the exact verified branch stock cache', () => {
+  assert.equal(resolvePosAvailableStock('shop-1', 'branch-1', 12, 7), 7);
+  assert.equal(resolvePosAvailableStock('shop-1', 'branch-1', 12, null), null);
+  assert.equal(resolvePosAvailableStock('shop-1', 'branch-1', 12, undefined), null);
+  assert.equal(resolvePosAvailableStock('shop-1', 'branch-1', 12, -1), null);
 });
 
 test('branch stock cache applies valid deltas and rejects negative stock', () => {
