@@ -70,12 +70,20 @@ export async function runSyncNow(): Promise<SyncManagerState> {
   publish({ ...state, status: 'syncing', lastError: null });
   try {
     const result = await withCloudActivity('Pending changes', () => flushSyncQueue(), result => result.synced);
-    retryAttempt = 0;
     if (result.conflict) {
+      retryAttempt = 0;
       publish({ ...state, status: 'conflict', pending: result.pending });
-    } else if (result.synced) {
-      publish({ ...state, status: 'synced', pending: result.pending, lastSyncAt: new Date().toISOString() });
+    } else if (result.synced && result.pending === 0) {
+      retryAttempt = 0;
+      publish({ ...state, status: 'synced', pending: 0, lastSyncAt: new Date().toISOString() });
+    } else if (result.pending > 0) {
+      // Queue replay can report a failed item without throwing. Keep its
+      // durable queue entry and schedule the same bounded automatic retry.
+      const message = 'Some cloud updates remain queued and are waiting for confirmation.';
+      publish({ ...state, status: 'error', pending: result.pending, lastError: message });
+      scheduleRetry();
     } else {
+      retryAttempt = 0;
       publish({ ...state, status: 'idle', pending: result.pending });
     }
   } catch (error) {
