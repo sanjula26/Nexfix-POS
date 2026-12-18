@@ -995,9 +995,15 @@ test('sync manager publishes retrying only while a retry timer is scheduled and 
 });
 
 test('sync manager schedules bounded retries when queue flush leaves operations pending', () => {
-  const syncManagerSource = readFileSync(new URL('../src/lib/syncManager.ts', import.meta.url), 'utf8').replace(/\\r\\n/g, '\\n');
-  assert.match(syncManagerSource, /else if \\(result\.synced && result\.pending === 0\\)/);
-  assert.match(syncManagerSource, /else if \\(result\.pending > 0\\) \\{[\\s\\S]*?publish\\(\\{ \\.\\.\\.state, status: 'error', pending: result\.pending, lastError: message \\}\\);[\\s\\S]*?scheduleRetry\\(\\);/);
+  const syncManagerSource = readFileSync(new URL('../src/lib/syncManager.ts', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  const confirmed = "else if (result.synced && result.pending === 0)";
+  const pending = "else if (result.pending > 0)";
+  const pendingBranchEnd = syncManagerSource.indexOf("\n    } else {", syncManagerSource.indexOf(pending));
+  const pendingBranch = syncManagerSource.slice(syncManagerSource.indexOf(pending), pendingBranchEnd);
+  assert.ok(syncManagerSource.includes(confirmed), 'zero-pending successful flush must be confirmed');
+  assert.ok(pendingBranch.includes("status: 'error'"), 'remaining queued work must not be marked synced');
+  assert.ok(pendingBranch.includes('scheduleRetry();'), 'remaining queued work must schedule automatic retry');
+  assert.ok(pendingBranch.indexOf("status: 'error'") < pendingBranch.indexOf('scheduleRetry();'));
 });
 
 test('cloud sync conflicts take precedence over pending labels and disable retry actions', () => {
