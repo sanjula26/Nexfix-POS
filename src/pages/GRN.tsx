@@ -437,16 +437,34 @@ export default function GRN() {
     setActionRunning(true);
     try {
       const payload = { supplierId: supplier.id, supplierName: supplier.name, supplierInvoiceNo: invoiceNo.trim() || undefined, notes: notes.trim() || undefined, items, total: items.reduce((sum, i) => sum + i.qty * i.cost, 0) };
+      let savedId = editingId;
       if (editingId) {
         const result = updateGRNDraft(editingId, payload);
         if (!result.ok) { setFormError(result.error || 'Unable to update this GRN draft.'); return; }
-        setConfirmId(editingId);
       } else {
         const result = saveGRNDraft(payload);
         if (!result.ok || !result.purchase) { setFormError(result.error || 'Unable to save this GRN draft.'); return; }
-        setEditingId(result.purchase.id);
-        setConfirmId(result.purchase.id);
+        savedId = result.purchase.id;
+        setEditingId(savedId);
       }
+      if (!savedId) {
+        setFormError('The GRN draft was not assigned a saved ID. Processing was stopped safely.');
+        return;
+      }
+      const snapshot = makeWorkingDraft();
+      if (!snapshot) {
+        setFormError('The local recovery copy could not be prepared. Use Save draft before processing.');
+        return;
+      }
+      const linkedRecovery = { ...snapshot, editingId: savedId };
+      const linked = await idbPutMetaValue(workingDraftScope.key, linkedRecovery);
+      if (!linked) {
+        setDraftSaveStatus('error');
+        setFormError('The GRN draft was saved, but its recovery copy could not be linked to that saved draft. Processing is paused. Use Save draft to safely finish this step.');
+        return;
+      }
+      setWorkingDraft(linkedRecovery);
+      setConfirmId(savedId);
     } finally {
       setActionRunning(false);
     }
@@ -473,6 +491,7 @@ export default function GRN() {
       return;
     }
     setActionRunning(true);
+    let recoveryCleanupWarning = '';
     try {
       const result = await processGRN(confirmId, user?.name || 'Unknown');
       if (!result.ok) {
@@ -494,12 +513,12 @@ export default function GRN() {
             if (await idbPutMetaValue(workingDraftScope.key, preserved)) setWorkingDraft(preserved);
           }
           setDraftSaveStatus('error');
-          setFormError('Stock was processed successfully, but its temporary recovery copy could not be cleared. Confirm the GRN is processed, then discard the stale recovery copy.');
+          recoveryCleanupWarning = 'Stock was processed successfully, but its temporary recovery copy could not be cleared. Confirm the GRN is processed, then discard the stale recovery copy.';
         }
       }
       setReceivedForTags(purchase.items.map(item => ({ productId: item.productId, qty: Math.max(1, Math.floor(item.qty || 1)) })));
       setConfirmId(null); setPriceChanges([]);
-      setFormError(''); setView('list');
+      setFormError(recoveryCleanupWarning); setView('list');
     } finally {
       setActionRunning(false);
     }
@@ -583,7 +602,7 @@ export default function GRN() {
               <button className={`flex-1 btn ${formMode === 'receive' ? 'btn-primary' : 'btn-soft'}`} onClick={() => { setFormError(''); setFormMode('receive'); }} disabled={actionRunning}>
                 <PackageCheck size={14} /> Receive Stock
               </button>
-              <button className={`flex-1 btn ${formMode === 'return' ? 'bg-rose-600 text-white' : 'btn-soft'}`} onClick={() => { setFormError(''); setFormMode('return'); setReturnPurchase(null); setReturnLines([]); setReturnReason(''); setReturnGrnId(''); }} disabled={actionRunning}>
+              <button className={`flex-1 btn ${formMode === 'return' ? 'bg-rose-600 text-white' : 'btn-soft'}`} onClick={() => { setFormError(''); setFormMode('return'); setReturnPurchase(null); setReturnLines([]); setReturnReason(''); setReturnGrnId(''); }} disabled={actionRunning || !!workingDraft}>
                 <Trash2 size={14} /> Return to Supplier
               </button>
             </div>
