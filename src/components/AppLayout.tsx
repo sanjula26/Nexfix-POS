@@ -459,21 +459,26 @@ export default function AppLayout() {
     && syncManagerState.status !== 'error'
     && syncManagerState.pending === 0
     && (syncManagerState.status === 'synced' || cloudActivity.lastSuccessAt !== null);
-  const cloudSyncIndicatorTone = getCloudSyncIndicatorTone(cloudSyncActive, cloudSyncComplete);
+  const cloudSyncRetrying = syncManagerState.status === 'retrying';
+  const cloudSyncIndicatorTone = getCloudSyncIndicatorTone(cloudSyncActive, cloudSyncComplete, cloudSyncRetrying);
   const cloudSyncHealthy = cloudSyncIndicatorTone === 'synced';
   const cloudSyncSending = cloudSyncIndicatorTone === 'sending';
   const cloudSyncIndicatorClass = cloudSyncSending
     ? 'border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-400'
-    : cloudSyncHealthy
-      ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
-      : 'border-rose-500/30 bg-rose-500/10 text-rose-600 dark:text-rose-400';
+    : cloudSyncRetrying
+      ? 'border-violet-500/30 bg-violet-500/10 text-violet-600 dark:text-violet-400'
+      : cloudSyncHealthy
+        ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
+        : 'border-rose-500/30 bg-rose-500/10 text-rose-600 dark:text-rose-400';
   const cloudLastSuccessAt = cloudActivity.lastSuccessAt
     ? new Date(cloudActivity.lastSuccessAt).toLocaleString()
     : null;
   const cloudLastIssue = cloudActivity.lastError || syncManagerState.lastError;
   const cloudStatusLabel = cloudSyncActive
     ? 'Sending data to cloud'
-    : syncManagerState.status === 'conflict'
+    : cloudSyncRetrying
+      ? 'Cloud sync failed — retry is scheduled'
+      : syncManagerState.status === 'conflict'
       ? 'A sync conflict needs review'
       : cloudLastIssue || syncManagerState.status === 'error'
         ? 'A cloud operation needs attention'
@@ -486,7 +491,9 @@ export default function AppLayout() {
               : 'No cloud transfer is active';
   const cloudSyncTitle = cloudSyncActive
     ? `Sending data to cloud: ${cloudActivity.operations.join(', ') || 'POS data'}`
-    : syncManagerState.status === 'conflict'
+    : cloudSyncRetrying
+      ? `Cloud sync failed: ${cloudLastIssue || 'temporary network issue'}. Automatic retry is scheduled.`
+      : syncManagerState.status === 'conflict'
       ? `Cloud sync conflict — ${syncManagerState.pending} update(s) need attention`
       : cloudLastIssue
         ? `Cloud operation needs attention: ${cloudLastIssue}`
@@ -712,9 +719,9 @@ export default function AppLayout() {
               className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-[11px] font-semibold transition-colors focus:outline-none focus:ring-2 focus:ring-violet-500/50 ${cloudSyncIndicatorClass}`}
               title={cloudSyncTitle}
             >
-              {cloudSyncActive ? <CloudUpload size={15} className="animate-pulse" /> : <Cloud size={15} />}
+              {cloudSyncActive ? <CloudUpload size={15} className="animate-pulse" /> : cloudSyncRetrying ? <RefreshCw size={15} /> : <Cloud size={15} />}
               <span className={`h-1.5 w-1.5 rounded-full ${cloudSyncSending ? 'bg-amber-500 animate-pulse' : cloudSyncHealthy ? 'bg-emerald-500' : 'bg-rose-500'}`} />
-              <span className="hidden md:inline">{cloudSyncActive ? 'Sending' : syncManagerState.status === 'conflict' ? 'Conflict' : syncManagerState.pending > 0 ? 'Pending' : syncManagerState.status === 'error' || cloudLastIssue ? 'Issue' : connectivity !== 'online' ? 'Offline' : 'Idle'}</span>
+              <span className="hidden md:inline">{cloudSyncActive ? 'Sending' : cloudSyncRetrying ? 'Retrying' : syncManagerState.status === 'conflict' ? 'Conflict' : syncManagerState.pending > 0 ? 'Pending' : syncManagerState.status === 'error' || cloudLastIssue ? 'Failed' : connectivity !== 'online' ? 'Offline' : cloudSyncHealthy ? 'Synced' : 'Idle'}</span>
               {syncManagerState.pending > 0 && <span className="num">{syncManagerState.pending}</span>}
             </button>
             {cloudDetailsOpen && (
