@@ -2,6 +2,11 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import type { POSState } from '../src/lib/types.ts';
+import type { QueueOp } from '../src/lib/db.ts';
+import { cloudRecordScopeKey, getCloudRecordSyncIssue, getCloudRecordSyncStatus, getPendingCloudRecordKeys, isCloudRecordReplayScopeValid, resetCloudRecordSyncSnapshotForScope, type CloudRecordSyncSnapshot } from '../src/lib/cloudRecordSync.ts';
+import { beginCloudActivity, getCloudActivityState, withCloudActivity } from '../src/lib/cloudActivity.ts';
+import { deriveCloudSyncPresentation } from '../src/lib/cloudSyncPresentation.ts';
+import { createSuccessfulSingleFlightCache } from '../src/lib/successfulSyncCache.ts';
 import { clearUpdaterCredentialsForRecovery, isUpdaterAuthorizationError } from '../src/lib/updaterErrors.ts';
 import { hasValidCustomerCreditPayment } from '../src/lib/creditPaymentBackupValidation.ts';
 import { buildCreditSettlementSyncFingerprint } from '../src/lib/creditSettlementSyncFingerprint.ts';
@@ -1017,7 +1022,7 @@ test('sync manager publishes retrying only while a retry timer is scheduled and 
   const syncManagerSource = readFileSync(new URL('../src/lib/syncManager.ts', import.meta.url), 'utf8').replace(/\\r\\n/g, '\\n');
   assert.ok(syncManagerSource.includes("| 'retrying'"));
   assert.ok(syncManagerSource.includes("publish({ ...state, status: 'retrying' })"));
-  assert.match(syncManagerSource, /if \\(retryTimer !== null\\) \\{\\s*clearTimeout\\(retryTimer\\);\\s*retryTimer = null;/);
+  assert.match(syncManagerSource, /if \(retryTimer !== null\) \{\s*clearTimeout\(retryTimer\);\s*retryTimer = null;/);
 });
 
 test('sync manager schedules bounded retries when queue flush leaves operations pending', () => {
