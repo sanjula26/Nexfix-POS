@@ -1,7 +1,8 @@
-export type CloudSyncIndicatorTone = 'sending' | 'synced' | 'not-synced';
+export type CloudSyncIndicatorTone = 'sending' | 'retrying' | 'synced' | 'not-synced';
 
-/** Show green only after a confirmed transfer with no outstanding queue or error. */
-export function getCloudSyncIndicatorTone(active: boolean, complete: boolean): CloudSyncIndicatorTone {
+/** Green requires confirmed completion; retrying is distinct from both sending and failure. */
+export function getCloudSyncIndicatorTone(active: boolean, complete: boolean, retrying = false): CloudSyncIndicatorTone {
   if (active) return 'sending';
+  if (retrying) return 'retrying';
   return complete ? 'synced' : 'not-synced';
 }
