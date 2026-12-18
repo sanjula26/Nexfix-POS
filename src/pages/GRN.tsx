@@ -236,6 +236,17 @@ export default function GRN() {
     return true;
   }, [formMode, recoveryLoaded, recoveryLoadError, isWorkingDraftScopeCurrent, makeWorkingDraft]);
 
+  const switchToReturn = async () => {
+    if (actionRunning) return;
+    if (formMode === 'receive' && !(await persistWorkingDraft())) return;
+    setFormError('');
+    setFormMode('return');
+    setReturnPurchase(null);
+    setReturnLines([]);
+    setReturnReason('');
+    setReturnGrnId('');
+  };
+
   const closeForm = async () => {
     if (actionRunning) return;
     if (formMode === 'receive') {
@@ -602,7 +613,7 @@ export default function GRN() {
               <button className={`flex-1 btn ${formMode === 'receive' ? 'btn-primary' : 'btn-soft'}`} onClick={() => { setFormError(''); setFormMode('receive'); }} disabled={actionRunning}>
                 <PackageCheck size={14} /> Receive Stock
               </button>
-              <button className={`flex-1 btn ${formMode === 'return' ? 'bg-rose-600 text-white' : 'btn-soft'}`} onClick={() => { setFormError(''); setFormMode('return'); setReturnPurchase(null); setReturnLines([]); setReturnReason(''); setReturnGrnId(''); }} disabled={actionRunning || !!workingDraft}>
+              <button className={`flex-1 btn ${formMode === 'return' ? 'bg-rose-600 text-white' : 'btn-soft'}`} onClick={() => void switchToReturn()} disabled={actionRunning || !recoveryLoaded || !!recoveryLoadError || !!workingDraft}>
                 <Trash2 size={14} /> Return to Supplier
               </button>
             </div>
