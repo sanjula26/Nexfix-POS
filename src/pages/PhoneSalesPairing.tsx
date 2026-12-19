@@ -18,6 +18,7 @@ export default function PhoneSalesPairing() {
   useEffect(() => {
     let cancelled = false;
     const start = async () => {
+      const client = supabase;
       const query = new URLSearchParams(location.search);
       const queryCode = query.get('code')?.trim() || '';
       const queryTimeZone = query.get('tz')?.trim() || '';
@@ -29,7 +30,7 @@ export default function PhoneSalesPairing() {
       if (!pairingCode) {
         try { pairingCode = sessionStorage.getItem('nexfix_phone_pair_pending_v1') || ''; } catch { /* storage unavailable */ }
       }
-      if (pairingCode.length !== 43 || !supabase) {
+      if (pairingCode.length !== 43 || !client) {
         if (!cancelled) {
           setState('error');
           setMessage('This QR request is invalid. Please generate a new QR from the shop POS.');
@@ -70,7 +71,7 @@ export default function PhoneSalesPairing() {
     if (!code || state !== 'claimed' || !client) return;
     let cancelled = false;
     const poll = async () => {
-      const { data, error } = await supabase.functions.invoke('phone-sales-pairing', {
+      const { data, error } = await client.functions.invoke('phone-sales-pairing', {
         body: { code },
         headers: { 'x-nexfix-action': 'pair-status' },
       });
@@ -103,7 +104,7 @@ export default function PhoneSalesPairing() {
     void poll();
     const timer = window.setInterval(() => void poll(), 2000);
     return () => { cancelled = true; window.clearInterval(timer); };
-  }, [code, state, navigate]);
+  }, [code, state, navigate, timeZone]);
 
   const success = state === 'paired';
   const failed = state === 'error' || state === 'expired';
