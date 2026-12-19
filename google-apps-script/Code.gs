@@ -503,6 +503,7 @@ function writeShopMetadata(folder, shopId, shopName, encrypted, metadata) {
     shopId: shopId,
     driveFolderId: folder.getId(),
     driveFolderName: folder.getName(),
+    cloudShopId: metadataText(metadata.cloudShopId, SHOP_ID_MAX_LENGTH),
     metadataRequestId: metadata.requestId ? String(metadata.requestId) : '',
     shopName: sanitizeDriveName(shopName || 'Shop'),
     tagline: metadataText(metadata.shopTagline, 200),
@@ -571,6 +572,7 @@ function writeShopInfoText(folder, shopId, metadata) {
     'Shop Backup ID: ' + metadataText(shopId, SHOP_ID_MAX_LENGTH),
     'Shop Partition: ' + partition,
     'Drive Folder ID: ' + folder.getId(),
+    'Cloud Shop ID: ' + metadataText(metadata.cloudShopId, SHOP_ID_MAX_LENGTH),
     'Metadata Request ID: ' + metadataText(metadata.requestId, REQUEST_ID_MAX_LENGTH),
     'Backup Type: ' + metadataText(metadata.kind || 'unknown', 20),
     'Backup ID: ' + metadataText(metadata.backupId, 100),
@@ -640,6 +642,7 @@ function writeRecoveryKeyFile(folder, recoveryKey, metadata) {
     'Shop Backup ID: ' + metadataText(metadata.shopId, SHOP_ID_MAX_LENGTH),
     'Shop Partition: ' + metadataText(metadata.shopPartition, 40),
     'Drive Folder ID: ' + folder.getId(),
+    'Cloud Shop ID: ' + metadataText(metadata.cloudShopId, SHOP_ID_MAX_LENGTH),
     'Metadata Request ID: ' + metadataText(metadata.requestId, REQUEST_ID_MAX_LENGTH),
     'Backup Type: ' + metadataText(metadata.kind || 'unknown', 20),
     'Backup ID: ' + metadataText(metadata.backupId, 100),
@@ -1468,7 +1471,7 @@ function doGet(e) {
           || String(metadataRecord.metadataRequestId || '') !== verifyRequestId
           || infoText.indexOf('Metadata Request ID: ' + verifyRequestId) < 0
           || recoveryText.indexOf('Metadata Request ID: ' + verifyRequestId) < 0
-          || !/^Recovery Key:\\s*[A-Za-z0-9_-]{43}\\s*$/m.test(recoveryText)) {
+          || !/^Recovery Key:\s*[A-Za-z0-9_-]{43}\s*$/m.test(recoveryText)) {
         throw new Error('Shop metadata files are not fully committed');
       }
       return jsonpOrJson(ok({ action: 'verifyShopMetadata', shopId: verifyShopId, shopPartition: shopPartitionKey(verifyShopId), folderName: verifyFolder.getName(), folderId: verifyFolder.getId(), requestId: verifyRequestId, updatedAt: metadataRecord.updatedAt || '' }), p.callback);
