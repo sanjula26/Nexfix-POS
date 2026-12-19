@@ -1,5 +1,10 @@
 grant usage on schema private to service_role;
 
+-- Disable every legacy URL-bearer Phone Sales link; new access is issued only after PC approval.
+update public.phone_sales_tokens
+set revoked_at = coalesce(revoked_at, now())
+where revoked_at is null;
+
 -- Owner-approved QR requests and per-phone read-only sessions.
 -- Raw pairing/session credentials are never persisted; only their SHA-256 hashes are stored.
 create table if not exists public.phone_sales_pairings (
