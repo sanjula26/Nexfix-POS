@@ -14,11 +14,13 @@ function iterator(items) {
 function makeFile(name, record) {
   return { getName: () => name, getBlob: () => ({ getDataAsString: () => JSON.stringify(record) }) };
 }
-function makeFolder(name, authRecord) {
+function makeFolder(name, authRecord, metadataRecord, infoText = '') {
   const auth = authRecord ? [makeFile('SHOP_AUTH.json', authRecord)] : [];
+  const metadata = metadataRecord ? [makeFile('shop.json', metadataRecord)] : [];
+  const info = infoText ? [{ getBlob: () => ({ getDataAsString: () => infoText }) }] : [];
   return {
     getName: () => name,
-    getFilesByName: fileName => iterator(fileName === 'SHOP_AUTH.json' ? auth : []),
+    getFilesByName: fileName => iterator(fileName === 'SHOP_AUTH.json' ? auth : fileName === 'shop.json' ? metadata : fileName === 'SHOP_INFO.txt' ? info : []),
   };
 }
 function loadResolver(folders) {
@@ -45,6 +47,30 @@ test('duplicate folders for the same Shop ID fail closed instead of choosing the
   const auth = { shopId: 'shop-alpha', shopPartition: 'partition-shop-alpha' };
   const sandbox = loadResolver([makeFolder('one', auth), makeFolder('two', auth)]);
   assert.throws(() => sandbox.findShopBackupFolder('shop-alpha'), /More than one Google Drive folder/);
+});
+
+test('a renamed legacy folder is resolved by shop.json Shop Backup ID', () => {
+  const folder = makeFolder('manually-renamed-folder', null, {
+    shopBackupId: 'shop-alpha', shopPartition: 'partition-shop-alpha',
+  });
+  const sandbox = loadResolver([folder]);
+  assert.equal(sandbox.findShopBackupFolder('shop-alpha'), folder);
+});
+
+test('a renamed folder can still be found from SHOP_INFO.txt when older shop.json is missing', () => {
+  const folder = makeFolder('renamed-shop-folder', null, null, 'Shop Backup ID: shop-alpha\\n');
+  const sandbox = loadResolver([folder]);
+  assert.equal(sandbox.findShopBackupFolder('shop-alpha'), folder);
+});
+
+test('conflicting SHOP_AUTH and shop.json identities fail closed', () => {
+  const folder = makeFolder('renamed-folder', {
+    shopId: 'shop-alpha', shopPartition: 'partition-shop-alpha',
+  }, {
+    shopId: 'shop-beta', shopPartition: 'partition-shop-beta',
+  });
+  const sandbox = loadResolver([folder]);
+  assert.throws(() => sandbox.findShopBackupFolder('shop-alpha'), /identify different shops/);
 });
 
 test('a different shop identity is never selected by another shop folder name', () => {
@@ -76,6 +102,9 @@ test('shop metadata stores both stable IDs and the Drive folder ID in shop and r
   assert.match(script, /cloudShopId: metadataText\(metadata\.cloudShopId/);
   assert.equal((script.match(/Cloud Shop ID:/g) || []).length, 2);
   assert.match(script, /Metadata Request ID:/);
+  assert.match(script, /contents\.action === 'updateShopMetadata'/);
+  assert.match(script, /updateShopMetadataFromPayload\(contents, shopId, requestId\)/);
+  assert.match(script, /sha256HexText\(keyMatch\[1\] \+ ':' \+ verifyShopId\)/);
   assert.match(script, /metadataRequestId: metadata\.metadataRequestId \? String\(metadata\.metadataRequestId\) : String\(previousMetadata\.metadataRequestId \|\| ''\)/);
   assert.match(script, /sha256HexText\(keyMatch\[1\] \+ ':' \+ verifyShopId\)/);
   assert.match(client, /getCloudDriveBackupShopId\(cloudShopId\)/);
