@@ -536,11 +536,54 @@ export async function registerServiceWorker():Promise<boolean>{
   if(!('serviceWorker' in navigator)) return false;
   try {
     const baseUrl = import.meta.env.BASE_URL || '/';
-    const serviceWorkerUrl = new URL('sw.js', new URL(baseUrl, window.location.origin));
-    const scope = new URL(baseUrl, window.location.origin).pathname;
-    const reg = await navigator.serviceWorker.register(serviceWorkerUrl, { scope });
-    if(reg.waiting) reg.waiting.postMessage({type:'SKIP_WAITING'});
+    const base = new URL(baseUrl, window.location.origin);
+    const serviceWorkerUrl = new URL('sw.js', base);
+    const reg = await navigator.serviceWorker.register(serviceWorkerUrl, {
+      scope: base.pathname,
+      updateViaCache: 'none',
+    });
+    const announceUpdate = () => {
+      window.dispatchEvent(new Event('nexfix:app-update-ready'));
+    };
+    if (reg.waiting && navigator.serviceWorker.controller) announceUpdate();
+    reg.addEventListener('updatefound', () => {
+      const installing = reg.installing;
+      if (!installing) return;
+      installing.addEventListener('statechange', () => {
+        if (installing.state === 'installed' && navigator.serviceWorker.controller) announceUpdate();
+      });
+    });
+    void reg.update().catch(() => {});
     return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Activate a waiting web update only after the user chooses to reload. */
+export async function activateWaitingServiceWorker(): Promise<boolean> {
+  if (typeof window === 'undefined' || typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return false;
+  try {
+    const baseUrl = import.meta.env.BASE_URL || '/';
+    const scope = new URL(baseUrl, window.location.origin).href;
+    const registration = await navigator.serviceWorker.getRegistration(scope);
+    const waiting = registration?.waiting;
+    if (!waiting) return false;
+
+    return await new Promise<boolean>((resolve) => {
+      let settled = false;
+      const finish = (activated: boolean) => {
+        if (settled) return;
+        settled = true;
+        navigator.serviceWorker.removeEventListener('controllerchange', onControllerChange);
+        if (activated) window.location.reload();
+        resolve(activated);
+      };
+      const onControllerChange = () => finish(true);
+      navigator.serviceWorker.addEventListener('controllerchange', onControllerChange);
+      window.setTimeout(() => finish(false), 10000);
+      waiting.postMessage({ type: 'USER_ACCEPTED_UPDATE' });
+    });
   } catch {
     return false;
   }
