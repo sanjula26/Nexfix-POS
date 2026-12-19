@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
+import { findUnsafeCloudRecordQueueEntry } from '../src/lib/cloudQueueSafety.ts';
 import type { POSState } from '../src/lib/types.ts';
 import { parseGrnUnitIdentifiers, serializeGrnUnitIdentifiers } from '../src/lib/grnUnitText.ts';
 import { buildGrnWorkingDraftScope, isValidGrnWorkingDraft } from '../src/lib/grnWorkingDraft.ts';
@@ -11,6 +12,7 @@ import { deriveCloudSyncPresentation } from '../src/lib/cloudSyncPresentation.ts
 import { createSuccessfulSingleFlightCache } from '../src/lib/successfulSyncCache.ts';
 import { clearUpdaterCredentialsForRecovery, isUpdaterAuthorizationError } from '../src/lib/updaterErrors.ts';
 import { hasValidCustomerCreditPayment } from '../src/lib/creditPaymentBackupValidation.ts';
+
 import { buildCreditSettlementSyncFingerprint } from '../src/lib/creditSettlementSyncFingerprint.ts';
 import { buildNormalizedCatalogSyncFingerprint, buildReceiptBrandingSyncFingerprint, createNormalizedCatalogSyncCache } from '../src/lib/cloudSyncFingerprint.ts';
 import {
@@ -43,6 +45,61 @@ import {
   invalidateCachedBranchStockProduct,
   isStaleBranchStockConflict,
 } from '../src/lib/branchStock.ts';
+
+test('Cloud queue preflight blocks malformed or unscoped Sale/GRN before any flush work', () => {
+  const scope = { shopId: 'shop-a', userId: 'user-a' };
+  const validSale = {
+    id: 'sale:valid', type: 'sale_create',
+    payload: JSON.stringify({ saleId: 'sale-1', cloudScope: scope, input: { lines: [] } }),
+  };
+  const validGrn = {
+    id: 'purchase-receive:valid', type: 'purchase_receive',
+    payload: JSON.stringify({ purchaseId: 'purchase-1', cloudScope: scope, input: { deviceId: 'device-1', purchase: {} } }),
+  };
+  assert.equal(findUnsafeCloudRecordQueueEntry([validSale, validGrn], scope), null);
+  assert.deepEqual(
+    findUnsafeCloudRecordQueueEntry([
+      validSale,
+      { id: 'sale:legacy', type: 'sale_create', payload: JSON.stringify({ saleId: 'sale-old', input: { lines: [] } }) },
+    ], scope),
+    { opId: 'sale:legacy', recordType: 'sale', reason: 'missing_cloud_scope' },
+  );
+  assert.deepEqual(
+    findUnsafeCloudRecordQueueEntry([
+      validSale,
+      { id: 'purchase-receive:legacy', type: 'purchase_receive', payload: '{bad-json' },
+    ], scope),
+    { opId: 'purchase-receive:legacy', recordType: 'purchase', reason: 'malformed_payload' },
+  );
+  assert.deepEqual(
+    findUnsafeCloudRecordQueueEntry([
+      { id: 'sale:malformed', type: 'sale_create', payload: JSON.stringify({ saleId: 'sale-bad', cloudScope: scope, input: {} }) },
+    ], scope),
+    { opId: 'sale:malformed', recordType: 'sale', reason: 'malformed_payload' },
+  );
+  assert.deepEqual(
+    findUnsafeCloudRecordQueueEntry([validSale], { shopId: 'shop-b', userId: 'user-a' }),
+    { opId: 'sale:valid', recordType: 'sale', reason: 'cloud_scope_mismatch' },
+  );
+  assert.deepEqual(
+    findUnsafeCloudRecordQueueEntry([{
+      id: 'purchase-receive:array', type: 'purchase_receive',
+      payload: JSON.stringify({ purchaseId: 'purchase-array', cloudScope: scope, input: { deviceId: 'device-1', purchase: [] } }),
+    }], scope),
+    { opId: 'purchase-receive:array', recordType: 'purchase', reason: 'malformed_payload' },
+  );
+});
+
+test('offline flush runs whole-queue safety preflight before loading state or calling Cloud', () => {
+  const source = readFileSync(new URL('../src/lib/offline.ts', import.meta.url), 'utf8');
+  const preflight = source.indexOf('findUnsafeCloudRecordQueueEntry(ops, getCloudActivityScope())');
+  const stateLoad = source.indexOf('const state=await idbLoadState()', source.indexOf('export function flushSyncQueue'));
+  const loop = source.indexOf('for(const op of ops)', source.indexOf('export function flushSyncQueue'));
+  assert.ok(preflight >= 0 && stateLoad > preflight && loop > preflight,
+    'the full queue must be checked before state processing or the first queue operation');
+  assert.ok(source.includes('A pending Sale/GRN is malformed, missing its original Cloud identity, or belongs to a different Cloud account/shop'),
+    'blocked queue must explain that records remain local and are not replayed');
+});
 
 test('credit balance excludes allocations for other invoices', () => {
   const sale = {
