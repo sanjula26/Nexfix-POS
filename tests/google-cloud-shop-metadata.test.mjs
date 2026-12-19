@@ -35,8 +35,8 @@ test('Cloud shop metadata maps POS business details to existing shop columns onl
 });
 
 test('shop metadata sync runs after admin settings saves and on reconnect', () => {
-  assert.match(store, /void syncCloudShopMetadata\(nextState\)/);
-  assert.match(store, /syncCloudShopMetadata\(stateRef\.current\)/);
+  assert.match(store, /syncCloudShopMetadata\(nextState, getDriveShopId\(\)\)/);
+  assert.match(store, /syncCloudShopMetadata\(stateRef\.current, getDriveShopId\(\)\)/);
 });
 
 test('database RLS allows shop-row updates only through active admin/manager policy', () => {
