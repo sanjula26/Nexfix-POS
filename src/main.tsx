@@ -81,7 +81,7 @@ function AppBootstrap() {
 }
 
 // Vite emits this event when an old page requests a chunk removed by a new deploy.
-// Reload once per short window; if it still fails, the React boundary shows recovery UI.
+// Recover once by clearing only this app's scoped service worker and cache entries.
 window.addEventListener('vite:preloadError', (event) => {
   const key = 'nexfix_vite_chunk_reload_at'
   try {
@@ -89,7 +89,26 @@ window.addEventListener('vite:preloadError', (event) => {
     if (Date.now() - previousAttempt < 60000) return
     sessionStorage.setItem(key, String(Date.now()))
     event.preventDefault()
-    window.location.reload()
+    void (async () => {
+      try {
+        const appScope = new URL(import.meta.env.BASE_URL || '/', window.location.origin).href
+        if ('serviceWorker' in navigator) {
+          const registrations = await navigator.serviceWorker.getRegistrations()
+          await Promise.all(registrations
+            .filter(registration => registration.scope === appScope)
+            .map(registration => registration.unregister()))
+        }
+        if (typeof caches !== 'undefined') {
+          const cacheNames = await caches.keys()
+          await Promise.all(cacheNames
+            .filter(name => name.startsWith('nexfix-pos-'))
+            .map(name => caches.delete(name)))
+        }
+      } catch (error) {
+        console.error('[Nexfix POS] Scoped cache recovery failed:', error)
+      }
+      window.location.reload()
+    })()
   } catch (error) {
     // If session storage is blocked, let the original preload error reach the error boundary.
     console.error('[Nexfix POS] Could not persist chunk-recovery guard:', error)
