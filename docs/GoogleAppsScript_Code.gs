@@ -5,7 +5,7 @@
  * The supplied master Drive folder remains separate from any Google Sheet.
  */
 var BACKUP_SHEET = 'FullBackup';
-var VERSION = '3.3.3';
+var VERSION = '3.3.4';
 var CONFIRMATION_WINDOW_MS = 15 * 60 * 1000;
 var MAX_MULTIPART_PART_BYTES = 8 * 1024 * 1024;
 var SHOP_ID_MAX_LENGTH = 100;
@@ -110,14 +110,36 @@ function shopAuthDigest(shopProof) {
 }
 
 function findShopBackupFolder(shopId) {
-  var root = getRootBackupFolder();
-  var prefix = 'Shop_' + shopPartitionKey(shopId) + ' - ';
-  var folders = root.getFolders();
+  var normalizedShopId = normalizeShopId(shopId);
+  var partition = shopPartitionKey(normalizedShopId);
+  var legacyPrefix = 'Shop_' + partition + ' - ';
+  var folders = getRootBackupFolder().getFolders();
+  var identityMatches = [];
+  var legacyMatches = [];
+
+  // Folder names are presentation only. SHOP_AUTH.json is the immutable
+  // identity, so a renamed folder still resolves to the same shop.
   while (folders.hasNext()) {
     var folder = folders.next();
-    if (folder.getName().indexOf(prefix) === 0) return folder;
+    var authFiles = folder.getFilesByName(SHOP_AUTH_FILENAME);
+    if (authFiles.hasNext()) {
+      var authFile = authFiles.next();
+      if (authFiles.hasNext()) throw new Error('Duplicate SHOP_AUTH.json files found in a shop folder. Restore is blocked until reviewed.');
+      var record;
+      try { record = JSON.parse(authFile.getBlob().getDataAsString()); }
+      catch (authError) { throw new Error('A shop folder has an invalid SHOP_AUTH.json record. Restore is blocked to prevent cross-shop data access.'); }
+      if (String(record.shopId || '') === normalizedShopId) {
+        if (String(record.shopPartition || '') !== partition) throw new Error('Shop folder identity mismatch. Restore is blocked.');
+        identityMatches.push(folder);
+      }
+      continue;
+    }
+    if (folder.getName().indexOf(legacyPrefix) === 0) legacyMatches.push(folder);
   }
-  return null;
+  if (identityMatches.length > 1) throw new Error('More than one Google Drive folder is registered for this Shop ID. Restore is blocked to prevent mixing shop data.');
+  if (identityMatches.length === 1) return identityMatches[0];
+  if (legacyMatches.length > 1) throw new Error('More than one legacy Google Drive folder matches this Shop ID. Restore is blocked until the correct folder is verified.');
+  return legacyMatches.length ? legacyMatches[0] : null;
 }
 
 function assertExistingShopFolderCanInitialize(folder, shopId, proof) {
@@ -450,21 +472,25 @@ function getRootBackupFolder() {
 
 function getShopBackupFolder(shopId, shopName, renameNow) {
   var root = getRootBackupFolder();
-  var partitionPrefix = 'Shop_' + shopPartitionKey(shopId) + ' - ';
-  var desiredName = partitionPrefix + sanitizeDriveName(shopName || 'Shop');
-  var folders = root.getFolders();
-  while (folders.hasNext()) {
-    var folder = folders.next();
-    if (folder.getName().indexOf(partitionPrefix) === 0) {
-      // During backup validation, never rename an existing shop folder from a
-      // stale/failed request. Rename only after the new backup is accepted.
-      if (renameNow !== false && folder.getName() !== desiredName) {
-        try { folder.setName(desiredName); } catch (ignore) {}
-      }
-      return folder;
+  var prefix = 'Shop_' + shopPartitionKey(shopId) + ' - ';
+  var desiredName = prefix + sanitizeDriveName(shopName || 'Shop');
+  var folder = findShopBackupFolder(shopId);
+  if (folder) {
+    if (renameNow !== false && folder.getName() !== desiredName) {
+      try { folder.setName(desiredName); } catch (ignore) {}
     }
+    return folder;
   }
   return root.createFolder(desiredName);
+}
+
+function getShopBackupSubfolder(shopFolder, createIfMissing) {
+  if (!shopFolder) return null;
+  var folders = shopFolder.getFoldersByName(DRIVE_BACKUP_SUBFOLDER_NAME);
+  if (!folders.hasNext()) return createIfMissing ? shopFolder.createFolder(DRIVE_BACKUP_SUBFOLDER_NAME) : null;
+  var folder = folders.next();
+  if (folders.hasNext()) throw new Error('Duplicate Backups folders found inside this shop folder. Backup/restore is blocked until reviewed.');
+  return folder;
 }
 
 function writeShopMetadata(folder, shopId, shopName, encrypted, metadata) {
@@ -474,6 +500,11 @@ function writeShopMetadata(folder, shopId, shopName, encrypted, metadata) {
     app: 'Nexfix POS',
     version: VERSION,
     shopPartition: partition,
+    shopId: shopId,
+    driveFolderId: folder.getId(),
+    driveFolderName: folder.getName(),
+    cloudShopId: metadataText(metadata.cloudShopId, SHOP_ID_MAX_LENGTH),
+    metadataRequestId: metadata.requestId ? String(metadata.requestId) : '',
     shopName: sanitizeDriveName(shopName || 'Shop'),
     tagline: metadataText(metadata.shopTagline, 200),
     phone: metadataText(metadata.shopPhone, 80),
@@ -540,6 +571,9 @@ function writeShopInfoText(folder, shopId, metadata) {
     '',
     'Shop Backup ID: ' + metadataText(shopId, SHOP_ID_MAX_LENGTH),
     'Shop Partition: ' + partition,
+    'Drive Folder ID: ' + folder.getId(),
+    'Cloud Shop ID: ' + metadataText(metadata.cloudShopId, SHOP_ID_MAX_LENGTH),
+    'Metadata Request ID: ' + metadataText(metadata.requestId, REQUEST_ID_MAX_LENGTH),
     'Backup Type: ' + metadataText(metadata.kind || 'unknown', 20),
     'Backup ID: ' + metadataText(metadata.backupId, 100),
     'Last Backup Exported At: ' + metadataText(metadata.exportedAt || new Date().toISOString(), 80),
@@ -607,6 +641,9 @@ function writeRecoveryKeyFile(folder, recoveryKey, metadata) {
     '',
     'Shop Backup ID: ' + metadataText(metadata.shopId, SHOP_ID_MAX_LENGTH),
     'Shop Partition: ' + metadataText(metadata.shopPartition, 40),
+    'Drive Folder ID: ' + folder.getId(),
+    'Cloud Shop ID: ' + metadataText(metadata.cloudShopId, SHOP_ID_MAX_LENGTH),
+    'Metadata Request ID: ' + metadataText(metadata.requestId, REQUEST_ID_MAX_LENGTH),
     'Backup Type: ' + metadataText(metadata.kind || 'unknown', 20),
     'Backup ID: ' + metadataText(metadata.backupId, 100),
     'Last Backup Exported At: ' + metadataText(metadata.exportedAt || new Date().toISOString(), 80),
@@ -773,6 +810,28 @@ function commitShopMetadata(shopFolder, shopId, shopName, encrypted, contents, r
   return warnings;
 }
 
+function updateShopMetadataFromPayload(contents, shopId, requestId) {
+  var recoveryKey = validateRecoveryKey(contents.recoveryKey);
+  var metadata = contents.metadata;
+  if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata)) throw new Error('Shop metadata is invalid');
+  var existingFolder = findShopBackupFolder(shopId);
+  if (existingFolder) assertRecoveryKeyMatchesExisting(existingFolder, recoveryKey);
+  var shopFolder = authorizeShopAccess(shopId, contents.shopProof, true);
+  if (!shopFolder) throw new Error('Shop backup authorization failed');
+  var shopName = sanitizeDriveName(metadata.shopName || 'Shop');
+  shopFolder = getShopBackupFolder(shopId, shopName, true);
+  var committedMetadata = Object.assign({}, metadata, {
+    shopId: shopId,
+    shopPartition: shopPartitionKey(shopId),
+    requestId: requestId,
+    recoveryKey: recoveryKey,
+    kind: 'manual'
+  });
+  var warnings = commitShopMetadata(shopFolder, shopId, shopName, true, committedMetadata, recoveryKey);
+  if (warnings.length) throw new Error('Google Drive shop metadata update was incomplete: ' + warnings.join(' | '));
+  return { action: 'updateShopMetadata', shopId: shopId, shopPartition: shopPartitionKey(shopId), folderName: shopFolder.getName(), folderId: shopFolder.getId(), requestId: requestId, updatedAt: new Date().toISOString() };
+}
+
 function backupResultWithWarnings(result, warnings) {
   if (warnings && warnings.length) result.metadataWarnings = warnings;
   return result;
@@ -794,7 +853,7 @@ function backupStateToDrive(contents, shopId) {
   if (recoveryKey && existingShopFolder) assertRecoveryKeyMatchesExisting(existingShopFolder, recoveryKey);
   var shopFolder = authorizeShopAccess(shopId, shopProof, true);
   if (!shopFolder) throw new Error('Shop backup authorization failed');
-  var backupFolder = getOrCreateFolder(shopFolder, DRIVE_BACKUP_SUBFOLDER_NAME);
+  var backupFolder = getShopBackupSubfolder(shopFolder, true);
   var encrypted = format.indexOf('encrypted-') === 0;
 
   var now = new Date();
@@ -919,19 +978,15 @@ function backupState(ss, contents, shopId) {
 }
 
 function latestDriveBackup(shopId) {
-  var root = getRootBackupFolder();
-  var shopFolders = root.getFolders();
+  var normalizedShopId = normalizeShopId(shopId);
+  var shopFolder = findShopBackupFolder(normalizedShopId);
+  if (!shopFolder) return null;
+  var backupFolder = getShopBackupSubfolder(shopFolder, false);
+  if (!backupFolder) return null;
   var latest = null;
   var latestPayload = null;
-  var partitionPrefix = 'NEXFIX_' + shopPartitionKey(shopId) + '_';
-  var shopFolderPrefix = 'Shop_' + shopPartitionKey(shopId) + ' - ';
+  var partitionPrefix = 'NEXFIX_' + shopPartitionKey(normalizedShopId) + '_';
 
-  while (shopFolders.hasNext()) {
-    var shopFolder = shopFolders.next();
-    if (shopFolder.getName().indexOf(shopFolderPrefix) !== 0) continue;
-    var backups = shopFolder.getFoldersByName(DRIVE_BACKUP_SUBFOLDER_NAME);
-    while (backups.hasNext()) {
-      var backupFolder = backups.next();
       var files = backupFolder.getFiles();
       while (files.hasNext()) {
         var file = files.next();
@@ -986,8 +1041,6 @@ function latestDriveBackup(shopId) {
           }
         } catch (ignore) {}
       }
-    }
-  }
   return latestPayload;
 }
 
@@ -1031,27 +1084,18 @@ function getBackupPart(shopId, backupId, partName) {
   var safeBackupId = String(backupId || '').trim();
   var safePartName = String(partName || '').trim();
   if (!/^[A-Za-z0-9._:-]+$/.test(safeBackupId) || !/^[A-Za-z0-9._:-]+$/.test(safePartName)) return null;
-  var root = getRootBackupFolder();
-  var folders = root.getFolders();
   var partition = shopPartitionKey(normalizedShopId);
-  var prefix = 'Shop_' + partition + ' - ';
   var expectedPartPrefix = 'NEXFIX_' + partition + '_';
   if (safePartName.indexOf(expectedPartPrefix) !== 0 || safePartName.indexOf('.part') < 0) return null;
-  while (folders.hasNext()) {
-    var shopFolder = folders.next();
-    if (shopFolder.getName().indexOf(prefix) !== 0) continue;
-    var backups = shopFolder.getFoldersByName(DRIVE_BACKUP_SUBFOLDER_NAME);
-    while (backups.hasNext()) {
-      var backupFolder = backups.next();
-      var file = findMultipartPart(backupFolder, safePartName, safeBackupId);
-      if (file) {
-        var chunk = file.getBlob().getDataAsString();
-        if (!chunk) return null;
-        return { chunk: chunk, shopPartition: shopPartitionKey(normalizedShopId), backupId: safeBackupId, partName: safePartName };
-      }
-    }
-  }
-  return null;
+  var shopFolder = findShopBackupFolder(normalizedShopId);
+  if (!shopFolder) return null;
+  var backupFolder = getShopBackupSubfolder(shopFolder, false);
+  if (!backupFolder) return null;
+  var file = findMultipartPart(backupFolder, safePartName, safeBackupId);
+  if (!file) return null;
+  var chunk = file.getBlob().getDataAsString();
+  if (!chunk) return null;
+  return { chunk: chunk, shopPartition: partition, backupId: safeBackupId, partName: safePartName };
 }
 
 function parsePostBody(e) {
@@ -1065,23 +1109,15 @@ function hasBackupPart(shopId, backupId, partName) {
   var safeBackupId = String(backupId || '').trim();
   var safePartName = String(partName || '').trim();
   if (!/^[A-Za-z0-9._:-]+$/.test(safeBackupId) || !/^[A-Za-z0-9._:-]+$/.test(safePartName)) return false;
-  var root = getRootBackupFolder();
-  var folders = root.getFolders();
   var partition = shopPartitionKey(normalizedShopId);
-  var prefix = 'Shop_' + partition + ' - ';
   var expectedPartPrefix = 'NEXFIX_' + partition + '_';
   if (safePartName.indexOf(expectedPartPrefix) !== 0 || safePartName.indexOf('.part') < 0) return false;
-  while (folders.hasNext()) {
-    var shopFolder = folders.next();
-    if (shopFolder.getName().indexOf(prefix) !== 0) continue;
-    var backups = shopFolder.getFoldersByName(DRIVE_BACKUP_SUBFOLDER_NAME);
-    while (backups.hasNext()) {
-      var backupFolder = backups.next();
-      var file = findMultipartPart(backupFolder, safePartName, safeBackupId);
-      if (file) return { exists: true, size: file.getSize(), backupId: safeBackupId, partName: safePartName, shopPartition: partition };
-    }
-  }
-  return false;
+  var shopFolder = findShopBackupFolder(normalizedShopId);
+  if (!shopFolder) return false;
+  var backupFolder = getShopBackupSubfolder(shopFolder, false);
+  if (!backupFolder) return false;
+  var file = findMultipartPart(backupFolder, safePartName, safeBackupId);
+  return file ? { exists: true, size: file.getSize(), backupId: safeBackupId, partName: safePartName, shopPartition: partition } : false;
 }
 
 function findCommittedBackupArtifact(shopId, backupId, exportedAt, dayKey, partName) {
@@ -1093,49 +1129,37 @@ function findCommittedBackupArtifact(shopId, backupId, exportedAt, dayKey, partN
   if (!/^\d{4}-\d{2}-\d{2}$/.test(safeDayKey)) return null;
   var partition = shopPartitionKey(normalizedShopId);
   var expectedPrefix = getBackupFilePrefix(normalizedShopId, safeDayKey);
-  var root = getRootBackupFolder();
-  var folders = root.getFolders();
   var incomingMillis = parseExportedAtMillis(exportedAt);
+  var shopFolder = findShopBackupFolder(normalizedShopId);
+  if (!shopFolder) return null;
+  var backupFolder = getShopBackupSubfolder(shopFolder, false);
+  if (!backupFolder) return null;
 
-  while (folders.hasNext()) {
-    var shopFolder = folders.next();
-    if (shopFolder.getName().indexOf('Shop_' + partition + ' - ') !== 0) continue;
-    var backups = shopFolder.getFoldersByName(DRIVE_BACKUP_SUBFOLDER_NAME);
-    while (backups.hasNext()) {
-      var backupFolder = backups.next();
+  if (safePartName) {
+    if (safePartName.indexOf(expectedPrefix + '.part') !== 0) return null;
+    var part = findMultipartPart(backupFolder, safePartName, safeBackupId);
+    return part ? { fileId: part.getId(), fileName: part.getName(), backupId: safeBackupId, shopId: normalizedShopId, shopPartition: partition, multipartPart: true } : null;
+  }
 
-      // Multipart part verification: a part is an upload artifact, not the
-      // final daily backup. It is still valid for confirming that part POST.
-      if (safePartName) {
-        if (safePartName.indexOf(expectedPrefix + '.part') !== 0) continue;
-        var part = findMultipartPart(backupFolder, safePartName, safeBackupId);
-        if (part) return { fileId: part.getId(), fileName: part.getName(), backupId: safeBackupId, shopId: normalizedShopId, shopPartition: partition, multipartPart: true };
-        continue;
+  var files = backupFolder.getFiles();
+  while (files.hasNext()) {
+    var file = files.next();
+    var name = file.getName();
+    if (name.indexOf(expectedPrefix) !== 0 || name.indexOf('.part') > 0) continue;
+    try {
+      var parsed = JSON.parse(file.getBlob().getDataAsString());
+      var isManifest = name.indexOf('.manifest.json') > 0;
+      var meta = isManifest ? parsed : (parsed && parsed._meta ? parsed._meta : null);
+      if (!meta || meta.app !== 'Nexfix POS' || meta.encrypted !== true) continue;
+      if (String(meta.shopId || '') !== normalizedShopId || String(meta.shopPartition || '') !== partition) continue;
+      if (String(meta.backupId || '') !== safeBackupId) continue;
+      if (String(meta.dayKey || '') !== safeDayKey) continue;
+      if (incomingMillis) {
+        var allowedWindow = isManifest ? 180000 : CONFIRMATION_WINDOW_MS;
+        if (Math.abs(parseExportedAtMillis(meta.exportedAt) - incomingMillis) > allowedWindow) continue;
       }
-
-      var files = backupFolder.getFiles();
-      while (files.hasNext()) {
-        var file = files.next();
-        var name = file.getName();
-        if (name.indexOf(expectedPrefix) !== 0 || name.indexOf('.part') > 0) continue;
-        try {
-          var raw = file.getBlob().getDataAsString();
-          var parsed = JSON.parse(raw);
-
-          var isManifest = name.indexOf('.manifest.json') > 0;
-          var meta = isManifest ? parsed : (parsed && parsed._meta ? parsed._meta : null);
-          if (!meta || meta.app !== 'Nexfix POS' || meta.encrypted !== true) continue;
-          if (String(meta.shopId || '') !== normalizedShopId || String(meta.shopPartition || '') !== partition) continue;
-          if (String(meta.backupId || '') !== safeBackupId) continue;
-          if (safeDayKey && String(meta.dayKey || '') !== safeDayKey) continue;
-          if (incomingMillis) {
-            var allowedWindow = isManifest ? 180000 : CONFIRMATION_WINDOW_MS;
-            if (Math.abs(parseExportedAtMillis(meta.exportedAt) - incomingMillis) > allowedWindow) continue;
-          }
-          return { fileId: file.getId(), fileName: name, backupId: safeBackupId, shopId: normalizedShopId, shopPartition: partition, exportedAt: String(meta.exportedAt || ''), multipart: isManifest };
-        } catch (ignore) {}
-      }
-    }
+      return { fileId: file.getId(), fileName: name, backupId: safeBackupId, shopId: normalizedShopId, shopPartition: partition, exportedAt: String(meta.exportedAt || ''), multipart: isManifest };
+    } catch (ignore) {}
   }
   return null;
 }
@@ -1150,43 +1174,28 @@ function findRecentCommittedBackupArtifact(shopId, backupId, exportedAt, dayKey)
   var expectedPrefix = getBackupFilePrefix(normalizedShopId, safeDayKey);
   var incomingMillis = parseExportedAtMillis(exportedAt);
   if (!incomingMillis) return null;
-  var root = getRootBackupFolder();
-  var folders = root.getFolders();
-
-  while (folders.hasNext()) {
-    var shopFolder = folders.next();
-    if (shopFolder.getName().indexOf('Shop_' + partition + ' - ') !== 0) continue;
-    var backups = shopFolder.getFoldersByName(DRIVE_BACKUP_SUBFOLDER_NAME);
-    while (backups.hasNext()) {
-      var backupFolder = backups.next();
-      var files = backupFolder.getFiles();
-      while (files.hasNext()) {
-        var file = files.next();
-        var name = file.getName();
-        if (name.indexOf(expectedPrefix) !== 0 || name.indexOf('.part') > 0) continue;
-        try {
-          var parsed = JSON.parse(file.getBlob().getDataAsString());
-          var isManifest = name.indexOf('.manifest.json') > 0;
-          var meta = isManifest ? parsed : (parsed && parsed._meta ? parsed._meta : null);
-          if (!meta || meta.app !== 'Nexfix POS' || meta.encrypted !== true) continue;
-          if (String(meta.shopId || '') !== normalizedShopId || String(meta.shopPartition || '') !== partition) continue;
-          if (String(meta.dayKey || '') !== safeDayKey) continue;
-          var artifactBackupId = String(meta.backupId || '');
-          var artifactMillis = parseExportedAtMillis(meta.exportedAt);
-          if (!artifactMillis || Math.abs(artifactMillis - incomingMillis) > CONFIRMATION_WINDOW_MS) continue;
-          if (artifactBackupId !== safeBackupId && artifactMillis < incomingMillis - CONFIRMATION_WINDOW_MS) continue;
-          return {
-            fileId: file.getId(),
-            fileName: name,
-            backupId: artifactBackupId,
-            shopId: normalizedShopId,
-            shopPartition: partition,
-            exportedAt: String(meta.exportedAt || ''),
-            multipart: name.indexOf('.manifest.json') > 0
-          };
-        } catch (ignore) {}
-      }
-    }
+  var shopFolder = findShopBackupFolder(normalizedShopId);
+  if (!shopFolder) return null;
+  var backupFolder = getShopBackupSubfolder(shopFolder, false);
+  if (!backupFolder) return null;
+  var files = backupFolder.getFiles();
+  while (files.hasNext()) {
+    var file = files.next();
+    var name = file.getName();
+    if (name.indexOf(expectedPrefix) !== 0 || name.indexOf('.part') > 0) continue;
+    try {
+      var parsed = JSON.parse(file.getBlob().getDataAsString());
+      var isManifest = name.indexOf('.manifest.json') > 0;
+      var meta = isManifest ? parsed : (parsed && parsed._meta ? parsed._meta : null);
+      if (!meta || meta.app !== 'Nexfix POS' || meta.encrypted !== true) continue;
+      if (String(meta.shopId || '') !== normalizedShopId || String(meta.shopPartition || '') !== partition) continue;
+      if (String(meta.dayKey || '') !== safeDayKey) continue;
+      var artifactBackupId = String(meta.backupId || '');
+      var artifactMillis = parseExportedAtMillis(meta.exportedAt);
+      if (!artifactMillis || Math.abs(artifactMillis - incomingMillis) > CONFIRMATION_WINDOW_MS) continue;
+      if (artifactBackupId !== safeBackupId && artifactMillis < incomingMillis - CONFIRMATION_WINDOW_MS) continue;
+      return { fileId: file.getId(), fileName: name, backupId: artifactBackupId, shopId: normalizedShopId, shopPartition: partition, exportedAt: String(meta.exportedAt || ''), multipart: isManifest };
+    } catch (ignore) {}
   }
   return null;
 }
@@ -1220,6 +1229,10 @@ function doPost(e) {
     var requestId;
     try { requestId = validateRequestId(contents.requestId); } catch (requestError) { return json(fail(requestError)); }
     try { validateShopProof(contents.shopProof); } catch (proofError) { return json(unauthorized('Unauthorized: invalid shop proof')); }
+    if (contents.action === 'updateShopMetadata') {
+      try { return json(ok(updateShopMetadataFromPayload(contents, shopId, requestId))); }
+      catch (metadataPostError) { return json(fail(metadataPostError)); }
+    }
     try { validateBackupContents(contents); } catch (payloadError) { return json(fail(payloadError)); }
 
     var statusKey = backupStatusKey(shopId, requestId);
@@ -1419,47 +1432,50 @@ function doGet(e) {
   }
 
   if (p.action === 'updateShopMetadata') {
-    try { requireBackupApiKey(p.apiKey); } catch (authError) {
-      return json(unauthorized('Unauthorized: API key mismatch'));
-    }
+    // Compatibility for older clients only. New clients send the Recovery Key
+    // in a POST body so it does not appear in a request URL.
+    try { requireBackupApiKey(p.apiKey); } catch (authError) { return json(unauthorized('Unauthorized: API key mismatch')); }
     try {
       var metadataShopId = normalizeShopId(p.shopId);
-      validateRequestId(p.requestId);
+      var metadataRequestId = validateRequestId(p.requestId);
       var metadataProof = validateShopProof(p.shopProof);
-      var metadataRecoveryKey = validateRecoveryKey(p.recoveryKey);
-      var metadata = {};
-      try { metadata = JSON.parse(String(p.metadata || '{}')); } catch (parseError) {
-        throw new Error('Shop metadata is invalid JSON');
+      var legacyMetadata = {};
+      try { legacyMetadata = JSON.parse(String(p.metadata || '{}')); } catch (parseError) { throw new Error('Shop metadata is invalid JSON'); }
+      return json(ok(updateShopMetadataFromPayload({ shopProof: metadataProof, recoveryKey: p.recoveryKey, metadata: legacyMetadata }, metadataShopId, metadataRequestId)));
+    } catch (metadataError) { return json(fail(metadataError)); }
+  }
+
+  if (p.action === 'verifyShopMetadata') {
+    try { requireBackupApiKey(p.apiKey); } catch (authError) { return jsonpOrJson(unauthorized('Unauthorized: API key mismatch'), p.callback); }
+    try {
+      var verifyShopId = normalizeShopId(p.shopId);
+      var verifyRequestId = validateRequestId(p.requestId);
+      var verifyProof = validateShopProof(p.shopProof);
+      var verifyFolder = findShopBackupFolder(verifyShopId);
+      if (!verifyFolder) throw new Error('Shop backup folder was not found');
+      var authFiles = verifyFolder.getFilesByName(SHOP_AUTH_FILENAME);
+      if (!authFiles.hasNext()) throw new Error('Shop authorization record is missing');
+      var authRecord = JSON.parse(authFiles.next().getBlob().getDataAsString());
+      if (String(authRecord.shopId || '') !== verifyShopId || String(authRecord.shopPartition || '') !== shopPartitionKey(verifyShopId)
+          || !constantTimeApiKeyEqual(String(authRecord.proofDigest || ''), shopAuthDigest(verifyProof))) {
+        return jsonpOrJson(unauthorized('Unauthorized: shop proof mismatch'), p.callback);
       }
-      var existingMetadataFolder = findShopBackupFolder(metadataShopId);
-      if (existingMetadataFolder) assertRecoveryKeyMatchesExisting(existingMetadataFolder, metadataRecoveryKey);
-      var metadataFolder = authorizeShopAccess(metadataShopId, metadataProof, true);
-      var metadataName = sanitizeDriveName(metadata.shopName || 'Shop');
-      metadataFolder = getShopBackupFolder(metadataShopId, metadataName, true);
-      var metadataWarnings = commitShopMetadata(
-        metadataFolder,
-        metadataShopId,
-        metadataName,
-        true,
-        Object.assign({}, metadata, {
-          shopId: metadataShopId,
-          shopPartition: shopPartitionKey(metadataShopId),
-          recoveryKey: metadataRecoveryKey,
-          kind: metadata.kind === 'auto' ? 'auto' : 'manual'
-        }),
-        metadataRecoveryKey
-      );
-      if (metadataWarnings.length) throw new Error('Google Drive shop metadata update was incomplete: ' + metadataWarnings.join(' | '));
-      return json(ok({
-        action: 'updateShopMetadata',
-        shopId: metadataShopId,
-        shopPartition: shopPartitionKey(metadataShopId),
-        folderName: metadataFolder.getName(),
-        updatedAt: new Date().toISOString()
-      }));
-    } catch (metadataError) {
-      return json(fail(metadataError));
-    }
+      var metadataFiles = verifyFolder.getFilesByName(DRIVE_METADATA_FILENAME);
+      var infoFiles = verifyFolder.getFilesByName('SHOP_INFO.txt');
+      var recoveryFiles = verifyFolder.getFilesByName('RECOVERY_KEY.txt');
+      if (!metadataFiles.hasNext() || !infoFiles.hasNext() || !recoveryFiles.hasNext()) throw new Error('Shop metadata files are not fully committed');
+      var metadataRecord = JSON.parse(metadataFiles.next().getBlob().getDataAsString());
+      var infoText = String(infoFiles.next().getBlob().getDataAsString() || '');
+      var recoveryText = String(recoveryFiles.next().getBlob().getDataAsString() || '');
+      if (String(metadataRecord.shopId || '') !== verifyShopId || String(metadataRecord.shopPartition || '') !== shopPartitionKey(verifyShopId)
+          || String(metadataRecord.metadataRequestId || '') !== verifyRequestId
+          || infoText.indexOf('Metadata Request ID: ' + verifyRequestId) < 0
+          || recoveryText.indexOf('Metadata Request ID: ' + verifyRequestId) < 0
+          || !/^Recovery Key:\s*[A-Za-z0-9_-]{43}\s*$/m.test(recoveryText)) {
+        throw new Error('Shop metadata files are not fully committed');
+      }
+      return jsonpOrJson(ok({ action: 'verifyShopMetadata', shopId: verifyShopId, shopPartition: shopPartitionKey(verifyShopId), folderName: verifyFolder.getName(), folderId: verifyFolder.getId(), requestId: verifyRequestId, updatedAt: metadataRecord.updatedAt || '' }), p.callback);
+    } catch (verifyMetadataError) { return jsonpOrJson(fail(verifyMetadataError), p.callback); }
   }
 
   if (p.action === 'backupStatus') {
