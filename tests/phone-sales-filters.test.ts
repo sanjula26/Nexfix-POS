@@ -1,0 +1,75 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { filterPhoneSales } from '../src/lib/phoneSalesFilters.ts';
+import type { Sale } from '../src/lib/types.ts';
+
+function makeSale(overrides: Partial<Sale> = {}): Sale {
+  return {
+    id: 'sale-1',
+    billNo: 'NFX-1001',
+    date: '2026-12-19T08:30:00.000Z',
+    cashierId: 'cashier-1',
+    cashierName: 'Kasun',
+    customerName: 'Nimal Perera',
+    items: [{ productId: 'p-1', name: 'Samsung A15', qty: 1, price: 50000, cost: 42000 }],
+    subtotal: 50000,
+    discount: 0,
+    tax: 0,
+    total: 50000,
+    payment: 'cash',
+    amountPaid: 50000,
+    change: 0,
+    profit: 8000,
+    status: 'completed',
+    ...overrides,
+  };
+}
+
+test('phone sales search matches bill number, customer, cashier and item names', () => {
+  const sales = [
+    makeSale(),
+    makeSale({ id: 'sale-2', billNo: 'NFX-1002', cashierName: 'Amal', customerName: 'Saman', items: [{ productId: 'p-2', name: 'iPhone 13', qty: 1, price: 100000, cost: 90000 }] }),
+  ];
+
+  assert.deepEqual(filterPhoneSales(sales, 'nfx-1001').map((sale) => sale.id), ['sale-1']);
+  assert.deepEqual(filterPhoneSales(sales, 'nimal').map((sale) => sale.id), ['sale-1']);
+  assert.deepEqual(filterPhoneSales(sales, 'amal').map((sale) => sale.id), ['sale-2']);
+  assert.deepEqual(filterPhoneSales(sales, 'iphone 13').map((sale) => sale.id), ['sale-2']);
+});
+
+test('payment filter matches any leg of split payments and legacy single payments', () => {
+  const sales = [
+    makeSale({ id: 'split', payment: 'cash', payments: [{ method: 'cash', amount: 20000 }, { method: 'card', amount: 30000 }] }),
+    makeSale({ id: 'credit', payment: 'credit', payments: undefined }),
+  ];
+
+  assert.deepEqual(filterPhoneSales(sales, '', 'cash').map((sale) => sale.id), ['split']);
+  assert.deepEqual(filterPhoneSales(sales, '', 'card').map((sale) => sale.id), ['split']);
+  assert.deepEqual(filterPhoneSales(sales, '', 'credit').map((sale) => sale.id), ['credit']);
+});
+
+test('status filter distinguishes completed, refunded, reversed and exchanged bills', () => {
+  const sales = [
+    makeSale({ id: 'completed', status: 'completed' }),
+    makeSale({ id: 'refunded', status: 'refunded' }),
+    makeSale({ id: 'reversed', status: 'reversed' }),
+    makeSale({ id: 'exchanged', status: 'exchanged' }),
+  ];
+
+  assert.deepEqual(filterPhoneSales(sales, '', 'all', 'refunded').map((sale) => sale.id), ['refunded']);
+  assert.deepEqual(filterPhoneSales(sales, '', 'all', 'reversed').map((sale) => sale.id), ['reversed']);
+  assert.deepEqual(filterPhoneSales(sales, '', 'all', 'exchanged').map((sale) => sale.id), ['exchanged']);
+});
+
+test('combined filters narrow results without mutating the source list', () => {
+  const sales = [
+    makeSale({ id: 'match', billNo: 'NFX-2201', payment: 'card', status: 'completed' }),
+    makeSale({ id: 'wrong-payment', billNo: 'NFX-2202', payment: 'cash', status: 'completed' }),
+    makeSale({ id: 'wrong-status', billNo: 'NFX-2203', payment: 'card', status: 'refunded' }),
+  ];
+
+  const result = filterPhoneSales(sales, 'nfx-22', 'card', 'completed');
+  assert.deepEqual(result.map((sale) => sale.id), ['match']);
+  assert.equal(sales.length, 3);
+  assert.deepEqual(filterPhoneSales(sales, '   ').map((sale) => sale.id), ['match', 'wrong-payment', 'wrong-status']);
+});

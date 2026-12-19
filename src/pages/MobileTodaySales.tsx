@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type Dispatch, type SetStateAction } from 'react';
-import { ArrowLeft, LogOut, ReceiptText, WalletCards, Banknote, CreditCard, Smartphone, ChevronDown, ChevronUp, RefreshCw } from 'lucide-react';
+import { ArrowLeft, LogOut, ReceiptText, WalletCards, Banknote, CreditCard, Smartphone, ChevronDown, ChevronUp, RefreshCw, Search } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { usePOS } from '../lib/store';
 import { fmtRs, fmtDateTime, dkey, salePaymentLabel } from '../lib/utils';
@@ -7,6 +7,7 @@ import { downloadStateSnapshot, getCloudShopId, setCloudShopId } from '../lib/cl
 import { supabase, supabaseConfigured } from '../lib/supabase';
 import type { POSState, Sale } from '../lib/types';
 import { getMachineIdentity } from '../lib/machine';
+import { filterPhoneSales, type PhoneSalesPaymentFilter, type PhoneSalesStatusFilter } from '../lib/phoneSalesFilters';
 
 function dateKeyInTimeZone(date: Date, timeZone: string): string {
   if (!timeZone) return dkey(date);
@@ -203,6 +204,9 @@ export default function MobileTodaySales() {
   const initialView: 'today' | 'past' = query.get('view') === 'past' || validRequestedDate !== today ? 'past' : 'today';
   const [viewMode, setViewMode] = useState<'today' | 'past'>(initialView);
   const [selectedDate, setSelectedDate] = useState(validRequestedDate);
+  const [salesSearch, setSalesSearch] = useState('');
+  const [paymentFilter, setPaymentFilter] = useState<PhoneSalesPaymentFilter>('all');
+  const [statusFilter, setStatusFilter] = useState<PhoneSalesStatusFilter>('all');
 
   const previousDate = () => {
     return shiftDateKey(today, -1);
@@ -378,6 +382,12 @@ export default function MobileTodaySales() {
     [requestedToken, tokenSales, cloudMode, remoteState?.sales, state.sales, selectedDate, machineId, requestedTimeZone],
   );
 
+  const visibleSales = useMemo(
+    () => filterPhoneSales(sales, salesSearch, paymentFilter, statusFilter),
+    [sales, salesSearch, paymentFilter, statusFilter],
+  );
+  const hasSalesFilters = salesSearch.trim().length > 0 || paymentFilter !== 'all' || statusFilter !== 'all';
+
   const completed = sales.filter(s => s.status !== 'refunded' && s.status !== 'reversed');
   const revenue = completed.reduce((sum, s) => sum + s.total, 0);
   const tenderTotal = (sale: Sale, method: string) => sale.payments?.length
@@ -461,6 +471,7 @@ export default function MobileTodaySales() {
           {requestedToken && <p className="mt-2 text-[11px] leading-relaxed text-sub">This page can only read sales through the secure link token. The token can be revoked from the authorized POS.</p>}
         </section>
 
+        <div className="mb-2 text-xs font-bold uppercase tracking-wide text-sub">Daily summary</div>
         <section className="grid grid-cols-2 gap-3">
           <div className="col-span-2 rounded-2xl bg-violet-600 p-5 text-white shadow-lg">
             <div className="flex items-center gap-2 text-sm font-semibold opacity-90"><WalletCards size={18} /> Total revenue</div>
@@ -477,13 +488,80 @@ export default function MobileTodaySales() {
           </div>
         </section>
 
+        <section className="mt-5 rounded-2xl card p-4">
+          <div className="flex items-center gap-2 text-base font-extrabold"><Search size={18} /> Find bills</div>
+          <label htmlFor="phone-sales-search" className="mt-3 block text-xs font-bold text-sub">Bill number, customer, cashier or item</label>
+          <input
+            id="phone-sales-search"
+            type="search"
+            value={salesSearch}
+            onChange={event => setSalesSearch(event.target.value)}
+            placeholder="Search loaded sales…"
+            className="mt-2 min-h-11 w-full rounded-xl border border-line bg-raised px-3 text-sm text-ink outline-none focus:border-violet-500"
+          />
+          <div className="mt-3 grid grid-cols-2 gap-2">
+            <div>
+              <label htmlFor="phone-sales-payment-filter" className="block text-xs font-bold text-sub">Payment</label>
+              <select
+                id="phone-sales-payment-filter"
+                value={paymentFilter}
+                onChange={event => setPaymentFilter(event.target.value as PhoneSalesPaymentFilter)}
+                className="mt-2 min-h-11 w-full rounded-xl border border-line bg-raised px-2 text-xs font-bold text-ink outline-none focus:border-violet-500"
+              >
+                <option value="all">All methods</option>
+                <option value="cash">Cash</option>
+                <option value="card">Card</option>
+                <option value="bank">Bank</option>
+                <option value="online_transfer">Online transfer</option>
+                <option value="mobile">Mobile</option>
+                <option value="credit">Credit</option>
+              </select>
+            </div>
+            <div>
+              <label htmlFor="phone-sales-status-filter" className="block text-xs font-bold text-sub">Bill status</label>
+              <select
+                id="phone-sales-status-filter"
+                value={statusFilter}
+                onChange={event => setStatusFilter(event.target.value as PhoneSalesStatusFilter)}
+                className="mt-2 min-h-11 w-full rounded-xl border border-line bg-raised px-2 text-xs font-bold text-ink outline-none focus:border-violet-500"
+              >
+                <option value="all">All statuses</option>
+                <option value="completed">Completed</option>
+                <option value="refunded">Refunded</option>
+                <option value="reversed">Reversed</option>
+                <option value="exchanged">Exchanged</option>
+              </select>
+            </div>
+          </div>
+          <div className="mt-3 flex items-center justify-between gap-3">
+            <p className="text-[11px] text-sub">Search applies to bills already loaded for this date.</p>
+            {hasSalesFilters && (
+              <button
+                type="button"
+                onClick={() => { setSalesSearch(''); setPaymentFilter('all'); setStatusFilter('all'); }}
+                className="min-h-11 shrink-0 rounded-lg px-2 text-xs font-bold text-violet-700"
+              >
+                Clear filters
+              </button>
+            )}
+          </div>
+        </section>
+
         <section className="mt-5">
-          <div className="mb-3 flex items-center gap-2 text-base font-extrabold"><ReceiptText size={18} /> {selectedDate === today ? 'Today’s bills' : 'Sales for selected date'}</div>
+          <div className="mb-3 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2 text-base font-extrabold"><ReceiptText size={18} /> {selectedDate === today ? 'Today’s bills' : 'Sales for selected date'}</div>
+            <span className="text-xs font-semibold text-sub" aria-live="polite">{visibleSales.length} / {sales.length}</span>
+          </div>
           {sales.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-line bg-raised p-8 text-center text-sm text-sub">No sales recorded for the selected date.</div>
+          ) : visibleSales.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-line bg-raised p-8 text-center text-sm text-sub">
+              No bills match these filters.
+              <button type="button" onClick={() => { setSalesSearch(''); setPaymentFilter('all'); setStatusFilter('all'); }} className="mt-3 block min-h-11 w-full rounded-lg font-bold text-violet-700">Clear filters</button>
+            </div>
           ) : (
             <div className="space-y-3">
-              {sales.map(sale => {
+              {visibleSales.map(sale => {
                 const open = openId === sale.id;
                 return (
                   <button key={sale.id} type="button" onClick={() => setOpenId(open ? null : sale.id)} className="w-full card p-4 text-left active:scale-[.99]">
