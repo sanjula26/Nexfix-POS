@@ -588,7 +588,17 @@ test('private updater authorization resolves one active Admin membership without
   const provisionEnd = authSource.indexOf('if (supabase)', provisionStart);
   const provision = authSource.slice(provisionStart, provisionEnd);
   assert.ok(provision.includes('resolveUpdaterShopMembership()'));
+  assert.ok(provision.includes('signInToCloudForUpdater(normalizedEmail, password)'));
+  assert.ok(!provision.includes('ensureCloudShop('));
   assert.ok(!provision.includes('setCloudShopId('));
+  assert.ok(authSource.includes('async function signInToCloudForUpdater'));
+  const updaterSignInStart = authSource.indexOf('async function signInToCloudForUpdater');
+  const updaterSignInEnd = authSource.indexOf('// Local POS login stays authoritative', updaterSignInStart);
+  const updaterSignIn = authSource.slice(updaterSignInStart, updaterSignInEnd);
+  assert.ok(updaterSignIn.includes('signInWithPassword'));
+  assert.ok(updaterSignIn.includes('verifyCloudSessionPersistence'));
+  assert.ok(!updaterSignIn.includes('ensureCloudShop('));
+  assert.ok(!updaterSignIn.includes('setCloudShopId('));
 });
 
 test('installed POS checks for updates once after device authorization is ready', () => {
