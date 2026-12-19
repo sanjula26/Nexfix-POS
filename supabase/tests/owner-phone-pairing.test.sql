@@ -2,7 +2,7 @@
 -- Synthetic users and shop only; transaction is rolled back.
 begin;
 
-select plan(17);
+select plan(20);
 
 insert into auth.users (
   id, aud, role, email, encrypted_password,
@@ -50,8 +50,21 @@ select ok(
   'authenticated clients cannot read pairing rows directly'
 );
 
+select ok(
+  not has_function_privilege('anon','public.create_phone_sales_pairing(uuid,uuid,text)','EXECUTE'),
+  'anonymous clients cannot execute pairing creation'
+);
+select ok(
+  not has_function_privilege('authenticated','public.create_phone_sales_pairing(uuid,uuid,text)','EXECUTE'),
+  'authenticated clients cannot execute pairing creation'
+);
+select ok(
+  has_function_privilege('service_role','public.create_phone_sales_pairing(uuid,uuid,text)','EXECUTE'),
+  'only service role can execute the PostgREST pairing wrapper'
+);
+
 select lives_ok(
-  $$select * from private.create_phone_sales_pairing(
+  $$select * from public.create_phone_sales_pairing(
     'a7100000-0000-4000-8000-000000000001',
     'a7200000-0000-4000-8000-000000000001',
     'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
@@ -86,7 +99,7 @@ select throws_ok(
 );
 
 select is(
-  (select count(*)::integer from private.claim_phone_sales_pairing(
+  (select count(*)::integer from public.claim_phone_sales_pairing(
     'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA','Owner Android'
   )),
   1,
@@ -102,7 +115,7 @@ select is(
 );
 
 select throws_ok(
-  $$select private.approve_phone_sales_pairing(
+  $$select public.approve_phone_sales_pairing(
     'a7100000-0000-4000-8000-000000000002',
     (select id from public.phone_sales_pairings
      where pairing_hash='AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA')
@@ -122,7 +135,7 @@ select ok(
 );
 
 select is(
-  (select count(*)::integer from private.exchange_phone_sales_pairing(
+  (select count(*)::integer from public.exchange_phone_sales_pairing(
     'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
     'CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC'
   )),
@@ -147,7 +160,7 @@ select is(
 );
 
 select ok(
-  private.revoke_phone_sales_pairing(
+  public.revoke_phone_sales_pairing(
     'a7100000-0000-4000-8000-000000000001',
     (select id from public.phone_sales_pairings
      where session_hash='CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC')
