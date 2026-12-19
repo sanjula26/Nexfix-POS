@@ -9,6 +9,7 @@ import type { POSState, Sale } from '../lib/types';
 import { getMachineIdentity } from '../lib/machine';
 import { filterPhoneSales, type PhoneSalesPaymentFilter, type PhoneSalesStatusFilter } from '../lib/phoneSalesFilters';
 import { buildPhoneSalesCsv } from '../lib/phoneSalesExport';
+import { getOwnerPhoneSessionToken, clearOwnerPhoneSession } from '../lib/ownerPhoneSession';
 
 function dateKeyInTimeZone(date: Date, timeZone: string): string {
   if (!timeZone) return dkey(date);
@@ -125,11 +126,12 @@ async function loadCloudSalesData({
 type PhoneSalesTrendDay = { date: string; bills: number; completedBills: number; revenue: number };
 
 async function fetchTokenSalesTrend(token: string, endDate: string): Promise<PhoneSalesTrendDay[]> {
-  const params = new URLSearchParams({ token, date: endDate, trend: '7' });
+  const params = new URLSearchParams({ date: endDate, trend: '7' });
   const response = await fetch(`https://ocmzgamnehwbkuwkjdrr.supabase.co/functions/v1/phone-sales?${params.toString()}`, {
-    headers: { Accept: 'application/json' },
+    headers: { Accept: 'application/json', Authorization: `Bearer ${token}` },
   });
   const data = await response.json().catch(() => null);
+  if (response.status === 401) { clearOwnerPhoneSession(); window.location.hash = '#/today?phoneSessionExpired=1'; }
   if (!response.ok || !data?.ok || !Array.isArray(data.trend)) {
     throw new Error(data?.error || 'Unable to load the seven-day sales trend.');
   }
@@ -157,14 +159,15 @@ async function loadTokenSalesData(
   setLoading(true);
   setError('');
   try {
-    const params = new URLSearchParams({ token, date, tz: timeZone, limit: '200' });
+    const params = new URLSearchParams({ date, tz: timeZone, limit: '200' });
     if (cursor) {
       params.set('cursorDate', cursor.date);
       params.set('cursorId', cursor.id);
     }
-    const response = await fetch(`https://ocmzgamnehwbkuwkjdrr.supabase.co/functions/v1/phone-sales?${params.toString()}`, { headers: { Accept: 'application/json' } });
+    const response = await fetch(`https://ocmzgamnehwbkuwkjdrr.supabase.co/functions/v1/phone-sales?${params.toString()}`, { headers: { Accept: 'application/json', Authorization: `Bearer ${token}` } });
     const data = await response.json().catch(() => null);
-    if (!response.ok || !data?.ok) throw new Error(data?.error || 'This phone sales link is not authorized.');
+    if (response.status === 401) { clearOwnerPhoneSession(); window.location.hash = '#/today'; }
+    if (!response.ok || !data?.ok) throw new Error(data?.error || 'This owner phone session is not authorized.');
     const incoming = Array.isArray(data.sales) ? data.sales as Sale[] : [];
     setSales(current => {
       if (!append) return incoming;
@@ -198,7 +201,7 @@ export default function MobileTodaySales() {
   const navigate = useNavigate();
   const location = useLocation();
   const query = new URLSearchParams(location.search);
-  const requestedToken = query.get('token')?.trim() || '';
+  const requestedToken = getOwnerPhoneSessionToken();
   const requestedShopId = query.get('shop')?.trim() || '';
   const requestedMachineId = query.get('machine')?.trim() || '';
   const requestedTimeZone = query.get('tz')?.trim() || '';
@@ -490,9 +493,7 @@ export default function MobileTodaySales() {
             <div className="text-sm font-extrabold">{viewMode === 'today' ? 'Today’s sales' : 'Past sales'}</div>
             <div className="text-[11px] text-sub">{selectedDate === today ? 'Today' : new Date(`${selectedDate}T00:00:00`).toLocaleDateString()}</div>
           </div>
-          {!requestedToken ? <button type="button" onClick={() => { signOut(); navigate('/login'); }} className="inline-flex min-h-11 items-center gap-2 rounded-xl px-2 text-sm font-bold text-ink" aria-label="Log out">
-            <LogOut size={17} /> <span className="hidden xs:inline">Logout</span>
-          </button> : <span className="w-16" />}
+          {requestedToken ? <button type="button" onClick={() => { clearOwnerPhoneSession(); navigate('/today?phoneSessionExpired=1', { replace: true }); }} className="inline-flex min-h-11 items-center gap-2 rounded-xl px-2 text-sm font-bold text-ink" aria-label="Disconnect this phone">Disconnect</button> : <button type="button" onClick={() => { signOut(); navigate('/login'); }} className="inline-flex min-h-11 items-center gap-2 rounded-xl px-2 text-sm font-bold text-ink" aria-label="Log out"><LogOut size={17} /> <span className="hidden xs:inline">Logout</span></button>}
         </header>
 
 
@@ -513,7 +514,7 @@ export default function MobileTodaySales() {
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
             <div>
               <div className="text-xs font-bold uppercase tracking-wide text-sub">Data source</div>
-              <div className="mt-1 text-sm font-extrabold">{requestedToken ? 'Secure authorized phone sales' : usingCloud ? 'Cloud-synced shop data' : cloudUnavailable ? 'Cloud data unavailable' : 'Local data'}</div>
+              <div className="mt-1 text-sm font-extrabold">{requestedToken ? 'Owner-approved phone session' : usingCloud ? 'Cloud-synced shop data' : cloudUnavailable ? 'Cloud data unavailable' : 'Local data'}</div>
             </div>
             <div className="flex items-center gap-2">
               <button type="button" onClick={exportSalesCsv} disabled={!visibleSales.length} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-line bg-raised px-3 text-xs font-bold text-ink disabled:opacity-50">
@@ -527,7 +528,7 @@ export default function MobileTodaySales() {
           {visibleSales.length > 0 && <p className="mt-2 text-[11px] text-sub">CSV export includes {visibleSales.length} visible loaded bill(s), respecting the current search and filters.</p>}
           {remoteError && <p className="mt-2 text-xs leading-relaxed text-amber-700">{remoteError}</p>}
           {cloudUnavailable && <p className="mt-2 text-[11px] leading-relaxed text-sub">Cloud mode is enabled, so local PC data is not substituted for the shop snapshot.</p>}
-          {requestedToken && <p className="mt-2 text-[11px] leading-relaxed text-sub">This page can only read sales through the secure link token. The token can be revoked from the authorized POS.</p>}
+          {requestedToken && <p className="mt-2 text-[11px] leading-relaxed text-sub">This phone is paired by the shop owner. Sales access is read-only and can be revoked from POS Settings.</p>}
         </section>
 
         <div className="mb-2 text-xs font-bold uppercase tracking-wide text-sub">Daily summary</div>

@@ -944,7 +944,7 @@ export default function AppLayout() {
             const accepted = resolveSensitiveAdmin(sensitiveCredential);
             if (!accepted) {
               setSensitiveCredential('');
-              setSensitiveError('Incorrect administrator password or PIN.');
+              setSensitiveError(/^owner phone pairing/i.test(sensitiveAdminPrompt?.reason || '') ? 'Incorrect Admin PIN.' : 'Incorrect administrator password or PIN.');
               return;
             }
             setSensitiveCredential('');
@@ -953,10 +953,10 @@ export default function AppLayout() {
           }
         }}>
           <div className="rounded-xl border border-amber-400/30 bg-amber-500/10 px-3.5 py-3 text-sm text-amber-700 dark:text-amber-300">
-            This sensitive action requires a fresh administrator credential. Your POS session will remain active.
+            {/^owner phone pairing/i.test(sensitiveAdminPrompt?.reason || '') ? 'Enter the local Admin PIN on this POS to continue. Your PIN is not sent to the phone or cloud.' : 'This sensitive action requires a fresh administrator credential. Your POS session will remain active.'}
           </div>
           <label className="mt-4 block">
-            <span className="mb-2 block text-[10px] font-bold tracking-[0.18em] text-sub">ADMIN PASSWORD OR UNLOCK PIN</span>
+            <span className="mb-2 block text-[10px] font-bold tracking-[0.18em] text-sub">{/^owner phone pairing/i.test(sensitiveAdminPrompt?.reason || '') ? 'ADMIN PIN REQUIRED' : 'ADMIN PASSWORD OR UNLOCK PIN'}</span>
             <input
               autoFocus
               type="password"
@@ -964,14 +964,14 @@ export default function AppLayout() {
               onChange={e => { setSensitiveCredential(e.target.value); setSensitiveError(''); }}
               className="input w-full"
               autoComplete="current-password"
-              placeholder="Enter admin login password or unlock PIN"
+              placeholder={/^owner phone pairing/i.test(sensitiveAdminPrompt?.reason || '') ? 'Enter Admin PIN' : 'Enter admin login password or unlock PIN'}
               disabled={sensitiveBusy}
             />
           </label>
           {sensitiveError && <div className="mt-3 rounded-xl border border-rose-400/30 bg-rose-500/10 px-3 py-2.5 text-xs text-rose-600 dark:text-rose-300">{sensitiveError}</div>}
           <div className="flex gap-2.5 mt-5">
             <button type="submit" className="btn btn-primary flex-1" disabled={sensitiveBusy || !sensitiveCredential}>
-              {sensitiveBusy ? 'Checking…' : 'Confirm administrator'}
+              {sensitiveBusy ? 'Checking…' : /^owner phone pairing/i.test(sensitiveAdminPrompt?.reason || '') ? 'Confirm Admin PIN' : 'Confirm administrator'}
             </button>
             <button type="button" className="btn btn-soft" disabled={sensitiveBusy} onClick={() => { setSensitiveCredential(''); setSensitiveError(''); cancelSensitiveAdmin(); }}>
               Cancel

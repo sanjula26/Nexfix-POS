@@ -6,12 +6,11 @@ const URL = Deno.env.get("SUPABASE_URL")!;
 const SECRET_KEYS = JSON.parse(Deno.env.get("SUPABASE_SECRET_KEYS") || "{}");
 const SECRET = SECRET_KEYS.default || "";
 const admin = createClient(URL, SECRET, { auth: { persistSession: false } });
-const cors = { "Access-Control-Allow-Origin":"*", "Access-Control-Allow-Headers":"authorization, apikey, content-type, x-nexfix-action", "Access-Control-Allow-Methods":"GET,POST,OPTIONS", "Content-Type":"application/json" };
+const cors = { "Access-Control-Allow-Origin":"*", "Access-Control-Allow-Headers":"authorization, apikey, content-type, x-nexfix-action", "Access-Control-Allow-Methods":"GET,POST,OPTIONS", "Content-Type":"application/json", "Cache-Control":"no-store, private" };
 const json = (body: unknown, status=200) => new Response(JSON.stringify(body), {status,headers:cors});
 const bearer = (req: Request) => { const v=req.headers.get("authorization")||""; return v.startsWith("Bearer ") ? v.slice(7).trim() : ""; };
 function base64Url(bytes: Uint8Array) { let s=""; for(const b of bytes)s+=String.fromCharCode(b); return btoa(s).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/g,""); }
 async function sha256(value:string) { return base64Url(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(value)))); }
-async function userId(req:Request) { const token=bearer(req); if(!token) throw new Error("Missing authorization"); const {data,error}=await admin.auth.getUser(token); if(error||!data.user) throw new Error("Invalid authorization"); return data.user.id; }
 function validBusinessDate(value:string):boolean {
   const match=/^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
   if(!match)return false;
@@ -25,46 +24,6 @@ function businessToday():string {
   const part=(type:string)=>parts.find(value=>value.type===type)?.value||"";
   return `${part("year")}-${part("month")}-${part("day")}`;
 }
-async function create(req:Request) {
-  const uid=await userId(req), body=await req.json().catch(()=>({})), shopId=String(body.shopId||"").trim();
-  if(!shopId)return json({ok:false,error:"Shop is required"},400);
-  const {data:m}=await admin.from("shop_memberships").select("role").eq("shop_id",shopId).eq("user_id",uid).eq("active",true).maybeSingle();
-  if(!m||!["admin","manager"].includes(String(m.role)))return json({ok:false,error:"Only an active shop admin or manager can create a phone sales link"},403);
-  const oldToken=String(body.oldToken||"").trim();
-  const token=base64Url(crypto.getRandomValues(new Uint8Array(32))), hash=await sha256(token);
-  const deviceId=String(body.deviceId||"").trim().slice(0,200)||null;
-  const label=String(body.label||"Phone Sales").trim().slice(0,80)||"Phone Sales";
-  // Rotation is a single database transaction: the old token is not revoked
-  // unless the replacement token is inserted successfully in the same commit.
-  const {data:rotation,error:rotationError}=await admin.rpc("rotate_phone_sales_token",{
-    p_user_id:uid,
-    p_shop_id:shopId,
-    p_old_token_hash:oldToken ? await sha256(oldToken) : null,
-    p_new_token_hash:hash,
-    p_device_id:deviceId,
-    p_label:label,
-  });
-  if(rotationError || !rotation?.ok){
-    console.error("[phone-sales] atomic token rotation failed",rotationError?.message || "RPC returned no success");
-    return json({ok:false,error:rotationError?.message || "Could not safely create or rotate the phone sales link. The previous link was preserved; please retry."},500);
-  }
-  return json({ok:true,token});
-}
-async function revoke(req:Request) {
-  const uid=await userId(req), body=await req.json().catch(()=>({})), token=String(body.token||"").trim();
-  if(!token)return json({ok:false,error:"Token is required"},400);
-  const hash=await sha256(token), {data:row}=await admin.from("phone_sales_tokens").select("id,shop_id").eq("token_hash",hash).maybeSingle();
-  if(!row)return json({ok:false,error:"Token not found"},404);
-  const {data:m}=await admin.from("shop_memberships").select("role").eq("shop_id",row.shop_id).eq("user_id",uid).eq("active",true).maybeSingle();
-  if(!m||!["admin","manager"].includes(String(m.role)))return json({ok:false,error:"Not authorized"},403);
-  const {error}=await admin.from("phone_sales_tokens").update({revoked_at:new Date().toISOString()}).eq("id",row.id);
-  if(error)return json({ok:false,error:error.message},400); return json({ok:true});
-}
-/** Load all line/payment rows for one bounded sales page without silently
- * truncating at the Supabase REST API's default row cap. A failed child query
- * must fail the request rather than return an apparently successful but
- * incomplete receipt/history response.
- */
 async function loadSaleChildren(table: "sale_items" | "sale_payments", columns: string, saleIds: string[]) {
   const rows: any[] = [];
   if (!saleIds.length) return rows;
@@ -92,11 +51,18 @@ async function loadSaleChildren(table: "sale_items" | "sale_payments", columns: 
   }
 }
 async function read(req:Request) {
-  const u=new URL(req.url), token=(u.searchParams.get("token")||"").trim();
-  if(token.length<32)return json({ok:false,error:"Invalid phone sales link"},401);
-  const hash=await sha256(token), {data:g}=await admin.from("phone_sales_tokens").select("id,shop_id,device_id,expires_at,revoked_at").eq("token_hash",hash).maybeSingle();
-  if(!g||g.revoked_at||(g.expires_at&&new Date(g.expires_at).getTime()<=Date.now()))return json({ok:false,error:"This phone sales link is expired or revoked"},401);
-  await admin.from("phone_sales_tokens").update({last_used_at:new Date().toISOString()}).eq("id",g.id);
+  const u = new URL(req.url);
+  // Owner phone sessions are sent only in Authorization headers, never in URLs.
+  // Legacy query-string bearer links are intentionally no longer accepted.
+  const token=bearer(req);
+  if(token.length!==43)return json({ok:false,error:"An approved owner phone session is required"},401);
+  const hash=await sha256(token), {data:g}=await admin.from("phone_sales_pairings")
+    .select("id,shop_id,state,session_expires_at,revoked_at")
+    .eq("session_hash",hash).eq("state","paired").maybeSingle();
+  if(!g||g.revoked_at||!g.session_expires_at||new Date(g.session_expires_at).getTime()<=Date.now()) {
+    return json({ok:false,error:"This owner phone session has expired or been revoked"},401);
+  }
+  await admin.from("phone_sales_pairings").update({last_used_at:new Date().toISOString()}).eq("id",g.id);
   const requestedDate=(u.searchParams.get("date")||"").trim();
   const date=validBusinessDate(requestedDate)?requestedDate:businessToday();
   if ((u.searchParams.get("trend") || "") === "7") {
@@ -179,4 +145,4 @@ async function read(req:Request) {
   for(const x of pays){const a=pm.get(x.sale_id)||[];a.push({method:String(x.method),amount:Number(x.amount||0)});pm.set(x.sale_id,a);}
   return json({ok:true,shopId:g.shop_id,authorizedDeviceId:g.device_id,date:u.searchParams.get("date")||"",count:pageSales.length,hasMore,nextCursor:next?{date:String(next.created_at),id:String(next.id)}:null,sales:pageSales.map(s=>{const legs=pm.get(s.id)||[];const timeSource=String(s.time_source||"legacy_server_recorded");const eventDate=timeSource==="offline_device_unverified"&&s.client_created_at?String(s.client_created_at):String(s.created_at);return {id:String(s.id),billNo:String(s.bill_no||""),date:eventDate,businessDate:String(s.business_date||date),businessTimezone:String(s.business_timezone||"Asia/Colombo"),clientCreatedAt:s.client_created_at?String(s.client_created_at):undefined,clientTimezone:s.client_timezone?String(s.client_timezone):undefined,clientBillNo:s.client_bill_no?String(s.client_bill_no):undefined,timeSource,serverReceivedAt:s.server_received_at?String(s.server_received_at):undefined,clockAnomalyDetected:s.clock_anomaly_detected===true,cashierId:String(s.cashier_id||""),cashierName:String(s.cashier_name||""),customerId:s.customer_id?String(s.customer_id):undefined,customerName:String(s.customer_name||"Walk-in customer"),items:im.get(s.id)||[],subtotal:Number(s.subtotal||0),discount:Number(s.discount||0),tax:Number(s.tax||0),shipping:Number(s.shipping||0),total:Number(s.total||0),amountPaid:Number(s.amount_paid||0),change:Number(s.change_amount||0),profit:Number(s.profit||0),pointsEarned:Number(s.points_earned||0)||undefined,pointsRedeemed:Number(s.points_redeemed||0)||undefined,note:s.note?String(s.note):undefined,status:String(s.status||"completed"),payment:legs[0]?.method||"cash",payments:legs.length>1?legs:undefined};})});
 }
-Deno.serve(async req=>{if(req.method==="OPTIONS")return new Response("ok",{headers:cors});try{if(req.method==="GET")return await read(req);if(req.method==="POST")return (req.headers.get("x-nexfix-action")||"").toLowerCase()==="revoke"?await revoke(req):await create(req);return json({ok:false,error:"Method not allowed"},405);}catch(e){return json({ok:false,error:e instanceof Error?e.message:"Request failed"},500);}});
+Deno.serve(async req=>{if(req.method==="OPTIONS")return new Response("ok",{headers:cors});try{if(req.method==="GET")return await read(req);if(req.method==="POST")return json({ok:false,error:"Legacy phone links are disabled. Pair this phone using the owner QR in POS Settings."},410);return json({ok:false,error:"Method not allowed"},405);}catch(e){return json({ok:false,error:e instanceof Error?e.message:"Request failed"},500);}});

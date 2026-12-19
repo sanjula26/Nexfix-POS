@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-  Store, Database, Download, Upload, RotateCcw, Cloud, SlidersHorizontal, Copy, ExternalLink,
+  Store, Database, Download, Upload, RotateCcw, Cloud, SlidersHorizontal, Copy,
   CheckCircle2, AlertTriangle, ReceiptText, ShieldCheck, Lock, Eye, EyeOff, MessageCircle,
 } from 'lucide-react';
 import { usePOS } from '../lib/store';
@@ -20,7 +20,7 @@ import { authorizeLegacyCloudPassword, completeLegacyCloudEmailMagicLink } from 
 import { restoreCloudSession, supabase, supabaseConfigured, verifyCloudSessionPersistence } from '../lib/supabase';
 import { getMachineIdentity } from '../lib/machine';
 import { clearUpdaterCredentialsForRecovery, isUpdaterAuthorizationError } from '../lib/updaterErrors';
-import { buildPhoneSalesLink, copyText, openExternalUrl } from '../lib/publicApp';
+import OwnerPhonePairingPanel from '../components/OwnerPhonePairingPanel';
 import { uid } from '../lib/utils';
 import { isValidReceiptLogoDataUrl } from '../lib/receiptBranding';
 
@@ -31,7 +31,6 @@ export default function Settings() {
     connectivity, backupMeta, runManualBackup, refreshBackupMeta, setAutoBackupHours, flushOfflineQueue, pendingQueueCount,
   } = usePOS();
   const [backupMsg, setBackupMsg] = useState('');
-  const [phoneLinkMsg, setPhoneLinkMsg] = useState('');
   const [autoHours, setAutoHours] = useState(backupMeta.autoBackupHours ?? 6);
   const gEnabled = isGoogleSyncEnabled();
   const [recoveryScope, setRecoveryScope] = useState(() => getDriveShopId() || getCloudShopId() || '');
@@ -286,75 +285,6 @@ export default function Settings() {
     });
     return () => { cancelled = true; };
   }, [phoneSalesShopId, state.settings.branchId, selectedBranchId, user?.role, updateSettings, phoneSalesMachine.id, bindBranchToDevice, branchReloadKey]);
-  const phoneSalesTimeZone = (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch { return ''; } })();
-  const [phoneSalesToken, setPhoneSalesToken] = useState('');
-  const [phoneSalesLink, setPhoneSalesLink] = useState('');
-  useEffect(() => {
-    let cancelled = false;
-    const loadPhoneSalesToken = async () => {
-      if (!phoneSalesShopId || !phoneSalesMachine.id || !supabaseConfigured || !supabase) {
-        if (!cancelled) { setPhoneSalesToken(''); setPhoneSalesLink(''); }
-        return;
-      }
-      const key = 'nexfix_phone_sales_token_v1';
-      try {
-        const saved = JSON.parse(localStorage.getItem(key) || 'null') as { shopId?: string; deviceId?: string; token?: string } | null;
-        if (saved?.shopId === phoneSalesShopId && saved?.deviceId === phoneSalesMachine.id && saved.token) {
-          if (!cancelled) { setPhoneSalesToken(saved.token); setPhoneSalesLink(buildPhoneSalesLink(saved.token, phoneSalesTimeZone)); }
-          return;
-        }
-      } catch { /* regenerate below */ }
-
-      for (let attempt = 0; attempt < 12 && !cancelled; attempt += 1) {
-        const { data: sessionData } = await supabase.auth.getSession();
-        if (sessionData.session) {
-          const { data, error } = await supabase.functions.invoke('phone-sales', {
-            body: { shopId: phoneSalesShopId, deviceId: phoneSalesMachine.id, label: 'Phone Sales' },
-          });
-          if (!error && data?.ok && typeof data.token === 'string' && data.token.length >= 32) {
-            const token = data.token.trim();
-            try { localStorage.setItem(key, JSON.stringify({ shopId: phoneSalesShopId, deviceId: phoneSalesMachine.id, token })); } catch { /* link remains usable for this session */ }
-            if (!cancelled) { setPhoneSalesToken(token); setPhoneSalesLink(buildPhoneSalesLink(token, phoneSalesTimeZone)); }
-            return;
-          }
-        }
-        await new Promise(resolve => window.setTimeout(resolve, 500));
-      }
-      if (!cancelled) setPhoneLinkMsg('Phone sales link could not be authorized yet. Keep the POS online and try again.');
-    };
-    void loadPhoneSalesToken();
-    return () => { cancelled = true; };
-  }, [phoneSalesShopId, phoneSalesMachine.id, phoneSalesTimeZone]);
-  const copyPhoneSalesLink = async () => {
-    if (!phoneSalesLink || !phoneSalesToken) return;
-    const copied = await copyText(phoneSalesLink);
-    setPhoneLinkMsg(copied ? 'Phone sales link copied.' : 'Copy failed. Use the link field below to select and copy.');
-    if (copied) window.setTimeout(() => setPhoneLinkMsg(''), 1800);
-  };
-  const openPhoneSalesLink = async () => {
-    if (!phoneSalesLink || !phoneSalesToken) return;
-    const opened = await openExternalUrl(phoneSalesLink);
-    if (!opened) setPhoneLinkMsg('Could not open the phone sales page. Copy the link and open it in Chrome.');
-  };
-
-  const regeneratePhoneSalesLink = async () => {
-    if (!supabase || !supabaseConfigured || !phoneSalesShopId || !phoneSalesMachine.id) return;
-    setPhoneLinkMsg('Generating a new secure link…');
-    try {
-      const { data, error } = await supabase.functions.invoke('phone-sales', {
-        body: { shopId: phoneSalesShopId, deviceId: phoneSalesMachine.id, label: 'Phone Sales', oldToken: phoneSalesToken },
-      });
-      if (error || !data?.ok || typeof data.token !== 'string') throw new Error(data?.error || error?.message || 'Could not regenerate the phone sales link.');
-      const token = data.token.trim();
-      localStorage.setItem('nexfix_phone_sales_token_v1', JSON.stringify({ shopId: phoneSalesShopId, deviceId: phoneSalesMachine.id, token }));
-      setPhoneSalesToken(token);
-      setPhoneSalesLink(buildPhoneSalesLink(token, phoneSalesTimeZone));
-      setPhoneLinkMsg('New secure phone sales link generated. The previous link has been revoked.');
-    } catch (error) {
-      setPhoneLinkMsg(error instanceof Error ? error.message : 'Could not regenerate the phone sales link.');
-    }
-  };
-
   const [form, setForm] = useState(() => {
     const { adminPinHash, ...rest } = state.settings;
     void adminPinHash;
@@ -1035,23 +965,7 @@ export default function Settings() {
 
   return (
     <div>
-      {user?.role === 'admin' && (
-        <section className="mb-5 rounded-2xl border border-violet-500/20 bg-violet-500/[0.06] p-4">
-          <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-            <div className="min-w-0">
-              <div className="text-sm font-black text-ink">Phone Sales Link</div>
-              <p className="mt-1 text-xs leading-relaxed text-sub">This is a secure, token-based read-only sales link. Only someone with the link token can read this shop's sales. The link can be revoked from the authorized POS.</p>
-              <input aria-label="Phone sales link" readOnly value={phoneSalesLink} onFocus={e => e.currentTarget.select()} className="mt-3 w-full rounded-xl border border-line bg-raised px-3 py-2.5 text-[11px] font-mono text-ink outline-none focus:border-violet-500" />
-              {phoneLinkMsg && <p className="mt-2 text-[12px] font-semibold text-emerald-600">{phoneLinkMsg}</p>}
-            </div>
-            <div className="flex shrink-0 flex-wrap gap-2">
-              <button type="button" onClick={() => void copyPhoneSalesLink()} disabled={!phoneSalesLink} className="btn btn-primary min-h-11"><Copy size={15} /> Copy link</button>{phoneSalesLink&&<button type="button" onClick={() => void regeneratePhoneSalesLink()} className="btn btn-soft min-h-11">Regenerate link</button>}
-              {phoneSalesLink && <button type="button" onClick={() => void openPhoneSalesLink()} className="btn btn-soft min-h-11"><ExternalLink size={15} /> Open in browser</button>}
-              <button type="button" onClick={() => navigate('/today-links')} className="btn btn-soft min-h-11">Machine details</button>
-            </div>
-          </div>
-        </section>
-      )}
+      {user?.role === 'admin' && <OwnerPhonePairingPanel shopId={phoneSalesShopId} hasAdminPin={Boolean(state.settings.adminPinHash)} confirmSensitiveAdmin={confirmSensitiveAdmin} />}
       <PageHeading chip="System" chipTone="slate" title="Settings" sub={`${state.settings.shopName} · v${appVersion}`} actions={<button className="btn btn-primary" onClick={save}><CheckCircle2 size={15} /> {saved ? 'Saved!' : 'Save changes'}</button>} />
       {/* Branch UI deactivated in POS Settings — backend retained for future multi-branch. */}
       {user?.role === 'admin' && (

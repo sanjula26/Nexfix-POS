@@ -5,6 +5,7 @@ import { canScheduleCloudSnapshot } from './lib/cloudSnapshotAccess';
 import { HashRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { AlertTriangle, Download, Loader2, Sparkles } from 'lucide-react';
 import { POSProvider, usePOS } from './lib/store';
+import { getOwnerPhoneSessionToken } from './lib/ownerPhoneSession';
 import { startSyncManager } from './lib/syncManager';
 import { scheduleCloudSync, cancelScheduledCloudSync } from './lib/cloudSyncBridge';
 import { syncNormalizedCatalog } from './lib/cloudSync';
@@ -31,7 +32,7 @@ const PurchaseReturnReport = lazy(() => import('./pages/PurchaseReturnReport'));
 const CSVImport = lazy(() => import('./pages/CSVImport'));
 const SalesHistory = lazy(() => import('./pages/SalesHistory'));
 const MobileTodaySales = lazy(() => import('./pages/MobileTodaySales'));
-const TodaySalesLinks = lazy(() => import('./pages/TodaySalesLinks'));
+const PhoneSalesPairing = lazy(() => import('./pages/PhoneSalesPairing'));
 const Exchanges = lazy(() => import('./pages/Exchanges'));
 const Expenses = lazy(() => import('./pages/Expenses'));
 const Reports = lazy(() => import('./pages/Reports'));
@@ -378,11 +379,33 @@ function PermissionProtected({ permission, adminOnly, children }: { permission?:
 }
 
 
+function OwnerPhoneNotPaired() {
+  return (
+    <main className="min-h-screen grid place-items-center bg-[#f5f6fb] p-5 text-[#17133c]">
+      <section className="w-full max-w-md rounded-3xl border border-[#e5e7ef] bg-white p-6 text-center shadow-xl">
+        <div className="mx-auto mb-4 grid h-14 w-14 place-items-center rounded-2xl bg-indigo-50 text-indigo-600">
+          <span className="text-2xl">📱</span>
+        </div>
+        <h1 className="text-xl font-black">This phone is not connected</h1>
+        <p className="mt-3 text-sm leading-6 text-slate-600">
+          Shop POS එකේ Settings → Owner Phone QR Pairing වෙත ගොස් අලුත් QR එකක් සාදා මේ phone එකෙන් scan කරන්න.
+        </p>
+        <p className="mt-3 text-sm font-bold text-indigo-700">
+          මේ phone එකට email හෝ password ඇතුළත් කරන්න අවශ්‍ය නැහැ.
+        </p>
+        <p className="mt-4 text-xs leading-5 text-slate-500">
+          Session එක expire හෝ revoke වී ඇත්නම්, shop ownerගෙන් අලුත් QR එකක් ඉල්ලන්න.
+        </p>
+      </section>
+    </main>
+  );
+}
+
 function MobileSalesProtected() {
   const { user, ready, can } = usePOS();
-  const location = useLocation();
   if (!ready) return <RouteFallback />;
-  if (!user) { const next = `${location.pathname}${location.search}`; return <Navigate to={`/login?next=${encodeURIComponent(next)}`} replace />; }
+  if (getOwnerPhoneSessionToken()) return <MobileTodaySales />;
+  if (!user) return <OwnerPhoneNotPaired />;
   if (user.mustChangePassword) return <Navigate to="/change-password" replace />;
   if (!can('page:sales')) return <Navigate to="/dashboard" replace />;
   return <MobileTodaySales />;
@@ -402,12 +425,13 @@ function AppRoutes() {
     <Suspense fallback={<RouteFallback />}>
       <Routes>
         <Route path="/login" element={<Login />} />
+        <Route path="/phone-pair" element={<PhoneSalesPairing />} />
         <Route element={<Protected />}>
           <Route path="/change-password" element={<ChangePassword />} />
         </Route>
         <Route path="/" element={<Navigate to="/dashboard" replace />} />
         <Route path="/today" element={<MobileSalesProtected />} />
-        <Route path="/today-links" element={<PermissionProtected adminOnly><TodaySalesLinks /></PermissionProtected>} />
+        <Route path="/today-links" element={<Navigate to="/settings" replace />} />
         <Route element={<Protected />}>
           <Route path="/dashboard" element={<PermissionProtected permission="page:dashboard"><Dashboard /></PermissionProtected>} />
           <Route path="/mobile-dashboard" element={<PermissionProtected permission="page:dashboard"><MobileDashboard /></PermissionProtected>} />

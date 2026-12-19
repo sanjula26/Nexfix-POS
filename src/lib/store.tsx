@@ -702,7 +702,8 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
       return Promise.resolve(false);
     }
     const FRESH_MS = 5 * 60 * 1000;
-    if (Date.now() - sensitiveAuthAtRef.current < FRESH_MS) return Promise.resolve(true);
+    const requiresFreshPin = /^owner phone pairing/i.test(String(reason || '').trim());
+    if (!requiresFreshPin && Date.now() - sensitiveAuthAtRef.current < FRESH_MS) return Promise.resolve(true);
     if (sensitiveAdminResolverRef.current) {
       sensitiveAdminResolverRef.current(false);
       sensitiveAdminResolverRef.current = null;
@@ -723,7 +724,8 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
     } catch { passwordOk = false; }
     let pinOk = false;
     try { pinOk = !!secret && verifyPassword(secret, stateRef.current.settings.adminPinHash || ''); } catch { pinOk = false; }
-    if (!passwordOk && !pinOk) {
+    const pinOnly = /^owner phone pairing/i.test(sensitiveAdminPrompt.reason);
+    if ((pinOnly && !pinOk) || (!pinOnly && !passwordOk && !pinOk)) {
       pushAudit('DENIED', 'Security', 'Failed administrator confirmation for ' + sensitiveAdminPrompt.reason);
       return false;
     }
