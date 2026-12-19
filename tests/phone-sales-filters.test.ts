@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { filterPhoneSales } from '../src/lib/phoneSalesFilters.ts';
 import { buildPhoneSalesCsv } from '../src/lib/phoneSalesExport.ts';
 import type { Sale } from '../src/lib/types.ts';
+import { buildPhoneSalesTrend } from '../supabase/functions/phone-sales/trend.ts';
 
 function makeSale(overrides: Partial<Sale> = {}): Sale {
   return {
@@ -115,8 +116,6 @@ test('phone sales CSV does not mutate source sales', () => {
   assert.deepEqual(sale, before);
 });
 
-
-import { buildPhoneSalesTrend } from '../supabase/functions/phone-sales/trend.ts';
 
 test('seven-day phone sales trend includes empty dates and excludes refunded/reversed revenue', () => {
   const trend = buildPhoneSalesTrend([
