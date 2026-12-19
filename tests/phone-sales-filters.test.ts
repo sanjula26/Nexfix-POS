@@ -105,7 +105,7 @@ test('phone sales CSV neutralizes spreadsheet formula prefixes in untrusted text
   assert.match(csv, /"\t-cmd"/);
   assert.match(csv, /"\t@SUM\(1,1\) × 1"/);
   assert.match(csv, /"\t＝1\+1"/);
-  assert.match(csv, /"\t  =1\+1"/);
+  assert.match(csv, /"\t {2}=1\+1"/);
 });
 
 test('phone sales CSV does not mutate source sales', () => {
