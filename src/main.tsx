@@ -23,7 +23,7 @@ class AppErrorBoundary extends Component<{ children: ReactNode }, { error: Error
           <section role="alert" className="w-full max-w-lg rounded-2xl border border-white/15 bg-white/10 p-6 shadow-2xl">
             <h1 className="text-xl font-bold">Nexfix POS could not finish loading</h1>
             <p className="mt-3 text-sm leading-6 text-slate-200">
-              A browser cache or temporary loading problem may have interrupted the app. Your saved shop data has not been cleared.
+              A temporary loading or app-resource problem may have interrupted the app. Your saved shop data has not been cleared.
             </p>
             <button
               type="button"
