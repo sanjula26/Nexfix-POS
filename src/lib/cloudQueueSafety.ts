@@ -1,0 +1,56 @@
+export type CloudRecordQueuePreflightIssue = {
+  opId: string;
+  recordType: 'sale' | 'purchase';
+  reason: 'malformed_payload' | 'missing_cloud_scope';
+};
+
+type QueueRecordForPreflight = {
+  id: string;
+  type: string;
+  payload?: string;
+};
+
+/**
+ * Inspect every queued Sale/GRN before any Cloud operation starts.
+ * Legacy or malformed rows cannot be safely attributed to the active Cloud
+ * identity, so the caller must keep the entire queue untouched and stop flush.
+ */
+export function findUnsafeCloudRecordQueueEntry(
+  ops: readonly QueueRecordForPreflight[],
+): CloudRecordQueuePreflightIssue | null {
+  for (const op of ops) {
+    if (op.type !== 'sale_create' && op.type !== 'purchase_receive') continue;
+
+    let parsed: Record<string, unknown>;
+    try {
+      const value: unknown = JSON.parse(op.payload || '');
+      if (!value || typeof value !== 'object' || Array.isArray(value)) {
+        return { opId: op.id, recordType: op.type === 'sale_create' ? 'sale' : 'purchase', reason: 'malformed_payload' };
+      }
+      parsed = value as Record<string, unknown>;
+    } catch {
+      return { opId: op.id, recordType: op.type === 'sale_create' ? 'sale' : 'purchase', reason: 'malformed_payload' };
+    }
+
+    const scope = parsed.cloudScope as { shopId?: unknown; userId?: unknown } | undefined;
+    const hasScope = typeof scope?.shopId === 'string' && !!scope.shopId.trim()
+      && typeof scope?.userId === 'string' && !!scope.userId.trim();
+    const saleInput = parsed.input as { lines?: unknown } | undefined;
+    const purchaseInput = parsed.input as { deviceId?: unknown; purchase?: unknown } | undefined;
+    const payloadShapeValid = op.type === 'sale_create'
+      ? typeof parsed.saleId === 'string' && !!parsed.saleId.trim()
+        && !!saleInput && typeof saleInput === 'object' && Array.isArray(saleInput.lines)
+      : typeof parsed.purchaseId === 'string' && !!parsed.purchaseId.trim()
+        && !!purchaseInput && typeof purchaseInput === 'object'
+        && typeof purchaseInput.deviceId === 'string' && !!purchaseInput.deviceId.trim()
+        && !!purchaseInput.purchase && typeof purchaseInput.purchase === 'object';
+
+    if (!payloadShapeValid) {
+      return { opId: op.id, recordType: op.type === 'sale_create' ? 'sale' : 'purchase', reason: 'malformed_payload' };
+    }
+    if (!hasScope) {
+      return { opId: op.id, recordType: op.type === 'sale_create' ? 'sale' : 'purchase', reason: 'missing_cloud_scope' };
+    }
+  }
+  return null;
+}
