@@ -365,7 +365,7 @@ async function persistState(state: POSState): Promise<void> {
   }
   // Track write for offline queue (future cloud sync)
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
-    await queueWrite('state_write_offline');
+    await queueWrite('state_write_offline', { enqueueSnapshot: false });
   }
 }
 
