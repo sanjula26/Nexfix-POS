@@ -55,8 +55,9 @@ export default function OwnerPhonePairingPanel({
     setBusy(true);
     setMessage('Generating a new five-minute QR request…');
     try {
+      const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Colombo';
       const { data, error } = await supabase.functions.invoke('phone-sales-pairing', {
-        body: { shopId },
+        body: { shopId, timeZone },
         headers: { 'x-nexfix-action': 'pair-create' },
       });
       if (error || !data?.ok || typeof data.qrDataUrl !== 'string' || typeof data.pairUrl !== 'string') {
