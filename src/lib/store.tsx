@@ -569,6 +569,21 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
     return unsub;
   }, [user, can]);
 
+  // Reconcile shop identity metadata on startup when this PC is already
+  // online. This repairs edits made offline before the POS was closed; the
+  // reconnect listener below handles later network transitions.
+  useEffect(() => {
+    if (!ready || !user || getConnectivity() !== 'online') return;
+    void syncShopMetadataToGoogleDrive(stateRef.current).then(result => {
+      if (!result.ok) console.warn('[Google Backup] startup shop metadata sync failed:', result.error);
+    });
+    if (user.role === 'admin') {
+      void syncCloudShopMetadata(stateRef.current).then(result => {
+        if (!result.ok && !result.skipped) console.warn('[Cloud] startup shop metadata sync failed:', result.error);
+      });
+    }
+  }, [ready, user?.id, user?.role]);
+
   // Auto-backup scheduler
   useEffect(() => {
     // Automatic backups are a system operation. Any authenticated POS user
