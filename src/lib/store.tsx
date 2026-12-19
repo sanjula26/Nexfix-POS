@@ -22,7 +22,7 @@ import { buildPurchaseReceivePlan, canDeletePurchase, validatePurchaseUnitIdenti
 import { applyInventoryLedger, type InventoryLedgerOperation } from './inventoryLedger';
 import { allocateCreditPaymentFIFO, getOpenCreditInvoiceBalance, type CustomerCreditPayment } from './customerCredit';
 import { calculateDayEndTotals } from './dayEnd';
-import { addInventoryUnitsAtomic, deleteInventoryUnitAtomic, adjustBranchStockAtomic, completeSaleAtomic, ensureCloudShop, refreshCloudBranchStock, getCloudBranchStockQuantity, resolveCloudSalesmanId, registerTradeInAtomic, syncNormalizedCatalog, ensureCloudCustomerForSale, processSaleReturnAtomic, processPurchaseReturnAtomic, processRepairDeliveryAtomic, resolveSaleReturnLines, requestSaleReversal, approveSaleReversal, rejectSaleReversal, listSaleReversalRequests, receivePurchaseAtomic, getCloudShopId, resolveCloudBranchId } from './cloudSync';
+import { addInventoryUnitsAtomic, deleteInventoryUnitAtomic, adjustBranchStockAtomic, completeSaleAtomic, ensureCloudShop, refreshCloudBranchStock, getCloudBranchStockQuantity, resolveCloudSalesmanId, registerTradeInAtomic, syncNormalizedCatalog, ensureCloudCustomerForSale, processSaleReturnAtomic, processPurchaseReturnAtomic, processRepairDeliveryAtomic, syncCloudShopMetadata, resolveSaleReturnLines, requestSaleReversal, approveSaleReversal, rejectSaleReversal, listSaleReversalRequests, receivePurchaseAtomic, getCloudShopId, resolveCloudBranchId } from './cloudSync';
 import { supabase, supabaseConfigured } from './supabase';
 import { getCachedBranchStock, invalidateCachedBranchStockProduct, isStaleBranchStockConflict, hasCachedBranchStock, hasMultipleCachedBranches, applyBranchStockDeltas, getDefaultBranchId, getPOSBranchId, shouldReadBranchStockProductFallback } from './branchStock';
 import { isCloudBranchStockScoped, resolvePosAvailableStock } from './posStockScope';
@@ -553,6 +553,12 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
             const metadataResult = await syncShopMetadataToGoogleDrive(stateRef.current);
             if (!metadataResult.ok) {
               console.warn('[Google Backup] reconnect shop metadata sync failed:', metadataResult.error);
+            }
+            if (user.role === 'admin') {
+              const cloudMetadataResult = await syncCloudShopMetadata(stateRef.current);
+              if (!cloudMetadataResult.ok && !cloudMetadataResult.skipped) {
+                console.warn('[Cloud] reconnect shop metadata sync failed:', cloudMetadataResult.error);
+              }
             }
             const meta = await idbGetMeta();
             setBackupMeta(meta);
@@ -3328,6 +3334,9 @@ const deletePurchase = useCallback((id: string) => {
     // current without turning every settings edit into an unexpected snapshot.
     void syncShopMetadataToGoogleDrive(nextState).then(result => {
       if (!result.ok) console.warn('[Google Backup] shop metadata sync failed', result.error);
+    });
+    void syncCloudShopMetadata(nextState).then(result => {
+      if (!result.ok && !result.skipped) console.warn('[Cloud] shop metadata sync failed', result.error);
     });
     scheduleGoogleBackup(() => stateRef.current, 'settings');
     pushAudit('SETTINGS', 'Settings', `Updated settings: ${Object.keys(patch).join(', ')}`);
