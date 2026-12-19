@@ -364,12 +364,11 @@ export async function syncCloudShopMetadata(
   if (cleanDriveShopId && !/^[A-Za-z0-9._:-]{1,100}$/.test(cleanDriveShopId)) {
     return { ok: false, error: 'Drive Shop Backup ID is invalid; Cloud shop metadata was not changed.' };
   }
-  const nexfixSettings = {
-    ...existingNexfix,
-    ...(cleanDriveShopId ? { drive_backup_shop_id: cleanDriveShopId } : {}),
-    metadata_version: 1,
-  };
-  const mergedShopSettings = { ...existingSettings, nexfix_pos: nexfixSettings };
+  const currentMappedDriveShopId = String(existingNexfix.drive_backup_shop_id || '').trim();
+  const shouldUpdateDriveMapping = Boolean(cleanDriveShopId && cleanDriveShopId !== currentMappedDriveShopId);
+  const mergedShopSettings = shouldUpdateDriveMapping
+    ? { ...existingSettings, nexfix_pos: { ...existingNexfix, drive_backup_shop_id: cleanDriveShopId, metadata_version: 1 } }
+    : undefined;
 
   const settings = state.settings;
   const taxRate = Number(settings.taxDefault ?? 0);
@@ -398,7 +397,7 @@ export async function syncCloudShopMetadata(
     loyalty_earn_div: pointsPerRs > 0 ? Math.max(1, Math.round(1 / pointsPerRs)) : 0,
     loyalty_point_value: pointValue,
     business_timezone: String(settings.businessTimezone || 'Asia/Colombo').trim().slice(0, 80) || 'Asia/Colombo',
-    settings: mergedShopSettings,
+    ...(mergedShopSettings ? { settings: mergedShopSettings } : {}),
   };
 
   const { data: saved, error: saveError } = await supabase
