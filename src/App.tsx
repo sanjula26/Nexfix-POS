@@ -5,6 +5,7 @@ import { canScheduleCloudSnapshot } from './lib/cloudSnapshotAccess';
 import { HashRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { AlertTriangle, Download, Loader2, Sparkles } from 'lucide-react';
 import { POSProvider, usePOS } from './lib/store';
+import { getOwnerPhoneSessionToken } from './lib/ownerPhoneSession';
 import { startSyncManager } from './lib/syncManager';
 import { scheduleCloudSync, cancelScheduledCloudSync } from './lib/cloudSyncBridge';
 import { syncNormalizedCatalog } from './lib/cloudSync';
@@ -31,6 +32,7 @@ const PurchaseReturnReport = lazy(() => import('./pages/PurchaseReturnReport'));
 const CSVImport = lazy(() => import('./pages/CSVImport'));
 const SalesHistory = lazy(() => import('./pages/SalesHistory'));
 const MobileTodaySales = lazy(() => import('./pages/MobileTodaySales'));
+const PhoneSalesPairing = lazy(() => import('./pages/PhoneSalesPairing'));
 const TodaySalesLinks = lazy(() => import('./pages/TodaySalesLinks'));
 const Exchanges = lazy(() => import('./pages/Exchanges'));
 const Expenses = lazy(() => import('./pages/Expenses'));
@@ -382,6 +384,7 @@ function MobileSalesProtected() {
   const { user, ready, can } = usePOS();
   const location = useLocation();
   if (!ready) return <RouteFallback />;
+  if (getOwnerPhoneSessionToken()) return <MobileTodaySales />;
   if (!user) { const next = `${location.pathname}${location.search}`; return <Navigate to={`/login?next=${encodeURIComponent(next)}`} replace />; }
   if (user.mustChangePassword) return <Navigate to="/change-password" replace />;
   if (!can('page:sales')) return <Navigate to="/dashboard" replace />;
@@ -402,6 +405,7 @@ function AppRoutes() {
     <Suspense fallback={<RouteFallback />}>
       <Routes>
         <Route path="/login" element={<Login />} />
+        <Route path="/phone-pair" element={<PhoneSalesPairing />} />
         <Route element={<Protected />}>
           <Route path="/change-password" element={<ChangePassword />} />
         </Route>
