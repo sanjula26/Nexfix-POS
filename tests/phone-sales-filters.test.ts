@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { filterPhoneSales } from '../src/lib/phoneSalesFilters.ts';
+import { buildPhoneSalesCsv } from '../src/lib/phoneSalesExport.ts';
 import type { Sale } from '../src/lib/types.ts';
 
 function makeSale(overrides: Partial<Sale> = {}): Sale {
@@ -72,4 +73,44 @@ test('combined filters narrow results without mutating the source list', () => {
   assert.deepEqual(result.map((sale) => sale.id), ['match']);
   assert.equal(sales.length, 3);
   assert.deepEqual(filterPhoneSales(sales, '   ').map((sale) => sale.id), ['match', 'wrong-payment', 'wrong-status']);
+});
+
+
+test('phone sales CSV quotes fields, preserves numeric totals and includes UTF-8 BOM', () => {
+  const sale = makeSale({
+    billNo: 'NFX,"1001"',
+    customerName: 'Nimal, Perera',
+    items: [{ productId: 'p-1', name: 'Samsung A15', qty: 2, price: 50000, cost: 42000 }],
+  });
+  const csv = buildPhoneSalesCsv([sale]);
+  assert.ok(csv.startsWith('\uFEFF"Bill number"'));
+  assert.match(csv, /"NFX,""1001"""/);
+  assert.match(csv, /"Nimal, Perera"/);
+  assert.match(csv, /"Samsung A15 × 2"/);
+  assert.match(csv, /,50000,0,0,50000,50000,0$/);
+});
+
+test('phone sales CSV neutralizes spreadsheet formula prefixes in untrusted text fields', () => {
+  const csv = buildPhoneSalesCsv([
+    makeSale({ customerName: '=1+1' }),
+    makeSale({ id: 'sale-2', customerName: '+SUM(A1:A2)' }),
+    makeSale({ id: 'sale-3', cashierName: '-cmd' }),
+    makeSale({ id: 'sale-4', items: [{ productId: 'p-4', name: '@SUM(1,1)', qty: 1, price: 1, cost: 1 }] }),
+    makeSale({ id: 'sale-5', customerName: '＝1+1' }),
+    makeSale({ id: 'sale-6', customerName: '  =1+1' }),
+  ]);
+
+  assert.match(csv, /"\t=1\+1"/);
+  assert.match(csv, /"\t\+SUM\(A1:A2\)"/);
+  assert.match(csv, /"\t-cmd"/);
+  assert.match(csv, /"\t@SUM\(1,1\) × 1"/);
+  assert.match(csv, /"\t＝1\+1"/);
+  assert.match(csv, /"\t {2}=1\+1"/);
+});
+
+test('phone sales CSV does not mutate source sales', () => {
+  const sale = makeSale({ customerName: '=unsafe' });
+  const before = structuredClone(sale);
+  buildPhoneSalesCsv([sale]);
+  assert.deepEqual(sale, before);
 });
