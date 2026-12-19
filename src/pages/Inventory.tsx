@@ -14,6 +14,7 @@ import { getCachedBranchStock, getCachedPOSDeviceBranchId, getPOSBranchId, hasCa
 import { resolvePosAvailableStock } from '../lib/posStockScope';
 import { ensureCloudShop, getCloudShopId, getCloudBranchStockQuantity, refreshCloudBranchStock, resolveCloudBranchId } from '../lib/cloudSync';
 import { getExpectedBranchQtyForStockAdjustment, validateBranchStockEdit } from '../lib/branchStockEditor';
+import PageBackButton from '../components/PageBackButton';
 
 const FALLBACK_CATEGORIES = ['Smartphones', 'Laptops', 'Tablets', 'Audio', 'Power', 'Accessories', 'Storage', 'Batteries', 'Parts', 'Desktop', 'Other'];
 
@@ -544,7 +545,8 @@ export default function Inventory() {
           </p>
         </div>
         {!branchStockReady && <div className="rounded-xl border border-amber-300 bg-amber-50 text-amber-900 px-4 py-3 text-sm">{branchStockLoadMessage || (multipleBranches && selectedBranchId === 'local-main' ? 'This POS is not assigned to an active branch. Ask the shop admin to assign this PC before editing stock.' : 'Selected branch stock is not loaded. Connect online and reopen Inventory to refresh stock totals and adjustment actions.')}</div>}
-        <div className="flex items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <PageBackButton fallbackTo="/dashboard" />
           <button type="button" className="btn btn-soft" disabled={!branchStockReady || !catalogueRows.length || catalogueRows.some(row => row.stock === null)} title={!branchStockReady ? 'Load and verify the selected branch stock before exporting.' : 'Print the complete active stock catalogue or choose Save as PDF.'} onClick={() => window.print()}><Printer size={15} /> Print / Save stock PDF</button>
           {can('act:manageStock') && (
             <>

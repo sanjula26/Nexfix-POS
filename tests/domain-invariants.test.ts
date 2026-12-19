@@ -1466,6 +1466,14 @@ test('report screens provide history-aware Back navigation with a Reports fallba
     '../src/pages/LowStockSuggestions.tsx',
     '../src/pages/DayCloseReport.tsx',
     '../src/pages/CashierBalances.tsx',
+    '../src/pages/SalesHistory.tsx',
+    '../src/pages/Exchanges.tsx',
+    '../src/pages/Expenses.tsx',
+    '../src/pages/Inventory.tsx',
+    '../src/pages/Units.tsx',
+    '../src/pages/SupplierPayments.tsx',
+    '../src/pages/CreditStatements.tsx',
+    '../src/pages/AuditLog.tsx',
   ];
   for (const path of reportScreens) {
     const source = readFileSync(new URL(path, import.meta.url), 'utf8');

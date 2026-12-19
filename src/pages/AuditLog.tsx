@@ -3,6 +3,7 @@ import { ScrollText, Trash2, Activity } from 'lucide-react';
 import { usePOS } from '../lib/store';
 import { SearchInput, Badge, EmptyState, PageHeading, Avatar, ACTION_TONE } from '../components/ui';
 import { timeAgo, fmtDateTime } from '../lib/utils';
+import PageBackButton from '../components/PageBackButton';
 
 export default function AuditLog() {
   const { state } = usePOS();
@@ -27,9 +28,12 @@ export default function AuditLog() {
         title="Audit Log"
         sub="Track all system activities for security and accountability"
         actions={
-          <button className="btn btn-soft opacity-70 cursor-not-allowed" title="Audit log is append-only and cannot be cleared" disabled>
-            <Trash2 size={15} /> Protected (append-only)
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <PageBackButton fallbackTo="/dashboard" />
+            <button className="btn btn-soft opacity-70 cursor-not-allowed" title="Audit log is append-only and cannot be cleared" disabled>
+              <Trash2 size={15} /> Protected (append-only)
+            </button>
+          </div>
         }
       />
 

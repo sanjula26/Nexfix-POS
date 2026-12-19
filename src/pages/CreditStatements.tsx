@@ -5,6 +5,7 @@ import { usePOS } from '../lib/store';
 import { Badge, EmptyState, PageHeading } from '../components/ui';
 import { fmtDate, fmtDateTime, fmtRs, waLink } from '../lib/utils';
 import { getOpenCreditInvoiceBalance } from '../lib/customerCredit';
+import PageBackButton from '../components/PageBackButton';
 
 const roundMoney = (n: number) => Math.round((Number(n) || 0) * 100) / 100;
 const ageBucket = (days: number) => days <= 30 ? '0–30 days' : days <= 60 ? '31–60 days' : days <= 90 ? '61–90 days' : '90+ days';
@@ -60,6 +61,7 @@ export default function CreditStatements() {
   };
   return <div className="space-y-5">
     <PageHeading chip="Receivables" chipTone="amber" title="Customer Credit Statements" sub="Read-only credit bills, settlements, outstanding balance and age of oldest open due." actions={<div className="flex flex-wrap gap-2">
+      <PageBackButton fallbackTo="/dashboard"/>
       <button className="btn btn-soft" onClick={() => { setParams({}); setNotice(''); }}><ArrowLeft size={15}/> Customers</button>
       {customer && <><button className="btn btn-soft" onClick={() => window.print()}><Printer size={15}/> Print</button><button className="btn btn-soft" onClick={() => void copyStatement()}><Copy size={15}/> Copy</button><button className="btn btn-primary" onClick={shareWhatsApp}><MessageCircle size={15}/> WhatsApp</button></>}
     </div>} />
