@@ -59,7 +59,10 @@ test('Crystal bridge advertises and resolves the generic default template with i
   assert.ok(resolveStart >= 0 && datasetStart > resolveStart, 'template resolution implementation must exist');
   const discovery = bridge.slice(availableStart, runtimeStart);
   const resolution = bridge.slice(resolveStart, datasetStart);
-  assert.match(discovery, /File\.Exists\(Path\.Combine\(templatesDirectory, defaultTemplate\)\)\) ids\.Add\("\*"\)/);
+  assert.ok(discovery.includes('IsEnabled(manifest, "defaultTemplateEnabled")'));
+  assert.ok(discovery.includes('IsEnabled(item, "enabled")'));
+  assert.ok(resolution.includes('IsEnabled(item, "enabled")'));
+  assert.ok(resolution.includes('IsEnabled(manifest, "defaultTemplateEnabled")'));
   assert.match(resolution, /string defaultTemplate = GetString\(manifest, "defaultTemplate", 120\)/);
   assert.match(resolution, /MeetsMinimumRuntimeVersion\(runtimeFileVersion: GetRuntimeFileVersion\(\), minimumRuntimeVersion: defaultMinimumVersion\)/);
   assert.match(resolution, /File\.Exists\(defaultPath\)/);
@@ -92,8 +95,10 @@ test('Crystal template manifest never enables a missing report file', () => {
   const templateDirectory = new URL('../crystal-reports/templates/', import.meta.url);
   assert.equal(manifest.minimumRuntimeVersion, '13.0.32.4286');
   assert.equal(manifest.defaultTemplate, 'nexfix-report-table-v1.rpt');
+  assert.equal(manifest.defaultTemplateEnabled, false, 'the generic template must remain disabled until Windows acceptance is complete');
   assert.ok(Array.isArray(manifest.reports));
   for (const report of manifest.reports) {
+    assert.equal(report.enabled, true, 'every listed report must be explicitly enabled');
     assert.match(report.id, /^[A-Za-z0-9_-]{1,80}$/);
     assert.ok(existsSync(new URL(report.fileName, templateDirectory)), `enabled Crystal report template is missing: ${report.fileName}`);
   }

@@ -171,13 +171,13 @@ namespace Nexfix.CrystalBridge
                 var manifest = Json.Deserialize<Dictionary<string, object>>(File.ReadAllText(manifestPath, Encoding.UTF8));
                 string defaultTemplate = GetString(manifest, "defaultTemplate", 120);
                 string defaultMinimumVersion = GetString(manifest, "minimumRuntimeVersion", 32);
-                if (IsSafeTemplateFileName(defaultTemplate) && MeetsMinimumRuntimeVersion(runtimeFileVersion, defaultMinimumVersion) && File.Exists(Path.Combine(templatesDirectory, defaultTemplate))) ids.Add("*");
+                if (IsEnabled(manifest, "defaultTemplateEnabled") && IsSafeTemplateFileName(defaultTemplate) && MeetsMinimumRuntimeVersion(runtimeFileVersion, defaultMinimumVersion) && File.Exists(Path.Combine(templatesDirectory, defaultTemplate))) ids.Add("*");
                 var reports = manifest != null && manifest.ContainsKey("reports") ? manifest["reports"] as object[] : null;
                 if (reports == null) return ids;
                 foreach (var entry in reports)
                 {
                     var item = entry as Dictionary<string, object>;
-                    if (item == null) continue;
+                    if (item == null || !IsEnabled(item, "enabled")) continue;
                     string id = GetString(item, "id", 80);
                     string fileName = GetString(item, "fileName", 120);
                     string minimumRuntimeVersion = GetString(item, "minimumRuntimeVersion", 32);
@@ -227,7 +227,7 @@ namespace Nexfix.CrystalBridge
             foreach (var entry in reports)
             {
                 var item = entry as Dictionary<string, object>;
-                if (item == null || !String.Equals(GetString(item, "id", 80), reportId, StringComparison.Ordinal)) continue;
+                if (item == null || !IsEnabled(item, "enabled") || !String.Equals(GetString(item, "id", 80), reportId, StringComparison.Ordinal)) continue;
                 string fileName = GetString(item, "fileName", 120);
                 string minimumRuntimeVersion = GetString(item, "minimumRuntimeVersion", 32);
                 if (!IsSafeTemplateFileName(fileName)) throw new BridgeException("INVALID_TEMPLATE_MANIFEST", "Crystal template filename is invalid.");
@@ -240,7 +240,7 @@ namespace Nexfix.CrystalBridge
             }
             string defaultTemplate = GetString(manifest, "defaultTemplate", 120);
             string defaultMinimumVersion = GetString(manifest, "minimumRuntimeVersion", 32);
-            if (IsSafeTemplateFileName(defaultTemplate) && MeetsMinimumRuntimeVersion(runtimeFileVersion: GetRuntimeFileVersion(), minimumRuntimeVersion: defaultMinimumVersion))
+            if (IsEnabled(manifest, "defaultTemplateEnabled") && IsSafeTemplateFileName(defaultTemplate) && MeetsMinimumRuntimeVersion(runtimeFileVersion: GetRuntimeFileVersion(), minimumRuntimeVersion: defaultMinimumVersion))
             {
                 string defaultPath = Path.GetFullPath(Path.Combine(root, defaultTemplate));
                 if (defaultPath.StartsWith(root.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) && File.Exists(defaultPath))
@@ -396,6 +396,12 @@ namespace Nexfix.CrystalBridge
             string text = ((string)raw).Trim();
             if (text.Length > maxLength) throw new BridgeException("INVALID_REQUEST", key + " exceeds its allowed length.");
             return text;
+        }
+
+        private static bool IsEnabled(Dictionary<string, object> value, string key)
+        {
+            object raw;
+            return value != null && value.TryGetValue(key, out raw) && raw is bool && (bool)raw;
         }
 
         private static bool IsSafeId(string value) { return !String.IsNullOrWhiteSpace(value) && value.Length <= 80 && value.All(c => Char.IsLetterOrDigit(c) || c == '-' || c == '_'); }
