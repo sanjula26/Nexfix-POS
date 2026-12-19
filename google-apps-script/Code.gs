@@ -493,9 +493,19 @@ function getShopBackupSubfolder(shopFolder, createIfMissing) {
   return folder;
 }
 
+function readExistingShopMetadata(folder) {
+  try {
+    var files = folder.getFilesByName(DRIVE_METADATA_FILENAME);
+    if (!files.hasNext()) return {};
+    var parsed = JSON.parse(files.next().getBlob().getDataAsString());
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+  } catch (ignore) { return {}; }
+}
+
 function writeShopMetadata(folder, shopId, shopName, encrypted, metadata) {
   metadata = metadata || {};
   var partition = shopPartitionKey(shopId);
+  var previousMetadata = readExistingShopMetadata(folder);
   var record = {
     app: 'Nexfix POS',
     version: VERSION,
@@ -503,8 +513,8 @@ function writeShopMetadata(folder, shopId, shopName, encrypted, metadata) {
     shopId: shopId,
     driveFolderId: folder.getId(),
     driveFolderName: folder.getName(),
-    cloudShopId: metadataText(metadata.cloudShopId, SHOP_ID_MAX_LENGTH),
-    metadataRequestId: metadata.requestId ? String(metadata.requestId) : '',
+    cloudShopId: metadataText(metadata.cloudShopId || previousMetadata.cloudShopId, SHOP_ID_MAX_LENGTH),
+    metadataRequestId: metadata.metadataRequestId ? String(metadata.metadataRequestId) : String(previousMetadata.metadataRequestId || ''),
     shopName: sanitizeDriveName(shopName || 'Shop'),
     tagline: metadataText(metadata.shopTagline, 200),
     phone: metadataText(metadata.shopPhone, 80),
@@ -545,6 +555,7 @@ function metadataText(value, maxLength) {
 function writeShopInfoText(folder, shopId, metadata) {
   metadata = metadata || {};
   var partition = shopPartitionKey(shopId);
+  var previousMetadata = readExistingShopMetadata(folder);
   var lines = [
     'NEXFIX POS - SHOP BACKUP INFORMATION',
     '=====================================',
@@ -572,8 +583,8 @@ function writeShopInfoText(folder, shopId, metadata) {
     'Shop Backup ID: ' + metadataText(shopId, SHOP_ID_MAX_LENGTH),
     'Shop Partition: ' + partition,
     'Drive Folder ID: ' + folder.getId(),
-    'Cloud Shop ID: ' + metadataText(metadata.cloudShopId, SHOP_ID_MAX_LENGTH),
-    'Metadata Request ID: ' + metadataText(metadata.requestId, REQUEST_ID_MAX_LENGTH),
+    'Cloud Shop ID: ' + metadataText(metadata.cloudShopId || previousMetadata.cloudShopId, SHOP_ID_MAX_LENGTH),
+    'Metadata Request ID: ' + metadataText(metadata.metadataRequestId || previousMetadata.metadataRequestId, REQUEST_ID_MAX_LENGTH),
     'Backup Type: ' + metadataText(metadata.kind || 'unknown', 20),
     'Backup ID: ' + metadataText(metadata.backupId, 100),
     'Last Backup Exported At: ' + metadataText(metadata.exportedAt || new Date().toISOString(), 80),
@@ -615,6 +626,7 @@ function assertRecoveryKeyMatchesExisting(folder, recoveryKey) {
 function writeRecoveryKeyFile(folder, recoveryKey, metadata) {
   var key = validateRecoveryKey(recoveryKey);
   metadata = metadata || {};
+  var previousMetadata = readExistingShopMetadata(folder);
   var lines = [
     'NEXFIX POS - RECOVERY KEY',
     '=========================',
@@ -642,8 +654,8 @@ function writeRecoveryKeyFile(folder, recoveryKey, metadata) {
     'Shop Backup ID: ' + metadataText(metadata.shopId, SHOP_ID_MAX_LENGTH),
     'Shop Partition: ' + metadataText(metadata.shopPartition, 40),
     'Drive Folder ID: ' + folder.getId(),
-    'Cloud Shop ID: ' + metadataText(metadata.cloudShopId, SHOP_ID_MAX_LENGTH),
-    'Metadata Request ID: ' + metadataText(metadata.requestId, REQUEST_ID_MAX_LENGTH),
+    'Cloud Shop ID: ' + metadataText(metadata.cloudShopId || previousMetadata.cloudShopId, SHOP_ID_MAX_LENGTH),
+    'Metadata Request ID: ' + metadataText(metadata.metadataRequestId || previousMetadata.metadataRequestId, REQUEST_ID_MAX_LENGTH),
     'Backup Type: ' + metadataText(metadata.kind || 'unknown', 20),
     'Backup ID: ' + metadataText(metadata.backupId, 100),
     'Last Backup Exported At: ' + metadataText(metadata.exportedAt || new Date().toISOString(), 80),
@@ -824,6 +836,7 @@ function updateShopMetadataFromPayload(contents, shopId, requestId) {
     shopId: shopId,
     shopPartition: shopPartitionKey(shopId),
     requestId: requestId,
+    metadataRequestId: requestId,
     recoveryKey: recoveryKey,
     kind: 'manual'
   });
