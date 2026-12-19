@@ -969,7 +969,7 @@ test('per-record Cloud receipts use the authenticated shop membership user, not 
   const offlineSource = readFileSync(new URL('../src/lib/offline.ts', import.meta.url), 'utf8');
 
   assert.ok(cloudSyncSource.includes('userId?: string'));
-  assert.equal(cloudSyncSource.split('userId: sessionData.session.user.id').length - 1, 2);
+  assert.ok(cloudSyncSource.split('userId: sessionData.session.user.id').length - 1 >= 2, 'Cloud sale/receipt paths must retain the authenticated membership user; device-based recovery may also read it');
   assert.ok(storeSource.includes("shop.userId ? { shopId: cloudShopId, userId: shop.userId } : null"));
   assert.ok(storeSource.includes("shop.userId ? { shopId: shop.shopId, userId: shop.userId } : null"));
   assert.ok(offlineSource.includes("isCloudRecordReplayScopeValid(parsed.cloudScope, verifiedScope, activeScopeBeforeCatalog)"));
