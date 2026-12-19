@@ -13,7 +13,7 @@ export type PhoneSalesTrendDay = {
 
 /** Build a complete seven-day series ending on a validated YYYY-MM-DD date. */
 export function buildPhoneSalesTrend(rows: readonly PhoneSalesTrendRow[], endDate: string): PhoneSalesTrendDay[] {
-  const match = /^(\\d{4})-(\\d{2})-(\\d{2})$/.exec(endDate);
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(endDate);
   if (!match) throw new Error('A valid end date is required for the sales trend.');
   const end = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])));
   if (end.toISOString().slice(0, 10) !== endDate) throw new Error('A valid end date is required for the sales trend.');
