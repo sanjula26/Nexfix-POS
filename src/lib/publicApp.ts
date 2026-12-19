@@ -85,3 +85,10 @@ export async function openExternalUrl(url: string): Promise<boolean> {
     return false;
   }
 }
+
+
+/** True only for a well-formed secure Phone Sales link token. */
+export function hasValidPhoneSalesToken(search: string): boolean {
+  const token = new URLSearchParams(search).get('token')?.trim() || '';
+  return token.length >= 32;
+}
