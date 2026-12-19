@@ -37,6 +37,7 @@ test('pending local writes remain unsynced even when an earlier transfer succeed
   const result = deriveCloudSyncPresentation({ ...base, pending: 2, syncStatus: 'idle' });
   assert.equal(result.phase, 'unsynced');
   assert.equal(result.badgeLabel, 'Pending');
+  assert.match(result.title, /this PC's device-wide queue/i);
 });
 
 test('offline state is not green even when a previous transfer succeeded', () => {
