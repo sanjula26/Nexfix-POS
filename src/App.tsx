@@ -201,6 +201,7 @@ function RouteFallback() {
 function DesktopUpdateNotice() {
   const { user } = usePOS();
   const [update, setUpdate] = useState<{status:'hidden'|'available'|'downloading'|'downloaded'|'error';version?:string;percent?:number;message?:string}>({status:'hidden'});
+  const autoCheckStarted = useRef(false);
   const [dismissedUpdateVersion, setDismissedUpdateVersion] = useState<string>(() => {
     try { return sessionStorage.getItem('nexfix_dismissed_update_version') || ''; } catch { return ''; }
   });
@@ -234,15 +235,33 @@ function DesktopUpdateNotice() {
       else if (event.type === 'not-available') setUpdate({status:'hidden'});
     };
     const unsubscribe = desktopApi.onUpdateEvent?.(apply);
-    void desktopApi.getUpdateStatus?.().then(status => {
-      if (!alive || !status?.available) return;
-      const version = status.version || '';
-      if (version && version === dismissedUpdateVersion) return;
-      setUpdate({status:'available',version:version || undefined});
-    }).catch(() => {});
-    // CloudAuthLifecycle restores/loads the one-time device updater credential
-    // before the main process performs its authorized check. Do not race that
-    // async provisioning with a credential-less check from this component.
+    // Check for updates once after this installed PC's durable updater
+    // credential is available. This is deliberately a check/notification only:
+    // the owner still chooses when to download and install.
+    void (async () => {
+      try {
+        let status = await desktopApi.getUpdateStatus?.();
+        if (!alive) return;
+        if (!status?.authorized) {
+          const authorized = await refreshDesktopUpdaterCredentials().catch(() => false);
+          if (!alive || !authorized) return;
+          status = await desktopApi.getUpdateStatus?.();
+        }
+        if (!alive || !status?.authorized || autoCheckStarted.current) return;
+        if (status.available) {
+          const version = status.version || '';
+          if (!version || version !== dismissedUpdateVersion) apply({type:'available',version});
+          return;
+        }
+        autoCheckStarted.current = true;
+        const result = await desktopApi.checkForUpdates?.();
+        if (!alive || !result) return;
+        if (result.error) apply({type:'error',message:result.error});
+        else if (result.available && result.version) apply({type:'available',version:result.version});
+      } catch {
+        // The Settings page retains its explicit manual check and error detail.
+      }
+    })();
     return () => {
       alive = false;
       unsubscribe?.();
