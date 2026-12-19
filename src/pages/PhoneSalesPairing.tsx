@@ -11,6 +11,7 @@ export default function PhoneSalesPairing() {
   const navigate = useNavigate();
   const [code, setCode] = useState('');
   const [timeZone, setTimeZone] = useState('Asia/Colombo');
+  const [verificationCode, setVerificationCode] = useState('');
   const [state, setState] = useState<PairState>('starting');
   const [message, setMessage] = useState('Connecting this phone to the shop…');
   const exchanging = useRef(false);
@@ -54,9 +55,11 @@ export default function PhoneSalesPairing() {
           }
           return;
         }
-        try { sessionStorage.setItem('nexfix_phone_pair_pending_v1', pairingCode); } catch { /* in-memory flow remains available */ }
+        setVerificationCode(String(data.verificationCode || ''));
+        try { sessionStorage.setItem('nexfix_phone_pair_pending_v1', pairingCode); sessionStorage.setItem('nexfix_phone_pair_verification_v1', String(data.verificationCode || '')); } catch { /* in-memory flow remains available */ }
         navigate('/phone-pair', { replace: true });
       }
+      if (!queryCode) { try { setVerificationCode(sessionStorage.getItem('nexfix_phone_pair_verification_v1') || ''); } catch { /* storage unavailable */ } }
       if (!cancelled) {
         setState('claimed');
         setMessage('Phone request received. Please approve it on the shop POS.');
@@ -96,7 +99,7 @@ export default function PhoneSalesPairing() {
         setMessage(exchange?.error || exchangeError?.message || 'Could not save this phone session. Please scan a new QR.');
         return;
       }
-      try { sessionStorage.removeItem('nexfix_phone_pair_pending_v1'); sessionStorage.removeItem('nexfix_phone_pair_timezone_v1'); } catch { /* ignore */ }
+      try { sessionStorage.removeItem('nexfix_phone_pair_pending_v1'); sessionStorage.removeItem('nexfix_phone_pair_timezone_v1'); sessionStorage.removeItem('nexfix_phone_pair_verification_v1'); } catch { /* ignore */ }
       setState('paired');
       setMessage('Phone connected. Opening your read-only sales view…');
       navigate(`/today?tz=${encodeURIComponent(timeZone)}`, { replace: true });
@@ -117,9 +120,12 @@ export default function PhoneSalesPairing() {
         <h1 className="text-xl font-black">Nexfix Owner Phone</h1>
         <p className="mt-2 text-sm leading-6 text-slate-300">{message}</p>
         {!failed && !success && (
-          <div className="mt-6 flex items-center justify-center gap-2 text-xs font-semibold text-indigo-200">
+          <div className="mt-6 flex flex-col items-center gap-3 text-xs font-semibold text-indigo-200">
+            {verificationCode && <div className="rounded-2xl border border-indigo-300/30 bg-indigo-400/10 px-6 py-3"><div className="text-[10px] uppercase tracking-[0.2em] text-indigo-200/80">Compare with POS code</div><div className="mt-1 font-mono text-3xl font-black tracking-[0.3em] text-white">{verificationCode}</div></div>}
+            <div className="flex items-center justify-center gap-2">
             <Loader2 size={16} className="animate-spin" />
             Waiting for POS approval
+            </div>
           </div>
         )}
         <p className="mt-6 flex items-center justify-center gap-1.5 text-[11px] text-slate-400"><Clock3 size={13} /> QR requests expire after five minutes.</p>
