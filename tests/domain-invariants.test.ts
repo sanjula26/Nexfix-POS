@@ -1644,3 +1644,13 @@ test('offline local persistence materializes normalized sales without creating a
   assert.match(bridgeSource, /shop\.role !== 'admin'/);
   assert.match(bridgeSource, /await queueWrite\(note\)/);
 });
+
+
+test('offline snapshot replay is gated by the verified Cloud Admin role and clears obsolete state markers for other roles', () => {
+  const offlineSource = readFileSync(new URL('../src/lib/offline.ts', import.meta.url), 'utf8');
+  assert.match(offlineSource, /const snapshotShop=await ensureCloudShop\('Nexfix Shop'\)/);
+  assert.match(offlineSource, /if\(snapshotShop\.role !== 'admin'\)/);
+  assert.match(offlineSource, /snapshotOps\.filter\(op=>op\.type==='state_write'\)/);
+  assert.match(offlineSource, /await idbAcknowledgeQueue\(obsoleteStateMarkers\.map\(op=>op\.id\)\)/);
+  assert.match(offlineSource, /const shop=snapshotShop/);
+});
