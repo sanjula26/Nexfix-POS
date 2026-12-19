@@ -131,6 +131,7 @@ async function fetchTokenSalesTrend(token: string, endDate: string): Promise<Pho
     headers: { Accept: 'application/json', Authorization: `Bearer ${token}` },
   });
   const data = await response.json().catch(() => null);
+  if (response.status === 401) { clearOwnerPhoneSession(); window.location.hash = '#/login'; }
   if (!response.ok || !data?.ok || !Array.isArray(data.trend)) {
     throw new Error(data?.error || 'Unable to load the seven-day sales trend.');
   }
@@ -165,7 +166,8 @@ async function loadTokenSalesData(
     }
     const response = await fetch(`https://ocmzgamnehwbkuwkjdrr.supabase.co/functions/v1/phone-sales?${params.toString()}`, { headers: { Accept: 'application/json', Authorization: `Bearer ${token}` } });
     const data = await response.json().catch(() => null);
-    if (!response.ok || !data?.ok) throw new Error(data?.error || 'This phone sales link is not authorized.');
+    if (response.status === 401) { clearOwnerPhoneSession(); window.location.hash = '#/login'; }
+    if (!response.ok || !data?.ok) throw new Error(data?.error || 'This owner phone session is not authorized.');
     const incoming = Array.isArray(data.sales) ? data.sales as Sale[] : [];
     setSales(current => {
       if (!append) return incoming;
