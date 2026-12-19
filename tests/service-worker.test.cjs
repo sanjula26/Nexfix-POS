@@ -84,6 +84,14 @@ function dispatch(worker, type, event) {
   handler(event);
 }
 
+test('only an explicit user update message activates the waiting worker', () => {
+  const worker = createWorker();
+  dispatch(worker, 'message', { data: { type: 'SKIP_WAITING' } });
+  assert.equal(worker.skipWaitingCalls, 0);
+  dispatch(worker, 'message', { data: { type: 'USER_ACCEPTED_UPDATE' } });
+  assert.equal(worker.skipWaitingCalls, 1);
+});
+
 test('new worker precaches the app shell but waits for user approval', async () => {
   const worker = createWorker();
   let installPromise;
