@@ -4,7 +4,8 @@
  */
 
 import type { POSState } from './types';
-import { idbGetMeta, idbSetMeta } from './db';
+import { idbAvailable, idbGetMeta, idbListQueue, idbSetMeta } from './db';
+import { getPendingBusinessQueueOperations } from './backupQueueGuard';
 import { downloadFile, dkey } from './utils';
 import { backupStateToGoogle, getGoogleScriptUrl, isGoogleSyncEnabled } from './driveSync';
 import type { BackupEnvelope } from './backupValidation';
@@ -19,6 +20,10 @@ export function buildBackupFilename(prefix = 'nexfix-backup'): string {
 export interface BackupOptions { download?: boolean; cloud?: boolean; }
 
 export interface BackupResult { local: boolean; cloud: boolean; error?: string; }
+
+function pendingCloudOperationMessage(count: number): string {
+  return `Google Drive backup is waiting for ${count} pending Cloud operation(s). Keep this PC online and run Sync; the backup will retry after those operations are confirmed.`;
+}
 
 export async function downloadBackup(state: POSState, kind: 'manual' | 'auto' = 'manual', options: BackupOptions = {}): Promise<BackupResult> {
   // Automatic/reconnect backups are cloud-only. A local JSON file is an explicit manual action.
@@ -36,15 +41,35 @@ export async function downloadBackup(state: POSState, kind: 'manual' | 'auto' = 
   }
   if (wantCloud && typeof navigator !== 'undefined' && navigator.onLine) {
     try {
-      const result = await runCloudBackupSerialized(state, kind);
-      cloud = result.ok;
-      if (!result.ok) {
-        const rawError = result.error || 'Google Drive backup failed';
-        errorMessage = rawError.toLowerCase().includes('rate limit')
-          ? 'Google backup is temporarily busy. Please retry shortly.'
-          : rawError;
+      // The POSState backup does not contain the durable IndexedDB transaction queue.
+      // Never mark Drive as current while a normalized Cloud mutation is still pending.
+      if (!idbAvailable()) {
+        errorMessage = 'Google Drive backup is paused because IndexedDB queue status cannot be verified on this PC.';
+      } else {
+        const pendingBefore = getPendingBusinessQueueOperations(await idbListQueue());
+        if (pendingBefore.length) {
+          errorMessage = pendingCloudOperationMessage(pendingBefore.length);
+        } else {
+          const result = await runCloudBackupSerialized(state, kind);
+          cloud = result.ok;
+          if (!result.ok) {
+            const rawError = result.error || 'Google Drive backup failed';
+            errorMessage = rawError.toLowerCase().includes('rate limit')
+              ? 'Google backup is temporarily busy. Please retry shortly.'
+              : rawError;
+          } else {
+            // Catch a transaction queued while the upload was in progress. The
+            // uploaded artifact remains a valid point-in-time backup, but it is
+            // not reported as the latest complete backup until the queue clears.
+            const pendingAfter = getPendingBusinessQueueOperations(await idbListQueue());
+            if (pendingAfter.length) {
+              cloud = false;
+              errorMessage = pendingCloudOperationMessage(pendingAfter.length);
+            }
+          }
+          if (!result.ok) console.error('[Google Backup] cloud backup failed:', errorMessage);
+        }
       }
-      if (!result.ok) console.error('[Google Backup] cloud backup failed:', errorMessage);
     } catch (error) {
       errorMessage = error instanceof Error ? error.message : 'Google Drive backup failed';
       console.error('[Google Backup] cloud backup failed:', errorMessage);
