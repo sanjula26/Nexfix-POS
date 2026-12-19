@@ -92,6 +92,24 @@ test('Cloud queue preflight blocks malformed or unscoped Sale/GRN before any flu
 });
 
 
+
+test('offline replay re-verifies the queued Cloud scope after resolving the shop', () => {
+  const offlineSource = readFileSync(new URL('../src/lib/offline.ts', import.meta.url), 'utf8');
+  const replayHandlers = [
+    'inventory_unit_delete', 'inventory_units_add', 'branch_stock_adjustment',
+    'repair_delivery', 'sale_reversal_request', 'sale_reversal_approve',
+    'sale_reversal_reject', 'return_create',
+  ];
+  for (const type of replayHandlers) {
+    const start = offlineSource.indexOf(`if(op.type==='\${type}')`);
+    assert.ok(start >= 0, `missing replay handler for ${type}`);
+    const next = offlineSource.indexOf("if(op.type==='", start + 1);
+    const body = offlineSource.slice(start, next < 0 ? undefined : next);
+    assert.ok(body.includes('isCurrentQueuedCloudScopeValid(parsed.cloudScope,shop)'),
+      `${type} must re-check the queued Cloud identity after ensureCloudShop resolves`);
+  }
+});
+
 test('all queued Cloud mutations require the original shop and user scope before replay', () => {
   const scope = { shopId: 'shop-a', userId: 'user-a' };
   const cloudTypes = [
