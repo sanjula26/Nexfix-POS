@@ -638,6 +638,7 @@ export async function backupStateToGoogle(state: unknown, kind: 'manual' | 'auto
       openingFloat: Number(settings.openingFloat) || 0,
       whatsappReceipts: settings.whatsappReceipts === true,
       shopBackupId: shopId,
+      cloudShopId: getCloudShopId(),
       shopPartition: (await sha256Hex(shopId)).slice(0, 24),
     };
 
