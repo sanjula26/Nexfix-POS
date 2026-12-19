@@ -6,8 +6,15 @@ on:
     paths:
       - 'apps/phone-sales/**'
       - 'apps/owner-web/**'
+      # The public Phone Sales build is produced by the root Vite app.
+      - 'src/**'
+      - 'public/**'
+      - 'index.html'
+      - 'vite.config.*'
       - 'package.json'
       - 'package-lock.json'
+      # Ensure workflow changes themselves can be validated by a deploy run.
+      - '.github/workflows/github-pages.yml'
   workflow_dispatch:
 
 concurrency:
