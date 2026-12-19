@@ -45,9 +45,17 @@ export default function OwnerPhonePairingPanel({
 
   useEffect(() => {
     void refreshPhones();
-    const timer = window.setInterval(() => void refreshPhones(), 5000);
+    if (!qr) return;
+    const stopAt = new Date(qr.expiresAt).getTime() + 60_000;
+    const timer = window.setInterval(() => {
+      if (Date.now() >= stopAt) {
+        window.clearInterval(timer);
+        return;
+      }
+      void refreshPhones();
+    }, 5000);
     return () => window.clearInterval(timer);
-  }, [refreshPhones, refreshKey]);
+  }, [refreshPhones, refreshKey, qr]);
 
   const generateQr = async () => {
     if (busy || !supabase || !supabaseConfigured || !shopId || !hasAdminPin) return;
