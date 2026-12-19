@@ -466,7 +466,7 @@ export default function MobileTodaySales() {
             </div>
           )}
           <p className="mt-2 text-[11px] text-sub">Choose Today for the current day's sales, or Past Sales to select any previous date. Future dates are not allowed.</p>
-          <div className="mt-4 flex items-center justify-between gap-3">
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
             <div>
               <div className="text-xs font-bold uppercase tracking-wide text-sub">Data source</div>
               <div className="mt-1 text-sm font-extrabold">{requestedToken ? 'Secure authorized phone sales' : usingCloud ? 'Cloud-synced shop data' : cloudUnavailable ? 'Cloud data unavailable' : 'Local data'}</div>
@@ -480,6 +480,7 @@ export default function MobileTodaySales() {
               </button>
             </div>
           </div>
+          {visibleSales.length > 0 && <p className="mt-2 text-[11px] text-sub">CSV export includes {visibleSales.length} visible loaded bill(s), respecting the current search and filters.</p>}
           {remoteError && <p className="mt-2 text-xs leading-relaxed text-amber-700">{remoteError}</p>}
           {cloudUnavailable && <p className="mt-2 text-[11px] leading-relaxed text-sub">Cloud mode is enabled, so local PC data is not substituted for the shop snapshot.</p>}
           {requestedToken && <p className="mt-2 text-[11px] leading-relaxed text-sub">This page can only read sales through the secure link token. The token can be revoked from the authorized POS.</p>}
