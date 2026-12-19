@@ -10,7 +10,7 @@ import {
   sha256Hex,
   ensureRecoveryKey,
 } from './backupCrypto';
-import { ensureCloudShop, getCloudShopId } from './cloudSync';
+import { ensureCloudShop } from './cloudSync';
 import { isValidGoogleBackupManifest, type GoogleBackupManifest } from './backupManifest';
 import { withCloudActivity } from './cloudActivity';
 
@@ -638,7 +638,6 @@ export async function backupStateToGoogle(state: unknown, kind: 'manual' | 'auto
       openingFloat: Number(settings.openingFloat) || 0,
       whatsappReceipts: settings.whatsappReceipts === true,
       shopBackupId: shopId,
-      cloudShopId: getCloudShopId(),
       shopPartition: (await sha256Hex(shopId)).slice(0, 24),
     };
 
@@ -729,7 +728,7 @@ export async function syncShopMetadataToGoogleDrive(state: unknown): Promise<{ o
         ? source.settings as Record<string, unknown>
         : {};
       const cloudMembership = await ensureCloudShop(String(settings.shopName || 'Nexfix Shop'));
-      const cloudShopId = cloudMembership.ok && cloudMembership.shopId ? cloudMembership.shopId : getCloudShopId();
+      const cloudShopId = cloudMembership.ok && cloudMembership.shopId ? cloudMembership.shopId : '';
       const metadata = {
         shopName: String(settings.shopName || 'Shop'),
         shopPhone: String(settings.phone || ''),
