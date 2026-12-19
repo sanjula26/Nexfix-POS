@@ -1,3 +1,5 @@
+grant usage on schema private to service_role;
+
 -- Owner-approved, short-lived QR pairing and per-phone read-only sessions.
 -- Pairing/session secrets are stored only as SHA-256 hashes; this table is
 -- accessed by the Edge Function service role and is not directly exposed.
