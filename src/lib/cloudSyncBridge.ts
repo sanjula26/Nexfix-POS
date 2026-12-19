@@ -1,7 +1,6 @@
 import { queueWrite } from './offline';
 import { runSyncNow } from './syncManager';
-import { getCloudShopId } from './cloudSync';
-import { supabase, supabaseConfigured } from './supabase';
+import { ensureCloudShop } from './cloudSync';
 
 const CLOUD_SYNC_DELAY_MS = 350;
 let timer: ReturnType<typeof setTimeout> | null = null;
@@ -17,9 +16,10 @@ export function scheduleCloudSync(note = 'state_change'): void {
     timer = null;
     void (async () => {
       try {
-        if (!supabaseConfigured || !supabase || !getCloudShopId()) return;
-        const { data, error } = await supabase.auth.getSession();
-        if (error || !data.session) return;
+        const shop = await ensureCloudShop('Nexfix Shop');
+        // Full-shop snapshots are authorized only for the actual Cloud Admin,
+        // not merely a local POS user whose local role happens to be Admin.
+        if (!shop.ok || shop.role !== 'admin') return;
         await queueWrite(note);
         await runSyncNow();
       } catch {

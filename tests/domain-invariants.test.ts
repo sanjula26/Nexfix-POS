@@ -1632,3 +1632,25 @@ test('legacy full-shop snapshot scheduling is restricted to Admin local sessions
   assert.equal(canScheduleCloudSnapshot(undefined), false);
   assert.equal(canScheduleCloudSnapshot(null), false);
 });
+
+
+test('offline local persistence materializes normalized sales without creating a legacy full-state snapshot marker', () => {
+  const storeSource = readFileSync(new URL('../src/lib/store.tsx', import.meta.url), 'utf8');
+  const offlineSource = readFileSync(new URL('../src/lib/offline.ts', import.meta.url), 'utf8');
+  const bridgeSource = readFileSync(new URL('../src/lib/cloudSyncBridge.ts', import.meta.url), 'utf8');
+  assert.match(storeSource, /queueWrite\('state_write_offline',\s*\{\s*enqueueSnapshot:\s*false\s*\}\)/);
+  assert.match(offlineSource, /options:\s*\{\s*enqueueSnapshot\?:\s*boolean\s*\}/);
+  assert.match(offlineSource, /if\(options\.enqueueSnapshot !== false\)/);
+  assert.match(bridgeSource, /shop\.role !== 'admin'/);
+  assert.match(bridgeSource, /await queueWrite\(note\)/);
+});
+
+
+test('offline snapshot replay is gated by the verified Cloud Admin role and clears obsolete state markers for other roles', () => {
+  const offlineSource = readFileSync(new URL('../src/lib/offline.ts', import.meta.url), 'utf8');
+  assert.match(offlineSource, /const snapshotShop=await ensureCloudShop\('Nexfix Shop'\)/);
+  assert.match(offlineSource, /if\(snapshotShop\.role !== 'admin'\)/);
+  assert.match(offlineSource, /snapshotOps\.filter\(op=>op\.type==='state_write'\)/);
+  assert.match(offlineSource, /await idbAcknowledgeQueue\(obsoleteStateMarkers\.map\(op=>op\.id\)\)/);
+  assert.match(offlineSource, /const shop=snapshotShop/);
+});

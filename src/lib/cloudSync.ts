@@ -72,7 +72,7 @@ export function setCloudShopId(id: string): void {
 }
 
 /** Resolve an explicitly provisioned active shop membership for the authenticated user. */
-export async function ensureCloudShop(shopName = 'Nexfix Shop'): Promise<{ ok: boolean; shopId?: string; userId?: string; error?: string }> {
+export async function ensureCloudShop(shopName = 'Nexfix Shop'): Promise<{ ok: boolean; shopId?: string; userId?: string; role?: string; error?: string }> {
   void shopName;
   if (!supabaseConfigured || !supabase) return { ok: false, error: 'Cloud authentication is not configured' };
   // Restore first, then read back the session. Retry once because Electron's
@@ -97,13 +97,13 @@ export async function ensureCloudShop(shopName = 'Nexfix Shop'): Promise<{ ok: b
   if (cached) {
     const { data, error: cachedMembershipError } = await supabase
       .from('shop_memberships')
-      .select('shop_id')
+      .select('shop_id,role')
       .eq('shop_id', cached)
       .eq('user_id', sessionData.session.user.id)
       .eq('active', true)
       .maybeSingle();
     if (cachedMembershipError) return { ok: false, error: cachedMembershipError.message };
-    if (data?.shop_id) return { ok: true, shopId: data.shop_id, userId: sessionData.session.user.id };
+    if (data?.shop_id) return { ok: true, shopId: data.shop_id, userId: sessionData.session.user.id, role: data.role };
     // Never silently bind an existing local POS dataset and pending offline
     // writes to another shop when the signed-in cloud account changes.
     return {
@@ -268,12 +268,12 @@ export async function ensureCloudShop(shopName = 'Nexfix Shop'): Promise<{ ok: b
       } catch { /* fail closed; the binding was not confirmed */ }
       return { ok: false, error: error instanceof Error ? error.message : 'Cloud shop binding recovery could not be saved.' };
     }
-    return { ok: true, shopId: decision.shopId, userId: sessionData.session.user.id };
+    return { ok: true, shopId: decision.shopId, userId: sessionData.session.user.id, role: latestMembership.data?.role };
   }
 
   const { data: membership, error: membershipError } = await supabase
     .from('shop_memberships')
-    .select('shop_id')
+    .select('shop_id,role')
     .eq('user_id', sessionData.session.user.id)
     .eq('active', true)
     .order('created_at', { ascending: true })
@@ -282,7 +282,7 @@ export async function ensureCloudShop(shopName = 'Nexfix Shop'): Promise<{ ok: b
   if (membershipError) return { ok: false, error: membershipError.message };
   if (membership?.shop_id) {
     setCloudShopId(membership.shop_id);
-    return { ok: true, shopId: membership.shop_id, userId: sessionData.session.user.id };
+    return { ok: true, shopId: membership.shop_id, userId: sessionData.session.user.id, role: membership.role };
   }
 
   // Security boundary: shop membership is the cloud authorization source of truth.
