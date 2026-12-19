@@ -11,7 +11,7 @@ type QueueRecordForPreflight = {
 };
 
 /**
- * Inspect every queued Sale/GRN before any Cloud operation starts.
+ * Inspect every queued Cloud mutation before any Cloud operation starts.
  * Legacy or malformed rows cannot be safely attributed to the active Cloud
  * identity, so the caller must keep the entire queue untouched and stop flush.
  */
@@ -37,7 +37,7 @@ export function findUnsafeCloudRecordQueueEntry(
       }
       parsed = value as Record<string, unknown>;
     } catch {
-      return { opId: op.id, recordType: op.type === 'sale_create' ? 'sale' : 'purchase', reason: 'malformed_payload' };
+      return { opId: op.id, recordType: recordType(op.type), reason: 'malformed_payload' };
     }
 
     const scope = parsed.cloudScope as { shopId?: unknown; userId?: unknown } | undefined;
@@ -57,13 +57,13 @@ export function findUnsafeCloudRecordQueueEntry(
         : true;
 
     if (!payloadShapeValid) {
-      return { opId: op.id, recordType: op.type === 'sale_create' ? 'sale' : 'purchase', reason: 'malformed_payload' };
+      return { opId: op.id, recordType: recordType(op.type), reason: 'malformed_payload' };
     }
     if (!hasScope) {
-      return { opId: op.id, recordType: op.type === 'sale_create' ? 'sale' : 'purchase', reason: 'missing_cloud_scope' };
+      return { opId: op.id, recordType: recordType(op.type), reason: 'missing_cloud_scope' };
     }
     if (!expectedScope || scope?.shopId !== expectedScope.shopId || scope?.userId !== expectedScope.userId) {
-      return { opId: op.id, recordType: op.type === 'sale_create' ? 'sale' : 'purchase', reason: 'cloud_scope_mismatch' };
+      return { opId: op.id, recordType: recordType(op.type), reason: 'cloud_scope_mismatch' };
     }
   }
   return null;
