@@ -8,3 +8,6 @@ verify_jwt = false
 
 [functions.desktop-updates]
 verify_jwt = false
+
+[functions.phone-sales-pairing]
+verify_jwt = false
