@@ -11,14 +11,14 @@ test('Apps Script mirror stays byte-for-byte identical to deployment source', ()
 });
 
 test('Apps Script and desktop client require the same backup API version', () => {
-  assert.match(script, /var VERSION = '3\\.3\\.3';/);
-  assert.match(client, /const EXPECTED_GOOGLE_SCRIPT_VERSION = '3\\.3\\.3';/);
+  assert.ok(script.includes("var VERSION = '3.3.3';"));
+  assert.ok(client.includes("const EXPECTED_GOOGLE_SCRIPT_VERSION = '3.3.3';"));
 });
 
 test('new single-file and multipart restore points include their unique backup id', () => {
-  assert.match(script, /function getBackupArtifactStem\\(partition, dayKey, backupId\\)/);
-  assert.match(script, /getBackupArtifactStem\\(partition, dayKey, contents\\.backupId\\) \\+ '\\.json'/);
-  assert.match(script, /getBackupArtifactStem\\(partition, dayKey, contents\\.backupId\\) \\+ '\\.manifest\\.json'/);
+  assert.ok(script.includes('function getBackupArtifactStem(partition, dayKey, backupId)'));
+  assert.ok(script.includes("getBackupArtifactStem(partition, dayKey, contents.backupId) + '.json'"));
+  assert.ok(script.includes("getBackupArtifactStem(partition, dayKey, contents.backupId) + '.manifest.json'"));
 });
 
 test('committed artifact verification matches immutable artifact metadata, not only legacy daily filenames', () => {
@@ -26,9 +26,9 @@ test('committed artifact verification matches immutable artifact metadata, not o
   const end = script.indexOf('function findRecentCommittedBackupArtifact(', start);
   assert.ok(start >= 0 && end > start);
   const body = script.slice(start, end);
-  assert.match(body, /String\\(meta\\.backupId \\|\\| ''\\) !== safeBackupId/);
-  assert.match(body, /name\\.indexOf\\('\\.manifest\\.json'\\) > 0/);
-  assert.doesNotMatch(body, /name === expectedPrefix \\+ '\\.json'/);
+  assert.ok(body.includes("String(meta.backupId || '') !== safeBackupId"));
+  assert.ok(body.includes("name.indexOf('.manifest.json') > 0"));
+  assert.ok(!body.includes("name === expectedPrefix + '.json'"));
 });
 
 test('a successful backup does not delete earlier same-day restore points', () => {
@@ -36,5 +36,5 @@ test('a successful backup does not delete earlier same-day restore points', () =
   const end = script.indexOf('function backupState(', start);
   assert.ok(start >= 0 && end > start);
   const body = script.slice(start, end);
-  assert.doesNotMatch(body, /trashDailyBackupSet\\s*\\(/);
+  assert.ok(!body.includes('trashDailyBackupSet('));
 });
