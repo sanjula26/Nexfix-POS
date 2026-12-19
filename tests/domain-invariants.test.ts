@@ -1441,3 +1441,34 @@ test('unbound local POS sale stays on this PC and bypasses Cloud shop binding', 
   assert.ok(!localOnlyBranch.includes('ensureCloudShop('), 'unbound local-only sale must not attempt automatic Cloud-shop binding');
   assert.ok(!localOnlyBranch.includes('completeSaleAtomic('), 'unbound local-only sale must not send an atomic Cloud sale');
 });
+
+
+test('completed-sale WhatsApp actions use the full row and wrap without clipping', () => {
+  const receiptSource = readFileSync(new URL('../src/components/ReceiptModal.tsx', import.meta.url), 'utf8');
+  assert.ok(receiptSource.includes('sm:col-span-2 min-w-0 justify-center gap-2 whitespace-normal'));
+  assert.ok(receiptSource.includes('<span className="min-w-0 break-words text-center">{sharePreparing?'));
+  assert.ok(receiptSource.includes('<span className="min-w-0 break-words text-center">WhatsApp text receipt</span>'));
+});
+
+test('report screens provide history-aware Back navigation with a Reports fallback', () => {
+  const backSource = readFileSync(new URL('../src/components/PageBackButton.tsx', import.meta.url), 'utf8');
+  assert.ok(backSource.includes('window.history.state?.idx'));
+  assert.ok(backSource.includes('navigate(-1)'));
+  assert.ok(backSource.includes("fallbackTo = '/reports'"));
+  assert.ok(backSource.includes('navigate(fallbackTo, { replace: true })'));
+
+  const reportScreens = [
+    '../src/pages/Reports.tsx',
+    '../src/pages/ReportView.tsx',
+    '../src/pages/GRNReport.tsx',
+    '../src/pages/PurchaseReturnReport.tsx',
+    '../src/pages/SalesmanCommission.tsx',
+    '../src/pages/LowStockSuggestions.tsx',
+    '../src/pages/DayCloseReport.tsx',
+    '../src/pages/CashierBalances.tsx',
+  ];
+  for (const path of reportScreens) {
+    const source = readFileSync(new URL(path, import.meta.url), 'utf8');
+    assert.ok(source.includes('PageBackButton'), `${path} should expose a Back button`);
+  }
+});

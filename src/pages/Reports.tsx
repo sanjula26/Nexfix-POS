@@ -12,6 +12,7 @@ import {
 } from 'recharts';
 import { usePOS } from '../lib/store';
 import ReportPrintButton from '../components/ReportPrintButton';
+import PageBackButton from '../components/PageBackButton';
 import { Badge, Avatar, EmptyState } from '../components/ui';
 import DatePicker from '../components/DatePicker';
 import { fmtRs, fmtNum, dkey, downloadFile, periodRange, inRange, PAYMENT_LABEL, PeriodKey, DEFAULT_BUSINESS_TIMEZONE, saleBusinessDateKey } from '../lib/utils';
@@ -888,6 +889,7 @@ export default function Reports() {
           <p className="text-sm text-sub mt-1">Sales, profit, inventory insights with date picker</p>
         </div>
         <div className="flex flex-wrap gap-2">
+          <PageBackButton fallbackTo="/dashboard" />
           <div className="inline-flex rounded-lg border border-line p-1" aria-label="Report language"><button type="button" className={'px-2 py-1 text-xs rounded ' + (language === 'en' ? 'bg-violet-600 text-white' : 'text-sub')} onClick={() => setLanguage('en')}>English</button><button type="button" className={'px-2 py-1 text-xs rounded ' + (language === 'si' ? 'bg-violet-600 text-white' : 'text-sub')} onClick={() => setLanguage('si')}>සිංහල</button></div>
           <ReportPrintButton />
           <button className="btn btn-outline-emerald bg-surface" onClick={exportCsv}>

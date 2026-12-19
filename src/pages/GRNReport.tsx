@@ -2,6 +2,7 @@ import { getCloudRecordSyncIssue, getCloudRecordSyncStatus, useCloudRecordSyncSn
 import { useMemo, useState } from 'react';
 import { ClipboardList, Download, PackageCheck, Clock4 } from 'lucide-react';
 import ReportPrintButton from '../components/ReportPrintButton';
+import PageBackButton from '../components/PageBackButton';
 import { usePOS } from '../lib/store';
 import { Badge, EmptyState, PageHeading, SearchInput } from '../components/ui';
 import { DEFAULT_BUSINESS_TIMEZONE, dkey, downloadFile, fmtDate, fmtRs, inRange, periodRange, shiftBusinessDateKey, type PeriodKey } from '../lib/utils';
@@ -117,7 +118,7 @@ export default function GRNReport() {
 
   return (
     <div className="report-print">
-      <PageHeading chip="Procurement" chipTone="violet" title="GRN / Receiving Report" sub={`${rows.length} purchase/receiving records in the selected period`} actions={<div className="flex flex-wrap gap-2">{user?.role === 'admin' && <ReportPrintButton />}<button className="btn btn-outline" onClick={exportCsv}><Download size={14} /> Export CSV</button></div>} />
+      <PageHeading chip="Procurement" chipTone="violet" title="GRN / Receiving Report" sub={`${rows.length} purchase/receiving records in the selected period`} actions={<div className="flex flex-wrap gap-2"><PageBackButton />{user?.role === 'admin' && <ReportPrintButton />}<button className="btn btn-outline" onClick={exportCsv}><Download size={14} /> Export CSV</button></div>} />
       <div className="flex flex-wrap gap-2 mb-5 no-print">
         {PERIODS.map(p => <button key={p.key} className={`btn !text-xs ${period === p.key ? 'btn-primary' : 'btn-soft'}`} onClick={() => setPeriod(p.key)}>{p.label}</button>)}
         <button className={`btn !text-xs ${period === 'custom' ? 'btn-primary' : 'btn-soft'}`} onClick={() => setPeriod('custom')}>Custom</button>
