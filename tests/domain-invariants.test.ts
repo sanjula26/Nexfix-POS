@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
+import { findUnsafeCloudRecordQueueEntry } from '../src/lib/cloudQueueSafety.ts';
 import type { POSState } from '../src/lib/types.ts';
 import { parseGrnUnitIdentifiers, serializeGrnUnitIdentifiers } from '../src/lib/grnUnitText.ts';
 import { buildGrnWorkingDraftScope, isValidGrnWorkingDraft } from '../src/lib/grnWorkingDraft.ts';
@@ -11,7 +12,38 @@ import { deriveCloudSyncPresentation } from '../src/lib/cloudSyncPresentation.ts
 import { createSuccessfulSingleFlightCache } from '../src/lib/successfulSyncCache.ts';
 import { clearUpdaterCredentialsForRecovery, isUpdaterAuthorizationError } from '../src/lib/updaterErrors.ts';
 import { hasValidCustomerCreditPayment } from '../src/lib/creditPaymentBackupValidation.ts';
-import { findUnsafeCloudRecordQueueEntry } from '../src/lib/cloudQueueSafety.ts';
+
+import { buildCreditSettlementSyncFingerprint } from '../src/lib/creditSettlementSyncFingerprint.ts';
+import { buildNormalizedCatalogSyncFingerprint, buildReceiptBrandingSyncFingerprint, createNormalizedCatalogSyncCache } from '../src/lib/cloudSyncFingerprint.ts';
+import {
+  allocateCreditPaymentFIFO,
+  getOpenCreditInvoiceBalance,
+} from '../src/lib/customerCredit.ts';
+import { getCreditPaymentSessionBlockReason, getEffectiveOpeningFloat, parseOpeningFloatInput, sumEffectiveOpeningFloats } from '../src/lib/openingFloat.ts';
+import {
+  applyInventoryLedger,
+  appendInventoryTransaction,
+  buildInventoryTransaction,
+  isValidInventoryTransaction,
+} from '../src/lib/inventoryLedger.ts';
+import {
+  buildSupplierLedger,
+  getSupplierOutstanding,
+} from '../src/lib/supplierPayments.ts';
+import { getExpectedBranchQtyForStockAdjustment, validateBranchStockEdit } from '../src/lib/branchStockEditor.ts';
+import { isCloudBranchStockScoped, resolvePosAvailableStock } from '../src/lib/posStockScope.ts';
+import {
+  applyBranchStockDeltas,
+  cacheBranchStock,
+  cacheBranchStockProduct,
+  getCachedBranchStock,
+  getPOSBranchId,
+  isBranchStockCacheReady,
+  isLocalMainStockReady,
+  shouldReadBranchStockProductFallback,
+  invalidateCachedBranchStockProduct,
+  isStaleBranchStockConflict,
+} from '../src/lib/branchStock.ts';
 
 test('Cloud queue preflight blocks malformed or unscoped Sale/GRN before any flush work', () => {
   const scope = { shopId: 'shop-a', userId: 'user-a' };
@@ -56,39 +88,6 @@ test('offline flush runs whole-queue safety preflight before loading state or ca
   assert.ok(source.includes('A pending Sale/GRN has an invalid or missing original Cloud identity'),
     'blocked queue must explain that records remain local and are not replayed');
 });
-
-
-import { buildCreditSettlementSyncFingerprint } from '../src/lib/creditSettlementSyncFingerprint.ts';
-import { buildNormalizedCatalogSyncFingerprint, buildReceiptBrandingSyncFingerprint, createNormalizedCatalogSyncCache } from '../src/lib/cloudSyncFingerprint.ts';
-import {
-  allocateCreditPaymentFIFO,
-  getOpenCreditInvoiceBalance,
-} from '../src/lib/customerCredit.ts';
-import { getCreditPaymentSessionBlockReason, getEffectiveOpeningFloat, parseOpeningFloatInput, sumEffectiveOpeningFloats } from '../src/lib/openingFloat.ts';
-import {
-  applyInventoryLedger,
-  appendInventoryTransaction,
-  buildInventoryTransaction,
-  isValidInventoryTransaction,
-} from '../src/lib/inventoryLedger.ts';
-import {
-  buildSupplierLedger,
-  getSupplierOutstanding,
-} from '../src/lib/supplierPayments.ts';
-import { getExpectedBranchQtyForStockAdjustment, validateBranchStockEdit } from '../src/lib/branchStockEditor.ts';
-import { isCloudBranchStockScoped, resolvePosAvailableStock } from '../src/lib/posStockScope.ts';
-import {
-  applyBranchStockDeltas,
-  cacheBranchStock,
-  cacheBranchStockProduct,
-  getCachedBranchStock,
-  getPOSBranchId,
-  isBranchStockCacheReady,
-  isLocalMainStockReady,
-  shouldReadBranchStockProductFallback,
-  invalidateCachedBranchStockProduct,
-  isStaleBranchStockConflict,
-} from '../src/lib/branchStock.ts';
 
 test('credit balance excludes allocations for other invoices', () => {
   const sale = {
