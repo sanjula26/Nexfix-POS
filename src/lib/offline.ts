@@ -572,18 +572,16 @@ export async function activateWaitingServiceWorker(): Promise<boolean> {
 
     return await new Promise<boolean>((resolve) => {
       let settled = false;
-      let timeout: number;
       const finish = (activated: boolean) => {
         if (settled) return;
         settled = true;
-        window.clearTimeout(timeout);
         navigator.serviceWorker.removeEventListener('controllerchange', onControllerChange);
         if (activated) window.location.reload();
         resolve(activated);
       };
       const onControllerChange = () => finish(true);
       navigator.serviceWorker.addEventListener('controllerchange', onControllerChange);
-      timeout = window.setTimeout(() => finish(false), 10000);
+      window.setTimeout(() => finish(false), 10000);
       waiting.postMessage({ type: 'SKIP_WAITING' });
     });
   } catch {
