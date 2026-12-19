@@ -79,6 +79,15 @@ export default function Inventory() {
   const [branchStockCacheVersion, setBranchStockCacheVersion] = useState(0);
   const [branchStockLoadedBranchId, setBranchStockLoadedBranchId] = useState('');
   const [branchStockLoadMessage, setBranchStockLoadMessage] = useState('');
+  useEffect(() => {
+    const refreshCloudBinding = () => {
+      setBranchStockLoadedBranchId('');
+      setBranchStockLoadMessage('');
+      setBranchStockCacheVersion(version => version + 1);
+    };
+    window.addEventListener('nexfix:cloud-shop-changed', refreshCloudBinding);
+    return () => window.removeEventListener('nexfix:cloud-shop-changed', refreshCloudBinding);
+  }, []);
   const shopId = getCloudShopId();
   // If the original shop binding is missing, this screen is strictly local-only.
   // Ignore stale branch IDs/caches from the previous Cloud session and show Product.stock.
