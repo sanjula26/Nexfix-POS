@@ -9,6 +9,7 @@ import type { POSState, Sale } from '../lib/types';
 import { getMachineIdentity } from '../lib/machine';
 import { filterPhoneSales, type PhoneSalesPaymentFilter, type PhoneSalesStatusFilter } from '../lib/phoneSalesFilters';
 import { buildPhoneSalesCsv } from '../lib/phoneSalesExport';
+import { getOwnerPhoneSessionToken, clearOwnerPhoneSession } from '../lib/ownerPhoneSession';
 
 function dateKeyInTimeZone(date: Date, timeZone: string): string {
   if (!timeZone) return dkey(date);
@@ -125,9 +126,9 @@ async function loadCloudSalesData({
 type PhoneSalesTrendDay = { date: string; bills: number; completedBills: number; revenue: number };
 
 async function fetchTokenSalesTrend(token: string, endDate: string): Promise<PhoneSalesTrendDay[]> {
-  const params = new URLSearchParams({ token, date: endDate, trend: '7' });
+  const params = new URLSearchParams({ date: endDate, trend: '7' });
   const response = await fetch(`https://ocmzgamnehwbkuwkjdrr.supabase.co/functions/v1/phone-sales?${params.toString()}`, {
-    headers: { Accept: 'application/json' },
+    headers: { Accept: 'application/json', Authorization: `Bearer ${token}` },
   });
   const data = await response.json().catch(() => null);
   if (!response.ok || !data?.ok || !Array.isArray(data.trend)) {
@@ -157,12 +158,12 @@ async function loadTokenSalesData(
   setLoading(true);
   setError('');
   try {
-    const params = new URLSearchParams({ token, date, tz: timeZone, limit: '200' });
+    const params = new URLSearchParams({ date, tz: timeZone, limit: '200' });
     if (cursor) {
       params.set('cursorDate', cursor.date);
       params.set('cursorId', cursor.id);
     }
-    const response = await fetch(`https://ocmzgamnehwbkuwkjdrr.supabase.co/functions/v1/phone-sales?${params.toString()}`, { headers: { Accept: 'application/json' } });
+    const response = await fetch(`https://ocmzgamnehwbkuwkjdrr.supabase.co/functions/v1/phone-sales?${params.toString()}`, { headers: { Accept: 'application/json', Authorization: `Bearer ${token}` } });
     const data = await response.json().catch(() => null);
     if (!response.ok || !data?.ok) throw new Error(data?.error || 'This phone sales link is not authorized.');
     const incoming = Array.isArray(data.sales) ? data.sales as Sale[] : [];
@@ -198,7 +199,7 @@ export default function MobileTodaySales() {
   const navigate = useNavigate();
   const location = useLocation();
   const query = new URLSearchParams(location.search);
-  const requestedToken = query.get('token')?.trim() || '';
+  const requestedToken = getOwnerPhoneSessionToken();
   const requestedShopId = query.get('shop')?.trim() || '';
   const requestedMachineId = query.get('machine')?.trim() || '';
   const requestedTimeZone = query.get('tz')?.trim() || '';
