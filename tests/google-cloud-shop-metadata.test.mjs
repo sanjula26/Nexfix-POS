@@ -6,6 +6,7 @@ const cloud = await readFile(new URL('../src/lib/cloudSync.ts', import.meta.url)
 const store = await readFile(new URL('../src/lib/store.tsx', import.meta.url), 'utf8');
 const security = await readFile(new URL('../supabase/migrations/001_production_security.sql', import.meta.url), 'utf8');
 const timezone = await readFile(new URL('../supabase/migrations/20261217013015_add_sale_time_integrity.sql', import.meta.url), 'utf8');
+const drive = await readFile(new URL('../src/lib/driveSync.ts', import.meta.url), 'utf8');
 
 test('Cloud shop metadata updates require an active admin/manager membership', () => {
   const start = cloud.indexOf('export async function syncCloudShopMetadata(');
@@ -41,4 +42,31 @@ test('database RLS allows shop-row updates only through active admin/manager pol
   assert.match(security, /create policy "shop admin update" on public\.shops/);
   assert.match(security, /with check \(is_shop_admin\(id\)\)/);
   assert.match(timezone, /add column if not exists business_timezone/);
+});
+
+test('Cloud stores a reverse mapping from Cloud Shop ID to the stable Drive Shop Backup ID', () => {
+  const mappingStart = cloud.indexOf('export async function getCloudDriveBackupShopId(');
+  const mappingEnd = cloud.indexOf('export async function syncCloudShopMetadata(', mappingStart);
+  assert.ok(mappingStart >= 0 && mappingEnd > mappingStart);
+  const reader = cloud.slice(mappingStart, mappingEnd);
+  assert.match(reader, /from\('shops'\)\.select\('settings'\)/);
+  assert.match(reader, /nexfix_pos/);
+  assert.match(reader, /drive_backup_shop_id/);
+  const writerStart = mappingEnd;
+  const writerEnd = cloud.indexOf('\nexport async function adjustBranchStockAtomic(', writerStart);
+  const writer = cloud.slice(writerStart, writerEnd);
+  assert.match(writer, /drive_backup_shop_id: cleanDriveShopId/);
+  assert.match(writer, /settings: mergedShopSettings/);
+  assert.match(writer, /\.select\([^\n]*settings/);
+  assert.doesNotMatch(writer, /recoveryKey|RECOVERY_KEY/);
+});
+
+test('replacement PCs resolve the saved Drive ID only after Cloud shop membership is verified', () => {
+  const start = drive.indexOf('async function resolveAuthorizedBackupShopId(');
+  const end = drive.indexOf('\nexport function getDriveShopId(', start);
+  assert.ok(start >= 0 && end > start);
+  const body = drive.slice(start, end);
+  assert.match(body, /ensureCloudShop\('Nexfix Shop'\)/);
+  assert.match(body, /getCloudDriveBackupShopId\(cloudShopId\)/);
+  assert.match(body, /setExistingDriveShopId\(mappedDriveShopId, false\)/);
 });
