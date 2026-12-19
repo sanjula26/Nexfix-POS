@@ -350,6 +350,7 @@ export default function MobileTodaySales() {
       return;
     }
     let cancelled = false;
+    setTokenTrend(null);
     setTrendLoading(true);
     setTrendError('');
     void fetchTokenSalesTrend(requestedToken, selectedDate)
