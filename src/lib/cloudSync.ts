@@ -185,6 +185,65 @@ export async function ensureCloudShop(shopName = 'Nexfix Shop'): Promise<{ ok: b
     });
     if (!decision.ok) return decision;
 
+    // Re-read the full proof immediately before persisting the binding. This
+    // narrows the race window if another local write, another POS sync, a role
+    // change, or device revocation occurs during the initial verification.
+    let latestLocalState: POSState | null;
+    let latestQueue;
+    try {
+      [latestLocalState, latestQueue] = await Promise.all([idbLoadState(), idbListQueue()]);
+    } catch {
+      return { ok: false, error: 'The final local recovery check could not be completed. The Cloud shop binding was not changed.' };
+    }
+    if (!latestLocalState) {
+      return { ok: false, error: 'The latest local POS data could not be re-read. The Cloud shop binding was not changed.' };
+    }
+    if (latestQueue.length !== 0) {
+      return { ok: false, error: 'A pending offline operation appeared during recovery. Cloud sync remains blocked until it is reviewed.' };
+    }
+
+    const [latestDevices, latestMembership, latestSnapshot] = await Promise.all([
+      supabase.from('pos_devices')
+        .select('shop_id,user_id,device_id,revoked_at')
+        .eq('device_id', currentDeviceId)
+        .eq('user_id', sessionData.session.user.id)
+        .is('revoked_at', null)
+        .limit(2),
+      supabase.from('shop_memberships')
+        .select('shop_id,user_id,role,active')
+        .eq('shop_id', decision.shopId)
+        .eq('user_id', sessionData.session.user.id)
+        .eq('active', true)
+        .maybeSingle(),
+      supabase.from('pos_state_snapshots')
+        .select('state,revision')
+        .eq('shop_id', decision.shopId)
+        .maybeSingle(),
+    ]);
+    if (latestDevices.error || latestMembership.error || latestSnapshot.error) {
+      return {
+        ok: false,
+        error: 'The final Cloud device, membership, or snapshot verification failed. The Cloud shop binding was not changed.',
+      };
+    }
+    const finalDecision = evaluateCloudShopBindingRecovery({
+      currentUserId: sessionData.session.user.id,
+      currentDeviceId,
+      deviceRegistrations: latestDevices.data || [],
+      membership: latestMembership.data,
+      pendingOperationCount: latestQueue.length,
+      localState: latestLocalState,
+      cloudState: latestSnapshot.data?.state,
+      cloudRevision: latestSnapshot.data?.revision,
+    });
+    if (!finalDecision.ok) return finalDecision;
+    if (finalDecision.shopId !== decision.shopId) {
+      return { ok: false, error: 'The registered Cloud shop changed during recovery. Refresh Settings and verify again.' };
+    }
+    if (getCloudShopId()) {
+      return { ok: false, error: 'The Cloud shop binding changed during recovery. Refresh the POS before continuing.' };
+    }
+
     // Prepare the revision and hydration marker before publishing the binding.
     // This prevents ShopSwitcher from downloading/replacing the already-matching
     // local state immediately after the recovery event fires.
@@ -196,7 +255,7 @@ export async function ensureCloudShop(shopName = 'Nexfix Shop'): Promise<{ ok: b
     const previousRevision = local.getItem(REV_KEY);
     const previousHydrated = local.getItem(hydratedKey);
     try {
-      local.setItem(REV_KEY, String(decision.revision));
+      local.setItem(REV_KEY, String(finalDecision.revision));
       local.setItem(hydratedKey, '1');
       setCloudShopId(decision.shopId);
       if (getCloudShopId() !== decision.shopId) throw new Error('The Cloud shop binding could not be saved on this PC.');
