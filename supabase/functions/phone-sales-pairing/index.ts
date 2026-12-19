@@ -12,6 +12,7 @@ const cors = {
   "Access-Control-Allow-Headers": "authorization, apikey, content-type, x-client-info, x-nexfix-action",
   "Access-Control-Allow-Methods": "POST,OPTIONS",
   "Content-Type": "application/json",
+  "Cache-Control": "no-store, private",
 };
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: cors });
