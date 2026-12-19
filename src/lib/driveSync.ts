@@ -10,14 +10,14 @@ import {
   sha256Hex,
   ensureRecoveryKey,
 } from './backupCrypto';
-import { ensureCloudShop } from './cloudSync';
+import { ensureCloudShop, getCloudShopId } from './cloudSync';
 import { isValidGoogleBackupManifest, type GoogleBackupManifest } from './backupManifest';
 import { withCloudActivity } from './cloudActivity';
 
 const URL_KEY = 'nexfix_google_script_url_v2';
 const ENABLED_KEY = 'nexfix_google_sync_enabled';
 const BUILT_IN_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbxnw_0ADWQEKVFN5JF1nwu2ly11mgP2tOiyP0A0EGKvIhNLZfblm_AoPAOpT8Se9RvB/exec';
-const EXPECTED_GOOGLE_SCRIPT_VERSION = '3.3.3';
+const EXPECTED_GOOGLE_SCRIPT_VERSION = '3.3.4';
 let cachedGoogleHealth: { checkedAt: number; health: GoogleScriptHealth | null } | null = null;
 // This is a transport credential, not a frontend secret. Any value compiled
 // into an Electron/Vite bundle can be extracted; Apps Script still rejects
@@ -715,69 +715,94 @@ export async function backupStateToGoogle(state: unknown, kind: 'manual' | 'auto
 }
 
 export async function syncShopMetadataToGoogleDrive(state: unknown): Promise<{ ok: boolean; error?: string }> {
-  const result = await withCloudActivity('Google Drive metadata', async () => {
-  if (!isGoogleSyncEnabled() || !getGoogleScriptUrl()) return { ok: false, error: 'Central Google Drive backup is not configured.' };
-  if (typeof navigator !== 'undefined' && !navigator.onLine) return { ok: false, error: 'Google Drive requires an online connection.' };
+  return withCloudActivity('Google Drive metadata', async () => {
+    if (!isGoogleSyncEnabled() || !getGoogleScriptUrl()) return { ok: false, error: 'Central Google Drive backup is not configured.' };
+    if (typeof navigator !== 'undefined' && !navigator.onLine) return { ok: false, error: 'Google Drive requires an online connection.' };
 
-  try {
-    const shopId = await resolveAuthorizedBackupShopId();
-    const recoveryKey = ensureRecoveryKey(shopId);
-    const shopProof = await sha256Hex(`${recoveryKey}:${shopId}`);
-    const source = state && typeof state === 'object' && !Array.isArray(state) ? state as Record<string, unknown> : {};
-    const settings = source.settings && typeof source.settings === 'object' && !Array.isArray(source.settings)
-      ? source.settings as Record<string, unknown>
-      : {};
-    const metadata = {
-      shopName: String(settings.shopName || 'Shop'),
-      shopPhone: String(settings.phone || ''),
-      shopEmail: String(settings.email || ''),
-      shopAddress: String(settings.address || ''),
-      shopTagline: String(settings.tagline || ''),
-      taxRegistrationNo: String(settings.taxRegistrationNo || ''),
-      invoicePlaceOfSupply: String(settings.invoicePlaceOfSupply || ''),
-      invoiceTitle: String(settings.invoiceTitle || ''),
-      invoiceSubtitle: String(settings.invoiceSubtitle || ''),
-      invoiceCurrency: String(settings.invoiceCurrency || ''),
-      invoiceTaxLabel: String(settings.invoiceTaxLabel || ''),
-      invoiceTerms: String(settings.invoiceTerms || ''),
-      invoiceFooter: String(settings.invoiceFooter || ''),
-      receiptFooter: String(settings.receiptFooter || ''),
-      taxDefault: Number(settings.taxDefault) || 0,
-      lowStockDefault: Number(settings.lowStockDefault) || 0,
-      exchangeDays: Number(settings.exchangeDays) || 0,
-      openingFloat: Number(settings.openingFloat) || 0,
-      whatsappReceipts: settings.whatsappReceipts === true,
-    };
+    try {
+      const shopId = await resolveAuthorizedBackupShopId();
+      const recoveryKey = ensureRecoveryKey(shopId);
+      const shopProof = await sha256Hex(`${recoveryKey}:${shopId}`);
+      const source = state && typeof state === 'object' && !Array.isArray(state) ? state as Record<string, unknown> : {};
+      const settings = source.settings && typeof source.settings === 'object' && !Array.isArray(source.settings)
+        ? source.settings as Record<string, unknown>
+        : {};
+      const cloudMembership = await ensureCloudShop(String(settings.shopName || 'Nexfix Shop'));
+      const cloudShopId = cloudMembership.ok && cloudMembership.shopId ? cloudMembership.shopId : getCloudShopId();
+      const metadata = {
+        shopName: String(settings.shopName || 'Shop'),
+        shopPhone: String(settings.phone || ''),
+        shopEmail: String(settings.email || ''),
+        shopAddress: String(settings.address || ''),
+        shopTagline: String(settings.tagline || ''),
+        taxRegistrationNo: String(settings.taxRegistrationNo || ''),
+        invoicePlaceOfSupply: String(settings.invoicePlaceOfSupply || ''),
+        invoiceTitle: String(settings.invoiceTitle || ''),
+        invoiceSubtitle: String(settings.invoiceSubtitle || ''),
+        invoiceCurrency: String(settings.invoiceCurrency || ''),
+        invoiceTaxLabel: String(settings.invoiceTaxLabel || ''),
+        invoiceTerms: String(settings.invoiceTerms || ''),
+        invoiceFooter: String(settings.invoiceFooter || ''),
+        receiptFooter: String(settings.receiptFooter || ''),
+        taxDefault: Number(settings.taxDefault) || 0,
+        lowStockDefault: Number(settings.lowStockDefault) || 0,
+        exchangeDays: Number(settings.exchangeDays) || 0,
+        openingFloat: Number(settings.openingFloat) || 0,
+        whatsappReceipts: settings.whatsappReceipts === true,
+        cloudShopId: String(cloudShopId || ''),
+        shopBackupId: shopId,
+        shopPartition: (await sha256Hex(shopId)).slice(0, 24),
+      };
+      const requestId = makeRequestId();
+      const payload = { action: 'updateShopMetadata', shopId, requestId, shopProof, recoveryKey, metadata, apiKey: BACKUP_API_KEY };
 
-    let lastError = 'Google Drive shop details could not be updated.';
-    for (let attempt = 0; attempt < 3; attempt += 1) {
-      try {
-        const url = new URL(getGoogleScriptUrl());
-        url.searchParams.set('action', 'updateShopMetadata');
-        url.searchParams.set('shopId', shopId);
-        url.searchParams.set('requestId', makeRequestId());
-        url.searchParams.set('shopProof', shopProof);
-        url.searchParams.set('recoveryKey', recoveryKey);
-        url.searchParams.set('metadata', JSON.stringify(metadata));
-        url.searchParams.set('apiKey', BACKUP_API_KEY);
+      // Use the same simple form POST transport as encrypted backups. The
+      // Recovery Key is never placed in a GET URL, JSONP query, or referrer.
+      const iframeName = 'nexfixGoogleMetadataFrame_' + Date.now() + '_' + Math.random().toString(36).slice(2);
+      const iframe = document.createElement('iframe');
+      iframe.name = iframeName;
+      iframe.style.display = 'none';
+      const form = document.createElement('form');
+      form.method = 'POST';
+      form.action = getGoogleScriptUrl();
+      form.target = iframeName;
+      form.style.display = 'none';
+      const input = document.createElement('input');
+      input.type = 'hidden';
+      input.name = 'payload';
+      input.value = JSON.stringify(payload);
+      form.appendChild(input);
+      document.body.appendChild(iframe);
+      document.body.appendChild(form);
+      form.submit();
+      window.setTimeout(() => { form.remove(); iframe.remove(); }, 60000);
 
-        const result = await getJsonp<{ ok?: boolean; message?: string; folderName?: string }>(url, 15000);
-        if (result?.ok === true && result.folderName) return { ok: true };
-        lastError = String(result?.message || 'Google Drive shop details could not be updated.');
-      } catch (error) {
-        lastError = error instanceof Error ? error.message : lastError;
+      let lastError = 'Google Drive shop metadata update could not be confirmed.';
+      for (let attempt = 0; attempt < 24; attempt += 1) {
+        if (attempt > 0) await new Promise(resolve => window.setTimeout(resolve, 500));
+        try {
+          const url = new URL(getGoogleScriptUrl());
+          url.searchParams.set('action', 'verifyShopMetadata');
+          url.searchParams.set('shopId', shopId);
+          url.searchParams.set('requestId', requestId);
+          url.searchParams.set('shopProof', shopProof);
+          url.searchParams.set('apiKey', BACKUP_API_KEY);
+          const result = await getJsonp<{ ok?: boolean; action?: string; requestId?: string; message?: string }>(url, 5000);
+          if (result?.ok === true && result.action === 'verifyShopMetadata' && result.requestId === requestId) {
+            return { ok: true };
+          }
+          if (result?.message) lastError = String(result.message);
+        } catch (error) {
+          lastError = error instanceof Error ? error.message : lastError;
+        }
       }
-      if (attempt < 2) await new Promise(resolve => window.setTimeout(resolve, 1500));
+      return { ok: false, error: lastError };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Google Drive shop details could not be updated.';
+      console.error('[Google Backup] shop metadata sync failed', error);
+      return { ok: false, error: message };
     }
-    return { ok: false, error: lastError };
-  } catch (error) {
-    const message = error instanceof Error ? error.message : 'Google Drive shop details could not be updated.';
-    console.error('[Google Backup] shop metadata sync failed', error);
-    return { ok: false, error: message };
-  }
-
   }, result => result.ok);
-  return result;
 }
 
 export async function syncToGoogleDrive(_tableName: string, _dataRows: unknown[]): Promise<boolean> {
