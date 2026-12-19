@@ -293,6 +293,82 @@ export async function ensureCloudShop(shopName = 'Nexfix Shop'): Promise<{ ok: b
   return { ok: false, error: 'Cloud shop membership is not provisioned for this user' };
 }
 
+
+/**
+ * Keep the Cloud shop directory aligned with the POS shop settings.
+ * Only an active Cloud admin/manager may update the shops row (matching the
+ * database's shop-admin RLS policy). This is a small metadata write, not a
+ * full POS snapshot, so it does not upload transaction history or images.
+ */
+export async function syncCloudShopMetadata(state: POSState): Promise<{ ok: boolean; skipped?: boolean; error?: string }> {
+  if (!supabaseConfigured || !supabase) return { ok: true, skipped: true };
+  if (typeof navigator !== 'undefined' && !navigator.onLine) return { ok: false, error: 'Cloud shop metadata is waiting for an online connection.' };
+
+  const resolved = await ensureCloudShop(state.settings.shopName || 'Nexfix Shop');
+  if (!resolved.ok || !resolved.shopId || !resolved.userId) {
+    return { ok: false, error: resolved.error || 'Cloud shop identity could not be verified.' };
+  }
+
+  const { data: membership, error: membershipError } = await supabase
+    .from('shop_memberships')
+    .select('role')
+    .eq('shop_id', resolved.shopId)
+    .eq('user_id', resolved.userId)
+    .eq('active', true)
+    .maybeSingle();
+  if (membershipError) return { ok: false, error: `Cloud shop role check failed: ${membershipError.message}` };
+  if (!membership || (membership.role !== 'admin' && membership.role !== 'manager')) {
+    return { ok: false, error: 'Only an active Cloud shop Admin or Manager can update shop details.' };
+  }
+
+  const settings = state.settings;
+  const taxRate = Number(settings.taxDefault ?? 0);
+  const lowStock = Number(settings.lowStockDefault ?? 5);
+  const exchangeDays = Number(settings.exchangeDays ?? 3);
+  const warrantyDays = Number(settings.repairWarrantyDays ?? 30);
+  const pointsPerRs = Number(settings.loyaltyPointsPerRs ?? 0.001);
+  const pointValue = Number(settings.loyaltyPointValue ?? 20);
+  if (![taxRate, lowStock, exchangeDays, warrantyDays, pointsPerRs, pointValue].every(Number.isFinite)
+      || taxRate < 0 || taxRate > 100 || lowStock < 0 || exchangeDays < 0 || warrantyDays < 0
+      || pointsPerRs < 0 || pointValue < 0) {
+    return { ok: false, error: 'Shop settings contain invalid numeric values; Cloud shop details were not changed.' };
+  }
+
+  const updates = {
+    name: String(settings.shopName || 'Nexfix Shop').trim().slice(0, 120) || 'Nexfix Shop',
+    tagline: String(settings.tagline || '').trim().slice(0, 200) || null,
+    address: String(settings.address || '').trim().slice(0, 300) || null,
+    phone: String(settings.phone || '').trim().slice(0, 80) || null,
+    email: String(settings.email || '').trim().slice(0, 160) || null,
+    receipt_footer: String(settings.receiptFooter || '').trim().slice(0, 500) || null,
+    tax_rate: taxRate,
+    low_stock_default: Math.round(lowStock),
+    exchange_days: Math.round(exchangeDays),
+    repair_warranty_days: Math.round(warrantyDays),
+    loyalty_earn_div: pointsPerRs > 0 ? Math.max(1, Math.round(1 / pointsPerRs)) : 0,
+    loyalty_point_value: pointValue,
+    business_timezone: String(settings.businessTimezone || 'Asia/Colombo').trim().slice(0, 80) || 'Asia/Colombo',
+  };
+
+  const { data: saved, error: saveError } = await supabase
+    .from('shops')
+    .update(updates)
+    .eq('id', resolved.shopId)
+    .select('id,name,tagline,address,phone,email,receipt_footer,tax_rate,low_stock_default,exchange_days,repair_warranty_days,loyalty_earn_div,loyalty_point_value,business_timezone')
+    .maybeSingle();
+  if (saveError) return { ok: false, error: `Cloud shop details update failed: ${saveError.message}` };
+  if (!saved || saved.id !== resolved.shopId) {
+    return { ok: false, error: 'Cloud shop details were not confirmed by the database. Check the shop Admin membership and RLS policy.' };
+  }
+  if (saved.name !== updates.name || Number(saved.tax_rate) !== updates.tax_rate
+      || Number(saved.low_stock_default) !== updates.low_stock_default
+      || Number(saved.exchange_days) !== updates.exchange_days
+      || String(saved.business_timezone || '') !== updates.business_timezone) {
+    return { ok: false, error: 'Cloud shop details were written but read-back verification did not match.' };
+  }
+  return { ok: true };
+}
+
 export async function adjustBranchStockAtomic(input: {
   shopId: string; branchId?: string; deviceId: string; productId: string; delta: number; note: string; adjustmentId: string; expectedBranchQty?: number; refreshCache?: boolean;
 }): Promise<{ ok: boolean; alreadyCommitted?: boolean; error?: string }> {
