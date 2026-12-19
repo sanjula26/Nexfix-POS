@@ -101,7 +101,7 @@ test('offline replay re-verifies the queued Cloud scope after resolving the shop
     'sale_reversal_reject', 'return_create',
   ];
   for (const type of replayHandlers) {
-    const start = offlineSource.indexOf(`if(op.type==='\${type}')`);
+    const start = offlineSource.indexOf(`if(op.type==='${type}')`);
     assert.ok(start >= 0, `missing replay handler for ${type}`);
     const next = offlineSource.indexOf("if(op.type==='", start + 1);
     const body = offlineSource.slice(start, next < 0 ? undefined : next);
