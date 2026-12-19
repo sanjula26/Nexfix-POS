@@ -539,7 +539,7 @@ export default function MobileTodaySales() {
               <button
                 type="button"
                 onClick={() => { setSalesSearch(''); setPaymentFilter('all'); setStatusFilter('all'); }}
-                className="min-h-9 shrink-0 rounded-lg px-2 text-xs font-bold text-violet-700"
+                className="min-h-11 shrink-0 rounded-lg px-2 text-xs font-bold text-violet-700"
               >
                 Clear filters
               </button>
@@ -557,7 +557,7 @@ export default function MobileTodaySales() {
           ) : visibleSales.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-line bg-raised p-8 text-center text-sm text-sub">
               No bills match these filters.
-              <button type="button" onClick={() => { setSalesSearch(''); setPaymentFilter('all'); setStatusFilter('all'); }} className="mt-3 block min-h-10 w-full rounded-lg font-bold text-violet-700">Clear filters</button>
+              <button type="button" onClick={() => { setSalesSearch(''); setPaymentFilter('all'); setStatusFilter('all'); }} className="mt-3 block min-h-11 w-full rounded-lg font-bold text-violet-700">Clear filters</button>
             </div>
           ) : (
             <div className="space-y-3">
