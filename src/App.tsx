@@ -11,6 +11,7 @@ import { syncNormalizedCatalog } from './lib/cloudSync';
 import { refreshDesktopUpdaterCredentials } from './lib/cloudAuth';
 import { clearUpdaterCredentialsForRecovery, isUpdaterAuthorizationError } from './lib/updaterErrors';
 import AppLayout from './components/AppLayout';
+import { hasValidPhoneSalesToken } from './lib/publicApp';
 import Login from './pages/Login';
 import ChangePassword from './pages/ChangePassword';
 
@@ -381,6 +382,10 @@ function PermissionProtected({ permission, adminOnly, children }: { permission?:
 function MobileSalesProtected() {
   const { user, ready, can } = usePOS();
   const location = useLocation();
+  // Secure token links are designed for a phone/browser that is not signed in
+  // to the shop's desktop POS account. The Edge Function validates the token
+  // and scopes every read to its authorized shop.
+  if (hasValidPhoneSalesToken(location.search)) return <MobileTodaySales />;
   if (!ready) return <RouteFallback />;
   if (!user) { const next = `${location.pathname}${location.search}`; return <Navigate to={`/login?next=${encodeURIComponent(next)}`} replace />; }
   if (user.mustChangePassword) return <Navigate to="/change-password" replace />;
