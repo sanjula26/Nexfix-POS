@@ -104,7 +104,11 @@ test('shop metadata stores both stable IDs and the Drive folder ID in shop and r
   assert.match(script, /Metadata Request ID:/);
   assert.match(script, /contents\.action === 'updateShopMetadata'/);
   assert.match(script, /updateShopMetadataFromPayload\(contents, shopId, requestId\)/);
-  assert.match(script, /sha256HexText\(keyMatch\[1\] \+ ':' \+ verifyShopId\)/);
+  assert.match(script, /shopAuthDigest\(sha256HexText\(keyMatch\[1\] \+ ':' \+ verifyShopId\)\)/);
+  const verifyStart = script.indexOf("if (p.action === 'verifyShopMetadata')");
+  const verifyEnd = script.indexOf("if (p.action === 'backupStatus')", verifyStart);
+  assert.ok(verifyStart >= 0 && verifyEnd > verifyStart);
+  assert.doesNotMatch(script.slice(verifyStart, verifyEnd), /p\.shopProof/);
   assert.match(script, /metadataRequestId: metadata\.metadataRequestId \? String\(metadata\.metadataRequestId\) : String\(previousMetadata\.metadataRequestId \|\| ''\)/);
   assert.match(script, /sha256HexText\(keyMatch\[1\] \+ ':' \+ verifyShopId\)/);
   assert.match(client, /getCloudDriveBackupShopId\(cloudShopId\)/);
