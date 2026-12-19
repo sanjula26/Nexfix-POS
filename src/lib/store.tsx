@@ -461,7 +461,6 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
           }
         } catch { /* ignore */ }
         if (!cancelled) setReady(true);
-      // Register service worker for offline shell
     })();
     return () => { cancelled = true; };
   }, []);
