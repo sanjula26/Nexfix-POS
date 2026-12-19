@@ -379,12 +379,34 @@ function PermissionProtected({ permission, adminOnly, children }: { permission?:
 }
 
 
+function OwnerPhoneNotPaired() {
+  return (
+    <main className="min-h-screen grid place-items-center bg-[#f5f6fb] p-5 text-[#17133c]">
+      <section className="w-full max-w-md rounded-3xl border border-[#e5e7ef] bg-white p-6 text-center shadow-xl">
+        <div className="mx-auto mb-4 grid h-14 w-14 place-items-center rounded-2xl bg-indigo-50 text-indigo-600">
+          <span className="text-2xl">📱</span>
+        </div>
+        <h1 className="text-xl font-black">This phone is not connected</h1>
+        <p className="mt-3 text-sm leading-6 text-slate-600">
+          Shop POS එකේ Settings → Owner Phone QR Pairing වෙත ගොස් අලුත් QR එකක් සාදා මේ phone එකෙන් scan කරන්න.
+        </p>
+        <p className="mt-3 text-sm font-bold text-indigo-700">
+          මේ phone එකට email හෝ password ඇතුළත් කරන්න අවශ්‍ය නැහැ.
+        </p>
+        <p className="mt-4 text-xs leading-5 text-slate-500">
+          Session එක expire හෝ revoke වී ඇත්නම්, shop ownerගෙන් අලුත් QR එකක් ඉල්ලන්න.
+        </p>
+      </section>
+    </main>
+  );
+}
+
 function MobileSalesProtected() {
   const { user, ready, can } = usePOS();
   const location = useLocation();
   if (!ready) return <RouteFallback />;
   if (getOwnerPhoneSessionToken()) return <MobileTodaySales />;
-  if (!user) { const next = `${location.pathname}${location.search}`; return <Navigate to={`/login?next=${encodeURIComponent(next)}`} replace />; }
+  if (!user) return <OwnerPhoneNotPaired />;
   if (user.mustChangePassword) return <Navigate to="/change-password" replace />;
   if (!can('page:sales')) return <Navigate to="/dashboard" replace />;
   return <MobileTodaySales />;
