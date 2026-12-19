@@ -403,7 +403,6 @@ function OwnerPhoneNotPaired() {
 
 function MobileSalesProtected() {
   const { user, ready, can } = usePOS();
-  const location = useLocation();
   if (!ready) return <RouteFallback />;
   if (getOwnerPhoneSessionToken()) return <MobileTodaySales />;
   if (!user) return <OwnerPhoneNotPaired />;
