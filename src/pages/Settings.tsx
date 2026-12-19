@@ -1355,7 +1355,7 @@ export default function Settings() {
                 </div>
               </Field>
             </div>
-            {shopIdMsg && <p className="text-[12px] font-medium mt-3 text-emerald-500">{shopIdMsg}</p>}
+            {shopIdMsg && <p className={`text-[12px] font-medium mt-3 ${/could not|invalid|failed|not available|blocked|error/i.test(shopIdMsg) ? 'text-red-500' : 'text-emerald-500'}`}>{shopIdMsg}</p>}
           </div>
 
           <div className="card p-6">
