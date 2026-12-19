@@ -1,5 +1,5 @@
 import { restoreCloudSession, setCloudSignOutMarker, supabase, supabaseConfigured, verifyCloudSessionPersistence } from './supabase';
-import { ensureCloudShop, setCloudShopId } from './cloudSync';
+import { ensureCloudShop, getCloudShopId, setCloudShopId } from './cloudSync';
 import { getMachineIdentity } from './machine';
 
 type CloudUpdaterRecovery = { email: string; userId: string; refreshToken: string };
@@ -70,6 +70,44 @@ function getMachineId(): string {
   try { return getMachineIdentity().id; } catch { return ''; }
 }
 
+async function resolveUpdaterShopMembership(): Promise<{ ok: boolean; shopId?: string; userId?: string; error?: string }> {
+  if (!supabaseConfigured || !supabase) return { ok: false, error: 'Cloud authentication is not configured' };
+  const { data, error } = await supabase.auth.getSession();
+  if (error) return { ok: false, error: error.message };
+  const userId = data.session?.user.id || '';
+  if (!userId) return { ok: false, error: 'Cloud sign-in required once in Settings.' };
+
+  // Updater authorization is a device entitlement, not permission to sync the
+  // local POS dataset. Resolve the account's membership read-only; never create
+  // or change this PC's saved Cloud shop binding from the updater path.
+  const savedShopId = getCloudShopId();
+  let query = supabase.from('shop_memberships')
+    .select('shop_id,role')
+    .eq('user_id', userId)
+    .eq('active', true);
+  if (savedShopId) query = query.eq('shop_id', savedShopId);
+  else query = query.limit(2);
+
+  const { data: memberships, error: membershipError } = await query;
+  if (membershipError) return { ok: false, error: membershipError.message };
+  const rows = memberships || [];
+  if (!rows.length) {
+    return { ok: false, error: savedShopId
+      ? 'The signed-in Cloud account is not an active member of the shop already bound to this PC.'
+      : 'This Cloud account has no active shop membership. Ask the shop owner to add this Admin account.' };
+  }
+  if (!savedShopId && rows.length !== 1) {
+    return { ok: false, error: 'This Cloud account has multiple active shop memberships. Select and verify the original shop before authorizing updates.' };
+  }
+  const membership = rows[0];
+  if (membership.role !== 'admin') {
+    return { ok: false, error: 'Only the active shop Admin can authorize private Windows updates.' };
+  }
+  const shopId = String(membership.shop_id || '').trim();
+  if (!shopId) return { ok: false, error: 'The active shop membership returned an invalid shop ID.' };
+  return { ok: true, shopId, userId };
+}
+
 // Local POS login stays authoritative and must remain non-blocking. Keep the
 // in-flight cloud sign-in promise in memory so Settings/App Updates can wait
 // for the same credentials instead of racing the background cloud login.
@@ -90,7 +128,7 @@ async function syncDesktopUpdaterCredentials(accessToken?: string): Promise<void
     await desktop.clearUpdateCredentials?.();
     return;
   }
-  const shop = await ensureCloudShop('Nexfix Shop');
+  const shop = await resolveUpdaterShopMembership();
   if (!shop.ok || !shop.shopId) {
     await desktop.clearUpdateCredentials?.();
     return;
@@ -202,7 +240,7 @@ async function refreshDesktopUpdaterCredentialsInternal(): Promise<boolean> {
     return false;
   }
 
-  const shop = await ensureCloudShop('Nexfix Shop');
+  const shop = await resolveUpdaterShopMembership();
   if (!shop.ok || !shop.shopId) {
     await desktop.clearUpdateCredentials?.();
     return false;
@@ -283,26 +321,13 @@ export async function provisionCloudUpdaterAccount(
   const recovery = await saveCloudUpdaterRecovery(sessionData.session);
   if (!recovery.ok) return { ok: false, error: recovery.error || 'Cloud restart recovery could not be saved.' };
 
-  const existingShop = await ensureCloudShop();
+  const existingShop = await resolveUpdaterShopMembership();
   if (!existingShop.ok || !existingShop.shopId) {
-    const detail = existingShop.error || '';
-    if (/membership is not provisioned|no active.*membership|shop membership/i.test(detail)) {
-      return {
-        ok: false,
-        error: 'This cloud user has no shop membership. Ask the owner to add this user in shop_memberships, or use the existing cloud admin account that already owns the shop.',
-      };
-    }
-    // Never leak a revoked bootstrap RPC permission error to the operator.
-    if (/bootstrap_first_shop|permission denied for function/i.test(detail)) {
-      return {
-        ok: false,
-        error: 'This cloud user has no shop membership. Ask the owner to add this user in shop_memberships, or use the existing cloud admin account that already owns the shop.',
-      };
-    }
-    return { ok: false, error: detail || 'Could not resolve the existing Cloud shop membership.' };
+    return { ok: false, error: existingShop.error || 'Could not verify this Admin account for private updates.' };
   }
 
-  setCloudShopId(existingShop.shopId);
+  // Do not setCloudShopId here: private updater enrollment must not bind a
+  // machine that still has unverified local POS data to a Cloud data tenant.
   const updaterReady = await refreshDesktopUpdaterCredentials();
   return updaterReady
     ? { ok: true }
