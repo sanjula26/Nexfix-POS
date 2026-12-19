@@ -44,7 +44,7 @@ create or replace function private.create_phone_sales_pairing(
   p_user_id uuid, p_shop_id uuid, p_pairing_hash text, p_verification_code text
 )
 returns table(pairing_id uuid, expires_at timestamptz)
-language plpgsql security definer set search_path to ''
+language plpgsql security invoker set search_path to ''
 as $function$
 declare v_id uuid; v_expires_at timestamptz;
 begin
@@ -70,7 +70,7 @@ $function$;
 
 create or replace function private.claim_phone_sales_pairing(p_pairing_hash text,p_phone_label text)
 returns table(pairing_id uuid,shop_id uuid,expires_at timestamptz,verification_code text)
-language plpgsql security definer set search_path to ''
+language plpgsql security invoker set search_path to ''
 as $function$
 begin
   if p_pairing_hash is null or p_pairing_hash !~ '^[A-Za-z0-9_-]{43}$' then return; end if;
@@ -84,7 +84,7 @@ end;
 $function$;
 
 create or replace function private.approve_phone_sales_pairing(p_user_id uuid,p_pairing_id uuid)
-returns boolean language plpgsql security definer set search_path to ''
+returns boolean language plpgsql security invoker set search_path to ''
 as $function$
 declare v_shop_id uuid;
 begin
@@ -105,7 +105,7 @@ $function$;
 
 create or replace function private.exchange_phone_sales_pairing(p_pairing_hash text,p_session_hash text)
 returns table(pairing_id uuid,shop_id uuid,session_expires_at timestamptz)
-language plpgsql security definer set search_path to ''
+language plpgsql security invoker set search_path to ''
 as $function$
 begin
   if p_pairing_hash is null or p_pairing_hash !~ '^[A-Za-z0-9_-]{43}$'
@@ -121,7 +121,7 @@ end;
 $function$;
 
 create or replace function private.revoke_phone_sales_pairing(p_user_id uuid,p_pairing_id uuid)
-returns boolean language plpgsql security definer set search_path to ''
+returns boolean language plpgsql security invoker set search_path to ''
 as $function$
 declare v_shop_id uuid;
 begin
