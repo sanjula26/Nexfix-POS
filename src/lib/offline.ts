@@ -19,9 +19,11 @@ export function onConnectivityChange(cb:(status:Connectivity)=>void):()=>void { 
  * and existing queued sale IDs are checked before writing so repeated local-state
  * persistence does not repeatedly serialize/rewrite the same pending sale jobs.
  */
-export async function queueWrite(note?:string):Promise<void>{
-  const queued=await idbEnqueue({type:'state_write',note});
-  if(!queued)throw new Error('Local sync storage is unavailable; write was not queued safely.');
+export async function queueWrite(note?:string, options:{enqueueSnapshot?:boolean}={}):Promise<void>{
+  if(options.enqueueSnapshot !== false){
+    const queued=await idbEnqueue({type:'state_write',note});
+    if(!queued)throw new Error('Local sync storage is unavailable; write was not queued safely.');
+  }
   const state=await idbLoadState();
   if(!state) return;
   const existingSaleIds=new Set(
