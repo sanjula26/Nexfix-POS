@@ -54,6 +54,7 @@ test('Cloud stores a reverse mapping from Cloud Shop ID to the stable Drive Shop
   assert.match(reader, /from\('shops'\)\.select\('settings'\)/);
   assert.match(reader, /nexfix_pos/);
   assert.match(reader, /drive_backup_shop_id/);
+  assert.match(reader, /return \{ ok: false, error:/);
   const writerStart = mappingEnd;
   const writerEnd = cloud.indexOf('\nexport async function adjustBranchStockAtomic(', writerStart);
   const writer = cloud.slice(writerStart, writerEnd);
@@ -70,7 +71,8 @@ test('replacement PCs resolve the saved Drive ID only after Cloud shop membershi
   const body = drive.slice(start, end);
   assert.match(body, /ensureCloudShop\('Nexfix Shop'\)/);
   assert.match(body, /getCloudDriveBackupShopId\(cloudShopId\)/);
-  assert.match(body, /setExistingDriveShopId\(mappedDriveShopId, false\)/);
+  assert.match(body, /if \(!mapping\.ok\) throw new Error/);
+  assert.match(body, /setExistingDriveShopId\(mapping\.shopId, false\)/);
 });
 
 test('Settings resolves the mapped Drive identity before exposing the Recovery Key or Restore action', () => {
@@ -78,6 +80,7 @@ test('Settings resolves the mapped Drive identity before exposing the Recovery K
   assert.match(settingsPage, /setRecoveryScope\(id \|\| ''\)/);
   assert.match(settingsPage, /if \(!recoveryScopeReady\) return setGMsg/);
   assert.match(settingsPage, /disabled=\{!gEnabled \|\| !recoveryScopeReady/);
+  assert.match(settingsPage, /setRecoveryScopeReady\(false\)/);
 });
 
 test('Drive identity mapping uses the existing shops.settings JSON column, not a new database table or column', () => {
