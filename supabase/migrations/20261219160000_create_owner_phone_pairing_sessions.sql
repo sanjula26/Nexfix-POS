@@ -61,9 +61,9 @@ begin
   set state='revoked', pairing_hash=null, revoked_at=now()
   where p.shop_id=p_shop_id and p.state in ('pending','claimed','approved') and p.revoked_at is null;
 
-  insert into public.phone_sales_pairings(shop_id,created_by,pairing_hash,state,expires_at,verification_code)
+  insert into public.phone_sales_pairings as new_pairing(shop_id,created_by,pairing_hash,state,expires_at,verification_code)
   values (p_shop_id,p_user_id,p_pairing_hash,'pending',now()+interval '5 minutes',p_verification_code)
-  returning id, expires_at into v_id,v_expires_at;
+  returning new_pairing.id, new_pairing.expires_at into v_id,v_expires_at;
   return query select v_id,v_expires_at;
 end;
 $function$;
