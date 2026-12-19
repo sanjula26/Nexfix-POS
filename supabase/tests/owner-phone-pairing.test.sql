@@ -2,7 +2,7 @@
 -- Synthetic users and shop only; transaction is rolled back.
 begin;
 
-select plan(20);
+select plan(21);
 
 insert into auth.users (
   id, aud, role, email, encrypted_password,
@@ -67,7 +67,8 @@ select lives_ok(
   $$select * from public.create_phone_sales_pairing(
     'a7100000-0000-4000-8000-000000000001',
     'a7200000-0000-4000-8000-000000000001',
-    'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
+    'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+    '123456'
   )$$,
   'active shop admin can create a pairing request'
 );
@@ -104,6 +105,13 @@ select is(
   )),
   1,
   'phone can claim the QR once'
+);
+
+select is(
+  (select verification_code from public.phone_sales_pairings
+   where pairing_hash='AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'),
+  '123456',
+  'phone receives the same six-digit visual code shown on the POS'
 );
 
 select is(
