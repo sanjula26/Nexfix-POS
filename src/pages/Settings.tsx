@@ -13,7 +13,7 @@ import { clearRecoveryKey, decryptBackupEnvelope, getBackupSecurityMessage, getR
 import { applyBackupRestore } from '../lib/restore';
 import { downloadBackup } from '../lib/backup';
 import { queueWrite } from '../lib/offline';
-import { ensureCloudShop, getCloudShopId } from '../lib/cloudSync';
+import { ensureCloudShop, getCloudShopId, registerDesktopUpdaterDevice } from '../lib/cloudSync';
 import { cacheBranchStock, cacheDefaultBranchId } from '../lib/branchStock';
 import { provisionCloudUpdaterAccount, refreshDesktopUpdaterCredentials, signInToCloud, signOutFromCloud } from '../lib/cloudAuth';
 import { authorizeLegacyCloudPassword, completeLegacyCloudEmailMagicLink } from '../lib/cloudLegacyAuth';
@@ -73,6 +73,15 @@ export default function Settings() {
   const bindBranchToDevice = useCallback(async (branchId: string, shopId = getCloudShopId()) => {
     if (!shopId || !supabaseConfigured || !supabase || typeof navigator !== 'undefined' && !navigator.onLine) return false;
     if (user?.role !== 'admin' && user?.role !== 'manager') return false;
+
+    // Register this exact machine identity before the database enforces the
+    // registered-device ownership/revocation check in set_pos_device_branch.
+    const registration = await registerDesktopUpdaterDevice(shopId);
+    if (!registration.ok) {
+      setBranchMsg(registration.error || 'This POS device could not be registered with the active Cloud shop.');
+      return false;
+    }
+
     const { data, error } = await supabase.rpc('set_pos_device_branch', {
       p_shop_id: shopId, p_device_id: phoneSalesMachine.id, p_branch_id: branchId,
     });
