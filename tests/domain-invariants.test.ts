@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { findUnsafeCloudRecordQueueEntry } from '../src/lib/cloudQueueSafety.ts';
+import { canScheduleCloudSnapshot } from '../src/lib/cloudSnapshotAccess.ts';
 import type { POSState } from '../src/lib/types.ts';
 import { parseGrnUnitIdentifiers, serializeGrnUnitIdentifiers } from '../src/lib/grnUnitText.ts';
 import { buildGrnWorkingDraftScope, isValidGrnWorkingDraft } from '../src/lib/grnWorkingDraft.ts';
@@ -1544,4 +1545,12 @@ test('report screens provide history-aware Back navigation with a Reports fallba
     const source = readFileSync(new URL(path, import.meta.url), 'utf8');
     assert.ok(source.includes('PageBackButton'), `${path} should expose a Back button`);
   }
+});
+
+test('legacy full-shop snapshot scheduling is restricted to Admin local sessions', () => {
+  assert.equal(canScheduleCloudSnapshot('admin'), true);
+  assert.equal(canScheduleCloudSnapshot('manager'), false);
+  assert.equal(canScheduleCloudSnapshot('cashier'), false);
+  assert.equal(canScheduleCloudSnapshot(undefined), false);
+  assert.equal(canScheduleCloudSnapshot(null), false);
 });

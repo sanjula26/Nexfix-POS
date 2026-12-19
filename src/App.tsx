@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { buildCreditSettlementSyncFingerprint } from './lib/creditSettlementSyncFingerprint';
 import { buildReceiptBrandingSyncFingerprint, buildNormalizedCatalogSyncFingerprint } from './lib/cloudSyncFingerprint';
+import { canScheduleCloudSnapshot } from './lib/cloudSnapshotAccess';
 import { HashRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { AlertTriangle, Download, Loader2, Sparkles } from 'lucide-react';
 import { POSProvider, usePOS } from './lib/store';
@@ -125,18 +126,18 @@ function CloudSyncStateBridge() {
   const userId = user?.id;
   const userRole = user?.role;
 
-  // Snapshot writes are reserved for transaction/history boundaries. Catalog
-  // reconciliation has its own narrower trigger below so a sale, credit
-  // settlement, repair status change, or stock-only change cannot re-upload
-  // every product/customer/supplier row.
+  // Snapshot publishing is an Admin-only legacy compatibility path, matching
+  // the Supabase RPC/RLS boundary. Cashier and Manager sessions continue using
+  // their normalized transaction/catalog sync paths without queuing a snapshot
+  // that the server will reject. The server remains the final authority.
   useEffect(() => {
-    if (!userId || connectivity !== 'online') {
+    if (!userId || !canScheduleCloudSnapshot(userRole) || connectivity !== 'online') {
       cancelScheduledCloudSync();
       return;
     }
     scheduleCloudSync();
     return () => cancelScheduledCloudSync();
-  }, [cloudSnapshotTrigger, userId, connectivity]);
+  }, [cloudSnapshotTrigger, userId, userRole, connectivity]);
 
   useEffect(() => {
     if (!userId || (userRole !== 'admin' && userRole !== 'manager') || connectivity !== 'online') {
