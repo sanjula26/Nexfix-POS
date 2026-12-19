@@ -7,6 +7,8 @@ const store = await readFile(new URL('../src/lib/store.tsx', import.meta.url), '
 const security = await readFile(new URL('../supabase/migrations/001_production_security.sql', import.meta.url), 'utf8');
 const timezone = await readFile(new URL('../supabase/migrations/20261217013015_add_sale_time_integrity.sql', import.meta.url), 'utf8');
 const drive = await readFile(new URL('../src/lib/driveSync.ts', import.meta.url), 'utf8');
+const settingsPage = await readFile(new URL('../src/pages/Settings.tsx', import.meta.url), 'utf8');
+const schema = await readFile(new URL('../supabase/schema.sql', import.meta.url), 'utf8');
 
 test('Cloud shop metadata updates require an active admin/manager membership', () => {
   const start = cloud.indexOf('export async function syncCloudShopMetadata(');
@@ -69,4 +71,16 @@ test('replacement PCs resolve the saved Drive ID only after Cloud shop membershi
   assert.match(body, /ensureCloudShop\('Nexfix Shop'\)/);
   assert.match(body, /getCloudDriveBackupShopId\(cloudShopId\)/);
   assert.match(body, /setExistingDriveShopId\(mappedDriveShopId, false\)/);
+});
+
+test('Settings resolves the mapped Drive identity before exposing the Recovery Key or Restore action', () => {
+  assert.match(settingsPage, /resolveDriveShopId\(\)\.then/);
+  assert.match(settingsPage, /setRecoveryScope\(id \|\| ''\)/);
+  assert.match(settingsPage, /if \(!recoveryScopeReady\) return setGMsg/);
+  assert.match(settingsPage, /disabled=\{!gEnabled \|\| !recoveryScopeReady/);
+});
+
+test('Drive identity mapping uses the existing shops.settings JSON column, not a new database table or column', () => {
+  assert.match(schema, /settings jsonb default '\{\}'::jsonb/);
+  assert.match(cloud, /drive_backup_shop_id/);
 });
