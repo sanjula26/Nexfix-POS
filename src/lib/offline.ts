@@ -476,6 +476,20 @@ export function flushSyncQueue():Promise<{flushed:number;pending:number;synced:b
     const latestState=await idbLoadState();
     if(!latestState) return {flushed,pending:remaining.length,synced:false,conflict:false};
     const snapshotOps=remaining.filter(op=>op.type==='state_write' || op.type==='backup' || op.type==='custom');
+    const snapshotShop=await ensureCloudShop('Nexfix Shop');
+    if(!snapshotShop.ok || !snapshotShop.shopId){
+      return {flushed,pending:remaining.length,synced:false,conflict:false};
+    }
+    if(snapshotShop.role !== 'admin'){
+      // Legacy state_write entries are only snapshot scheduling hints, not
+      // transaction records. Drop those obsolete hints for non-Admin Cloud
+      // memberships so they cannot create an endless permission-denied retry.
+      // Keep backup/custom entries intact for a future verified Cloud Admin.
+      const obsoleteStateMarkers=snapshotOps.filter(op=>op.type==='state_write');
+      if(obsoleteStateMarkers.length) await idbAcknowledgeQueue(obsoleteStateMarkers.map(op=>op.id));
+      const after=await idbListQueue();
+      return {flushed:flushed+obsoleteStateMarkers.length,pending:after.length,synced:after.length===0,conflict:false};
+    }
 
     // Bootstrap the cloud snapshot even when the durable queue is empty.
     // This is important for a freshly connected POS: otherwise the first
@@ -484,10 +498,7 @@ export function flushSyncQueue():Promise<{flushed:number;pending:number;synced:b
     // Never overwrite an existing cloud snapshot here; normal queued writes
     // continue to use the revision/conflict protocol below.
     if(!snapshotOps.length){
-      const shop=await ensureCloudShop('Nexfix Shop');
-      if(!shop.ok || !shop.shopId){
-        return {flushed,pending:remaining.length,synced:false,conflict:false};
-      }
+      const shop=snapshotShop;
       const remote=await downloadStateSnapshot();
       if(!remote){
         const initial=await syncStateSnapshot(latestState);
