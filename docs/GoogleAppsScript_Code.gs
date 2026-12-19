@@ -117,25 +117,78 @@ function findShopBackupFolder(shopId) {
   var identityMatches = [];
   var legacyMatches = [];
 
-  // Folder names are presentation only. SHOP_AUTH.json is the immutable
-  // identity, so a renamed folder still resolves to the same shop.
+  // Folder names are presentation only. Prefer immutable authorization
+  // identity, then the stable Shop ID recorded in shop.json (for older
+  // installations), and use the old folder-name convention only as a
+  // Recovery-Key-gated legacy fallback.
   while (folders.hasNext()) {
     var folder = folders.next();
+    var nameMatches = folder.getName().indexOf(legacyPrefix) === 0;
     var authFiles = folder.getFilesByName(SHOP_AUTH_FILENAME);
-    if (authFiles.hasNext()) {
+    var authPresent = false;
+    var authInvalid = false;
+    var authMatch = false;
+    var authMismatch = false;
+    var authCount = 0;
+    while (authFiles.hasNext()) {
+      authPresent = true;
+      authCount++;
       var authFile = authFiles.next();
-      if (authFiles.hasNext()) throw new Error('Duplicate SHOP_AUTH.json files found in a shop folder. Restore is blocked until reviewed.');
-      var record;
-      try { record = JSON.parse(authFile.getBlob().getDataAsString()); }
-      catch (authError) { throw new Error('A shop folder has an invalid SHOP_AUTH.json record. Restore is blocked to prevent cross-shop data access.'); }
-      if (String(record.shopId || '') === normalizedShopId) {
-        if (String(record.shopPartition || '') !== partition) throw new Error('Shop folder identity mismatch. Restore is blocked.');
-        identityMatches.push(folder);
+      var authRecord;
+      try { authRecord = JSON.parse(authFile.getBlob().getDataAsString()); }
+      catch (authError) { authInvalid = true; continue; }
+      if (!authRecord.shopId || !authRecord.shopPartition) { authInvalid = true; continue; }
+      if (String(authRecord.shopId || '') === normalizedShopId) {
+        if (String(authRecord.shopPartition || '') !== partition) throw new Error('Shop folder authorization identity mismatch. Restore is blocked.');
+        authMatch = true;
+      } else if (authRecord.shopId) {
+        authMismatch = true;
       }
+    }
+
+    var metadataPresent = false;
+    var metadataMatch = false;
+    var metadataMismatch = false;
+    var metadataInvalid = false;
+    var infoMatch = false;
+    var infoMismatch = false;
+    var metadataFiles = folder.getFilesByName(DRIVE_METADATA_FILENAME);
+    if (metadataFiles.hasNext()) {
+      metadataPresent = true;
+      var metadataFile = metadataFiles.next();
+      var metadataRecord;
+      try { metadataRecord = JSON.parse(metadataFile.getBlob().getDataAsString()); }
+      catch (metadataError) { metadataRecord = null; metadataInvalid = true; }
+      if (metadataRecord) {
+        var metadataShopId = String(metadataRecord.shopId || metadataRecord.shopBackupId || '');
+        if (metadataShopId === normalizedShopId) {
+          if (metadataRecord.shopPartition && String(metadataRecord.shopPartition) !== partition) throw new Error('Shop metadata identity mismatch. Restore is blocked.');
+          metadataMatch = true;
+        } else if (metadataShopId) {
+          metadataMismatch = true;
+        }
+      } else { metadataInvalid = true; }
+    }
+    var infoFiles = folder.getFilesByName('SHOP_INFO.txt');
+    while (infoFiles.hasNext()) {
+      var infoText = String(infoFiles.next().getBlob().getDataAsString() || '');
+      if (infoText.indexOf('Shop Backup ID: ' + normalizedShopId) >= 0) infoMatch = true;
+      else if (infoText.indexOf('Shop Backup ID: ') >= 0) infoMismatch = true;
+    }
+
+    if ((authMatch && (metadataMismatch || infoMismatch)) || (metadataMismatch && infoMatch)) throw new Error('SHOP_AUTH.json, shop.json, and SHOP_INFO.txt identify different shops. Restore is blocked.');
+    if (authMatch || metadataMatch || infoMatch) {
+      if (authCount > 1 || (authInvalid && authPresent)) throw new Error('Shop authorization files are duplicated or invalid. Restore is blocked until reviewed.');
+      identityMatches.push(folder);
       continue;
     }
-    if (folder.getName().indexOf(legacyPrefix) === 0) legacyMatches.push(folder);
+    if (nameMatches && (metadataMismatch || infoMismatch || (metadataPresent && metadataInvalid))) throw new Error('Shop folder metadata conflicts with the requested Shop ID. Restore is blocked.');
+    if (nameMatches && authPresent && (authInvalid || authMismatch)) {
+      throw new Error('A folder matching this Shop ID has an invalid or conflicting SHOP_AUTH.json record. Restore is blocked.');
+    }
+    if (nameMatches && !authPresent && !metadataPresent && !infoMatch) legacyMatches.push(folder);
   }
+
   if (identityMatches.length > 1) throw new Error('More than one Google Drive folder is registered for this Shop ID. Restore is blocked to prevent mixing shop data.');
   if (identityMatches.length === 1) return identityMatches[0];
   if (legacyMatches.length > 1) throw new Error('More than one legacy Google Drive folder matches this Shop ID. Restore is blocked until the correct folder is verified.');
@@ -1480,12 +1533,17 @@ function doGet(e) {
       var metadataRecord = JSON.parse(metadataFiles.next().getBlob().getDataAsString());
       var infoText = String(infoFiles.next().getBlob().getDataAsString() || '');
       var recoveryText = String(recoveryFiles.next().getBlob().getDataAsString() || '');
+      var keyMatch = recoveryText.match(/^Recovery Key:\s*([A-Za-z0-9_-]{43})\s*$/m);
       if (String(metadataRecord.shopId || '') !== verifyShopId || String(metadataRecord.shopPartition || '') !== shopPartitionKey(verifyShopId)
+          || String(metadataRecord.driveFolderId || '') !== String(verifyFolder.getId())
           || String(metadataRecord.metadataRequestId || '') !== verifyRequestId
+          || infoText.indexOf('Drive Folder ID: ' + verifyFolder.getId()) < 0
+          || recoveryText.indexOf('Drive Folder ID: ' + verifyFolder.getId()) < 0
           || infoText.indexOf('Metadata Request ID: ' + verifyRequestId) < 0
           || recoveryText.indexOf('Metadata Request ID: ' + verifyRequestId) < 0
-          || !/^Recovery Key:\s*[A-Za-z0-9_-]{43}\s*$/m.test(recoveryText)) {
-        throw new Error('Shop metadata files are not fully committed');
+          || !keyMatch
+          || !constantTimeApiKeyEqual(sha256HexText(keyMatch[1] + ':' + verifyShopId), verifyProof)) {
+        throw new Error('Shop identity, Recovery Key, or metadata files are not fully committed');
       }
       return jsonpOrJson(ok({ action: 'verifyShopMetadata', shopId: verifyShopId, shopPartition: shopPartitionKey(verifyShopId), folderName: verifyFolder.getName(), folderId: verifyFolder.getId(), requestId: verifyRequestId, updatedAt: metadataRecord.updatedAt || '' }), p.callback);
     } catch (verifyMetadataError) { return jsonpOrJson(fail(verifyMetadataError), p.callback); }
