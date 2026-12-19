@@ -131,9 +131,9 @@ export default function OwnerPhonePairingPanel({
   };
 
   const visiblePhones = phones.filter(phone => phone.state !== 'revoked');
-  const pendingPhones = visiblePhones.filter(phone => phone.state === 'claimed');
-  const activePhones = visiblePhones.filter(phone => phone.state === 'paired');
-  const waitingPhones = visiblePhones.filter(phone => phone.state === 'pending' || phone.state === 'approved');
+  const pendingPhones = visiblePhones.filter(phone => phone.state === 'claimed' && new Date(phone.expiresAt).getTime() > Date.now());
+  const activePhones = visiblePhones.filter(phone => phone.state === 'paired' && (!phone.sessionExpiresAt || new Date(phone.sessionExpiresAt).getTime() > Date.now()));
+  const waitingPhones = visiblePhones.filter(phone => (phone.state === 'pending' || phone.state === 'approved') && new Date(phone.expiresAt).getTime() > Date.now());
 
   return (
     <section className="mb-5 rounded-2xl border border-violet-500/20 bg-violet-500/[0.06] p-4">
