@@ -89,8 +89,8 @@ export function deriveCloudSyncPresentation(input: CloudSyncPresentationInput): 
     return {
       phase: 'unsynced',
       badgeLabel: 'Pending',
-      statusLabel: 'Updates are saved on this PC and waiting to sync',
-      title: `${input.pending} cloud update(s) waiting to sync`,
+      statusLabel: 'Device queue has updates waiting for Cloud confirmation',
+      title: `${input.pending} update(s) remain in this PC's device-wide queue. It may include work belonging to another Cloud shop/account.`,
     };
   }
   if (input.connectivity === 'offline' || input.syncStatus === 'offline') {
@@ -98,7 +98,7 @@ export function deriveCloudSyncPresentation(input: CloudSyncPresentationInput): 
       phase: 'unsynced',
       badgeLabel: 'Offline',
       statusLabel: 'Offline — no cloud transfer is active',
-      title: `Offline — ${input.pending} cloud update(s) waiting`,
+      title: `Offline — ${input.pending} update(s) remain in this PC's device-wide queue. Some may belong to another Cloud shop/account.`,
     };
   }
   if (input.connectivity === 'unknown') {
