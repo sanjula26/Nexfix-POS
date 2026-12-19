@@ -91,6 +91,6 @@ test('Google Drive client and Apps Script deployment versions stay aligned', () 
   const clientVersion = /const EXPECTED_GOOGLE_SCRIPT_VERSION = '([^']+)'/.exec(client)?.[1];
   assert.ok(serverVersion, 'Apps Script must declare its API version');
   assert.ok(clientVersion, 'POS client must declare its expected API version');
-  assert.equal(serverVersion, '3.3.3');
+  assert.equal(serverVersion, '3.3.4');
   assert.equal(clientVersion, serverVersion, 'POS and Apps Script versions must match');
 });
