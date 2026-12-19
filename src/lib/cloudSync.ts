@@ -300,12 +300,15 @@ export async function ensureCloudShop(shopName = 'Nexfix Shop'): Promise<{ ok: b
  * database's shop-admin RLS policy). This is a small metadata write, not a
  * full POS snapshot, so it does not upload transaction history or images.
  */
-export async function getCloudDriveBackupShopId(expectedCloudShopId: string): Promise<string> {
-  if (!supabaseConfigured || !supabase || !expectedCloudShopId) return '';
+export async function getCloudDriveBackupShopId(expectedCloudShopId: string): Promise<{ ok: boolean; shopId?: string; error?: string }> {
+  if (!supabaseConfigured || !supabase || !expectedCloudShopId) {
+    return { ok: false, error: 'Authenticated Cloud shop mapping is unavailable.' };
+  }
   // Caller has just resolved this Cloud ID through ensureCloudShop(). RLS
   // independently limits this read to a member of the requested shop.
   const { data, error } = await supabase.from('shops').select('settings').eq('id', expectedCloudShopId).maybeSingle();
-  if (error || !data) return '';
+  if (error) return { ok: false, error: `Could not verify Cloud-to-Drive shop mapping: ${error.message}` };
+  if (!data) return { ok: false, error: 'Cloud shop mapping row was not visible to the active shop member.' };
   const root = data.settings && typeof data.settings === 'object' && !Array.isArray(data.settings)
     ? data.settings as Record<string, unknown>
     : {};
@@ -313,7 +316,11 @@ export async function getCloudDriveBackupShopId(expectedCloudShopId: string): Pr
     ? root.nexfix_pos as Record<string, unknown>
     : {};
   const value = String(nexfix.drive_backup_shop_id || '').trim();
-  return /^[A-Za-z0-9._:-]{1,100}$/.test(value) ? value : '';
+  if (!value) return { ok: true };
+  if (!/^[A-Za-z0-9._:-]{1,100}$/.test(value)) {
+    return { ok: false, error: 'Cloud contains an invalid Drive Shop Backup ID mapping. Restore is blocked.' };
+  }
+  return { ok: true, shopId: value };
 }
 
 /**
