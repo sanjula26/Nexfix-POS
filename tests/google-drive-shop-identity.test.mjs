@@ -76,6 +76,9 @@ test('shop metadata stores both stable IDs and the Drive folder ID in shop and r
   assert.match(script, /cloudShopId: metadataText\(metadata\.cloudShopId/);
   assert.equal((script.match(/Cloud Shop ID:/g) || []).length, 2);
   assert.match(script, /Metadata Request ID:/);
+  assert.match(script, /metadataRequestId: metadata\.metadataRequestId \? String\(metadata\.metadataRequestId\) : String\(previousMetadata\.metadataRequestId \|\| ''\)/);
+  assert.match(script, /sha256HexText\(keyMatch\[1\] \+ ':' \+ verifyShopId\)/);
+  assert.match(client, /getCloudDriveBackupShopId\(cloudShopId\)/);
 });
 
 test('new POS metadata sync sends the Recovery Key only in a POST payload and verifies the commit', () => {
