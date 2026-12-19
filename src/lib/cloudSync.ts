@@ -1,5 +1,5 @@
 import type { InventoryUnit, POSState, Purchase } from './types';
-import { idbListQueue, idbLoadState } from './db';
+import { idbListQueue, idbLoadState, type QueueOp } from './db';
 import { hasLocalBusinessData, hasStoredLocalBusinessData } from './shopBindingSafety';
 import { restoreCloudSession, supabase, supabaseConfigured } from './supabase';
 import { getMachineIdentity } from './machine';
@@ -189,7 +189,7 @@ export async function ensureCloudShop(shopName = 'Nexfix Shop'): Promise<{ ok: b
     // narrows the race window if another local write, another POS sync, a role
     // change, or device revocation occurs during the initial verification.
     let latestLocalState: POSState | null;
-    let latestQueue;
+    let latestQueue: QueueOp[];
     try {
       [latestLocalState, latestQueue] = await Promise.all([idbLoadState(), idbListQueue()]);
     } catch {
