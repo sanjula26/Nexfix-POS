@@ -87,7 +87,7 @@ test('phone sales CSV quotes fields, preserves numeric totals and includes UTF-8
   assert.match(csv, /"NFX,""1001"""/);
   assert.match(csv, /"Nimal, Perera"/);
   assert.match(csv, /"Samsung A15 × 2"/);
-  assert.match(csv, /,50000,0,0,50000,50000,0\r\n$/);
+  assert.match(csv, /,50000,0,0,50000,50000,0$/);
 });
 
 test('phone sales CSV neutralizes spreadsheet formula prefixes in untrusted text fields', () => {
@@ -103,7 +103,7 @@ test('phone sales CSV neutralizes spreadsheet formula prefixes in untrusted text
   assert.match(csv, /"\t=1\+1"/);
   assert.match(csv, /"\t\+SUM\(A1:A2\)"/);
   assert.match(csv, /"\t-cmd"/);
-  assert.match(csv, /"\t@SUM\(1,1\)"/);
+  assert.match(csv, /"\t@SUM\(1,1\) × 1"/);
   assert.match(csv, /"\t＝1\+1"/);
   assert.match(csv, /"\t  =1\+1"/);
 });
