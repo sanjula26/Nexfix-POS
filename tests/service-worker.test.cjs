@@ -117,8 +117,12 @@ test('activation removes only older Nexfix caches and claims clients', async () 
   assert.equal(worker.claimCalls, 1);
 });
 
-test('navigation prefers the network and stores the fresh app shell', async () => {
-  const worker = createWorker(async () => basicResponse('fresh html'));
+test('navigation bypasses stale HTTP cache and stores the fresh app shell', async () => {
+  let fetchCacheMode;
+  const worker = createWorker(async (_request, options) => {
+    fetchCacheMode = options?.cache;
+    return basicResponse('fresh html');
+  });
   let responsePromise;
   dispatch(worker, 'fetch', {
     request: { method: 'GET', mode: 'navigate', url: `${origin}${basePath}` },
@@ -127,6 +131,7 @@ test('navigation prefers the network and stores the fresh app shell', async () =
   const response = await responsePromise;
 
   assert.equal(await response.text(), 'fresh html');
+  assert.equal(fetchCacheMode, 'no-cache');
   const cache = await worker.caches.open('nexfix-pos-v12-pwa');
   const cached = await cache.match(indexUrl);
   assert.equal(await cached.text(), 'fresh html');
