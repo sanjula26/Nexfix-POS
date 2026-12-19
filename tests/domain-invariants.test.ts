@@ -99,6 +99,18 @@ test('all queued Cloud mutations require the original shop and user scope before
     'sale_reversal_reject', 'repair_delivery', 'branch_stock_adjustment',
     'inventory_units_add', 'inventory_unit_delete',
   ];
+  const offlineSource = readFileSync(new URL('../src/lib/offline.ts', import.meta.url), 'utf8');
+  for (const producer of [
+    'queueBranchStockAdjustment', 'queueInventoryUnitsAdd', 'queueInventoryUnitDelete',
+    'queueRepairDelivery', 'queueReturnCreate', 'queueSaleReversalRequest',
+    'queueSaleReversalApproval', 'queueSaleReversalRejection',
+  ]) {
+    const start = offlineSource.indexOf(`export async function ${producer}`);
+    const next = offlineSource.indexOf('export async function ', start + 1);
+    const body = offlineSource.slice(start, next < 0 ? undefined : next);
+    assert.ok(start >= 0 && body.includes('cloudScope:getCloudActivityScope()||undefined'),
+      `${producer} must preserve the original Cloud shop/user scope`);
+  }
   const scoped = cloudTypes.map((type, index) => ({
     id: `op:${index}`, type, payload: JSON.stringify({ cloudScope: scope }),
   }));
