@@ -512,7 +512,7 @@ export default function MobileTodaySales() {
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
             <div>
               <div className="text-xs font-bold uppercase tracking-wide text-sub">Data source</div>
-              <div className="mt-1 text-sm font-extrabold">{requestedToken ? 'Secure authorized phone sales' : usingCloud ? 'Cloud-synced shop data' : cloudUnavailable ? 'Cloud data unavailable' : 'Local data'}</div>
+              <div className="mt-1 text-sm font-extrabold">{requestedToken ? 'Owner-approved phone session' : usingCloud ? 'Cloud-synced shop data' : cloudUnavailable ? 'Cloud data unavailable' : 'Local data'}</div>
             </div>
             <div className="flex items-center gap-2">
               <button type="button" onClick={exportSalesCsv} disabled={!visibleSales.length} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-line bg-raised px-3 text-xs font-bold text-ink disabled:opacity-50">
@@ -526,7 +526,7 @@ export default function MobileTodaySales() {
           {visibleSales.length > 0 && <p className="mt-2 text-[11px] text-sub">CSV export includes {visibleSales.length} visible loaded bill(s), respecting the current search and filters.</p>}
           {remoteError && <p className="mt-2 text-xs leading-relaxed text-amber-700">{remoteError}</p>}
           {cloudUnavailable && <p className="mt-2 text-[11px] leading-relaxed text-sub">Cloud mode is enabled, so local PC data is not substituted for the shop snapshot.</p>}
-          {requestedToken && <p className="mt-2 text-[11px] leading-relaxed text-sub">This page can only read sales through the secure link token. The token can be revoked from the authorized POS.</p>}
+          {requestedToken && <p className="mt-2 text-[11px] leading-relaxed text-sub">This phone is paired by the shop owner. Sales access is read-only and can be revoked from POS Settings.</p>}
         </section>
 
         <div className="mb-2 text-xs font-bold uppercase tracking-wide text-sub">Daily summary</div>
