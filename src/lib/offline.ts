@@ -113,10 +113,10 @@ export function flushSyncQueue():Promise<{flushed:number;pending:number;synced:b
   if(flushInFlight) return flushInFlight;
   flushInFlight=(async()=>{
     const ops=await idbListQueue();
-    const preflightIssue = findUnsafeCloudRecordQueueEntry(ops);
+    const preflightIssue = findUnsafeCloudRecordQueueEntry(ops, getCloudActivityScope());
     if (preflightIssue) {
       if (typeof window !== 'undefined') window.setTimeout(() => window.alert(
-        'Nexfix POS: A pending Sale/GRN has an invalid or missing original Cloud identity. The entire sync queue was kept on this PC and no Cloud records or snapshot were uploaded. Sign in to the original Cloud account or contact support to review the pending record.'
+        'Nexfix POS: A pending Sale/GRN is malformed, missing its original Cloud identity, or belongs to a different Cloud account/shop. The entire sync queue was kept on this PC and no Cloud records or snapshot were uploaded. Sign in to the original Cloud account/shop or contact support to review the pending record.'
       ), 0);
       return { flushed: 0, pending: ops.length, synced: false, conflict: true };
     }
