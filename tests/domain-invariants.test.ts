@@ -565,6 +565,25 @@ test('offline queue catalog sync cache skips duplicate state but retries transie
   assert.equal(cache.get('shop-a', changed)?.error, 'Catalog sync requires admin or manager access');
 });
 
+
+test('installed POS checks for updates once after device authorization is ready', () => {
+  const appSource = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8');
+  assert.ok(appSource.includes('const autoCheckStarted = useRef(false);'));
+  assert.ok(appSource.includes('await desktopApi.getUpdateStatus?.()'));
+  assert.ok(appSource.includes('await refreshDesktopUpdaterCredentials()'));
+  assert.ok(appSource.includes('if (!alive || !status?.authorized || autoCheckStarted.current) return;'));
+  assert.ok(appSource.includes('const result = await desktopApi.checkForUpdates?.();'));
+  assert.ok(appSource.includes('autoCheckStarted.current = true;'));
+});
+
+test('completed-sale receipt actions use a responsive two-column layout', () => {
+  const receiptSource = readFileSync(new URL('../src/components/ReceiptModal.tsx', import.meta.url), 'utf8');
+  assert.ok(receiptSource.includes('grid grid-cols-1 sm:grid-cols-2 gap-2.5 mt-5'));
+  assert.ok(receiptSource.includes('WhatsApp bill image'));
+  assert.ok(receiptSource.includes('WhatsApp text receipt'));
+  assert.ok(!receiptSource.includes('flex flex-col sm:flex-row gap-2.5 mt-5'));
+});
+
 test('catalog sync retry budget is not reset by unrelated POS state updates', () => {
   const appSource = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8');
   assert.ok(appSource.includes('const stateRef = useRef(state);'));
