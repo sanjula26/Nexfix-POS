@@ -52,7 +52,7 @@ self.addEventListener('fetch', (event) => {
     event.respondWith((async () => {
       const cache = await caches.open(CACHE);
       try {
-        const response = await fetch(request);
+        const response = await fetch(request, { cache: 'no-cache' });
         if (response.ok) {
           try { await cache.put(INDEX_URL.href, response.clone()); } catch { /* best effort */ }
         }
@@ -78,7 +78,7 @@ self.addEventListener('fetch', (event) => {
       // Vite's content-hashed assets are immutable: reuse the exact version.
       const cached = await cache.match(request);
       if (cached) return cached;
-      const response = await fetch(request);
+      const response = await fetch(request, { cache: 'no-cache' });
       return storeSuccessfulResponse(cache, request, response);
     }
 
