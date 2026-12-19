@@ -108,6 +108,39 @@ async function resolveUpdaterShopMembership(): Promise<{ ok: boolean; shopId?: s
   return { ok: true, shopId, userId };
 }
 
+async function signInToCloudForUpdater(email: string, password: string): Promise<{ ok: boolean; error?: string }> {
+  if (!supabaseConfigured || !supabase) return { ok: false, error: 'Cloud authentication is not configured' };
+  const normalizedEmail = email.trim().toLowerCase();
+  if (!normalizedEmail || !password) return { ok: false, error: 'Enter the Cloud account email and password.' };
+
+  // This is updater-only sign-in. It deliberately does not call ensureCloudShop
+  // or setCloudShopId, because a saved shop binding is a separate data-sync
+  // authorization and must not be inferred from local business data.
+  await restoreCloudSession();
+  try { await setCloudSignOutMarker(false); }
+  catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : 'Could not clear the Cloud sign-out marker.' };
+  }
+  const { data: signInData, error: signInError } = await supabase.auth.signInWithPassword({
+    email: normalizedEmail,
+    password,
+  });
+  if (signInError || !signInData.session) {
+    return { ok: false, error: signInError?.message || 'Cloud sign-in returned no session.' };
+  }
+  const { data: verifiedData, error: verifyError } = await supabase.auth.getSession();
+  if (verifyError || !verifiedData.session
+    || verifiedData.session.user.id !== signInData.session.user.id
+    || verifiedData.session.refresh_token !== signInData.session.refresh_token) {
+    return { ok: false, error: verifyError?.message || 'Cloud session read-back did not match the signed-in account.' };
+  }
+  const persistence = await verifyCloudSessionPersistence(verifiedData.session.refresh_token);
+  if (!persistence.ok) return { ok: false, error: persistence.error || 'Cloud session was not persisted.' };
+  const recovery = await saveCloudUpdaterRecovery(verifiedData.session);
+  if (!recovery.ok) return { ok: false, error: recovery.error || 'Cloud updater recovery could not be saved.' };
+  return { ok: true };
+}
+
 // Local POS login stays authoritative and must remain non-blocking. Keep the
 // in-flight cloud sign-in promise in memory so Settings/App Updates can wait
 // for the same credentials instead of racing the background cloud login.
@@ -308,7 +341,7 @@ export async function provisionCloudUpdaterAccount(
   }
   if (!current.data.session) {
     if (!password) return { ok: false, error: 'Sign in to the existing Cloud account first.' };
-    const signIn = await signInToCloud(normalizedEmail, password);
+    const signIn = await signInToCloudForUpdater(normalizedEmail, password);
     if (!signIn.ok) return signIn;
   }
 
