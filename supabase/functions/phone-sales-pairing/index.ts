@@ -160,7 +160,7 @@ async function listPairings(req: Request, body: Record<string, unknown>) {
   if (error) return json({ ok: false, error: "Could not load paired phones." }, 500);
   return json({ ok: true, phones: (data || []).map(row => ({
     id: String(row.id),
-    state: String(row.state),
+    state: (new Date(row.expires_at).getTime() <= Date.now() && ['pending','claimed','approved'].includes(String(row.state))) || (row.session_expires_at && new Date(row.session_expires_at).getTime() <= Date.now()) ? 'expired' : String(row.state),
     label: String(row.phone_label || "Owner phone"),
     createdAt: String(row.created_at),
     expiresAt: String(row.expires_at),
