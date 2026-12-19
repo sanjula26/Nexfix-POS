@@ -965,7 +965,7 @@ export default function Settings() {
 
   return (
     <div>
-      {user?.role === 'admin' && <OwnerPhonePairingPanel shopId={phoneSalesShopId} confirmSensitiveAdmin={confirmSensitiveAdmin} />}
+      {user?.role === 'admin' && <OwnerPhonePairingPanel shopId={phoneSalesShopId} hasAdminPin={Boolean(state.settings.adminPinHash)} confirmSensitiveAdmin={confirmSensitiveAdmin} />}
       <PageHeading chip="System" chipTone="slate" title="Settings" sub={`${state.settings.shopName} · v${appVersion}`} actions={<button className="btn btn-primary" onClick={save}><CheckCircle2 size={15} /> {saved ? 'Saved!' : 'Save changes'}</button>} />
       {/* Branch UI deactivated in POS Settings — backend retained for future multi-branch. */}
       {user?.role === 'admin' && (
