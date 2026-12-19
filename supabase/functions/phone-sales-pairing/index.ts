@@ -29,8 +29,7 @@ function randomSecret() {
   return base64Url(crypto.getRandomValues(new Uint8Array(32)));
 }
 function randomVerificationCode() {
-  const bytes = crypto.getRandomValues(new Uint8Array(4));
-  const value = new DataView(bytes.buffer).getUint32(0, false) % 1_000_000;
+  const value = crypto.getRandomValues(new Uint32Array(1))[0] % 1_000_000;
   return String(value).padStart(6, '0');
 }
 function bearer(req: Request) {
