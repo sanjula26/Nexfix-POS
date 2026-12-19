@@ -566,6 +566,31 @@ test('offline queue catalog sync cache skips duplicate state but retries transie
 });
 
 
+test('private updater authorization resolves one active Admin membership without binding Cloud POS data', () => {
+  const authSource = readFileSync(new URL('../src/lib/cloudAuth.ts', import.meta.url), 'utf8');
+  const resolverStart = authSource.indexOf('async function resolveUpdaterShopMembership');
+  const resolverEnd = authSource.indexOf('// Local POS login stays authoritative', resolverStart);
+  assert.ok(resolverStart >= 0 && resolverEnd > resolverStart, 'read-only updater membership resolver should exist');
+  const resolver = authSource.slice(resolverStart, resolverEnd);
+  assert.ok(resolver.includes("from('shop_memberships')"));
+  assert.ok(resolver.includes(".eq('active', true)"));
+  assert.ok(resolver.includes("membership.role !== 'admin'"));
+  assert.ok(resolver.includes('getCloudShopId()'));
+  assert.ok(!resolver.includes('setCloudShopId('), 'updater lookup must not bind the local POS shop');
+
+  const refreshStart = authSource.indexOf('async function refreshDesktopUpdaterCredentialsInternal');
+  const refreshEnd = authSource.indexOf('let updaterRefreshPromise', refreshStart);
+  const refresh = authSource.slice(refreshStart, refreshEnd);
+  assert.ok(refresh.includes('resolveUpdaterShopMembership()'));
+  assert.ok(!refresh.includes('ensureCloudShop('));
+
+  const provisionStart = authSource.indexOf('export async function provisionCloudUpdaterAccount');
+  const provisionEnd = authSource.indexOf('if (supabase)', provisionStart);
+  const provision = authSource.slice(provisionStart, provisionEnd);
+  assert.ok(provision.includes('resolveUpdaterShopMembership()'));
+  assert.ok(!provision.includes('setCloudShopId('));
+});
+
 test('installed POS checks for updates once after device authorization is ready', () => {
   const appSource = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8');
   assert.ok(appSource.includes('const autoCheckStarted = useRef(false);'));
