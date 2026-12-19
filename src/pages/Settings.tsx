@@ -382,11 +382,15 @@ export default function Settings() {
       if (!active) return;
       setRecoveryScope(id || '');
       setRecoveryScopeReady(true);
-    }).catch(() => {
-      if (active) setRecoveryScopeReady(true);
+    }).catch(error => {
+      if (!active) return;
+      setRecoveryScope('');
+      setRecoveryKeyReady(false);
+      setRecoveryScopeReady(false);
+      setShopIdMsg(error instanceof Error ? error.message : 'Cloud-to-Drive shop identity could not be verified. Use the original Shop Backup ID before backup or restore.');
     });
     return () => { active = false; };
-  }, [user?.id]);
+  }, [user?.id, connectivity]);
   useEffect(() => {
     setRecoveryKeyReady(Boolean(recoveryScope && hasRecoveryKey(recoveryScope)));
   }, [recoveryScope]);
