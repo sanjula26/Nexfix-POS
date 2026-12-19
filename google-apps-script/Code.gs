@@ -117,25 +117,67 @@ function findShopBackupFolder(shopId) {
   var identityMatches = [];
   var legacyMatches = [];
 
-  // Folder names are presentation only. SHOP_AUTH.json is the immutable
-  // identity, so a renamed folder still resolves to the same shop.
+  // Folder names are presentation only. Prefer immutable authorization
+  // identity, then the stable Shop ID recorded in shop.json (for older
+  // installations), and use the old folder-name convention only as a
+  // Recovery-Key-gated legacy fallback.
   while (folders.hasNext()) {
     var folder = folders.next();
+    var nameMatches = folder.getName().indexOf(legacyPrefix) === 0;
     var authFiles = folder.getFilesByName(SHOP_AUTH_FILENAME);
-    if (authFiles.hasNext()) {
+    var authPresent = false;
+    var authInvalid = false;
+    var authMatch = false;
+    var authMismatch = false;
+    var authCount = 0;
+    while (authFiles.hasNext()) {
+      authPresent = true;
+      authCount++;
       var authFile = authFiles.next();
-      if (authFiles.hasNext()) throw new Error('Duplicate SHOP_AUTH.json files found in a shop folder. Restore is blocked until reviewed.');
-      var record;
-      try { record = JSON.parse(authFile.getBlob().getDataAsString()); }
-      catch (authError) { throw new Error('A shop folder has an invalid SHOP_AUTH.json record. Restore is blocked to prevent cross-shop data access.'); }
-      if (String(record.shopId || '') === normalizedShopId) {
-        if (String(record.shopPartition || '') !== partition) throw new Error('Shop folder identity mismatch. Restore is blocked.');
-        identityMatches.push(folder);
+      var authRecord;
+      try { authRecord = JSON.parse(authFile.getBlob().getDataAsString()); }
+      catch (authError) { authInvalid = true; continue; }
+      if (String(authRecord.shopId || '') === normalizedShopId) {
+        if (String(authRecord.shopPartition || '') !== partition) throw new Error('Shop folder authorization identity mismatch. Restore is blocked.');
+        authMatch = true;
+      } else if (authRecord.shopId) {
+        authMismatch = true;
       }
+    }
+
+    var metadataPresent = false;
+    var metadataMatch = false;
+    var metadataMismatch = false;
+    var metadataFiles = folder.getFilesByName(DRIVE_METADATA_FILENAME);
+    if (metadataFiles.hasNext()) {
+      metadataPresent = true;
+      var metadataFile = metadataFiles.next();
+      var metadataRecord;
+      try { metadataRecord = JSON.parse(metadataFile.getBlob().getDataAsString()); }
+      catch (metadataError) { metadataRecord = null; }
+      if (metadataRecord) {
+        var metadataShopId = String(metadataRecord.shopId || metadataRecord.shopBackupId || '');
+        if (metadataShopId === normalizedShopId) {
+          if (metadataRecord.shopPartition && String(metadataRecord.shopPartition) !== partition) throw new Error('Shop metadata identity mismatch. Restore is blocked.');
+          metadataMatch = true;
+        } else if (metadataShopId) {
+          metadataMismatch = true;
+        }
+      }
+    }
+
+    if (authMatch && metadataMismatch) throw new Error('SHOP_AUTH.json and shop.json identify different shops. Restore is blocked.');
+    if (authMatch || metadataMatch) {
+      if (authCount > 1 || (authInvalid && authPresent)) throw new Error('Shop authorization files are duplicated or invalid. Restore is blocked until reviewed.');
+      identityMatches.push(folder);
       continue;
     }
-    if (folder.getName().indexOf(legacyPrefix) === 0) legacyMatches.push(folder);
+    if (nameMatches && authPresent && (authInvalid || authMismatch)) {
+      throw new Error('A folder matching this Shop ID has an invalid or conflicting SHOP_AUTH.json record. Restore is blocked.');
+    }
+    if (nameMatches && !authPresent && !metadataPresent) legacyMatches.push(folder);
   }
+
   if (identityMatches.length > 1) throw new Error('More than one Google Drive folder is registered for this Shop ID. Restore is blocked to prevent mixing shop data.');
   if (identityMatches.length === 1) return identityMatches[0];
   if (legacyMatches.length > 1) throw new Error('More than one legacy Google Drive folder matches this Shop ID. Restore is blocked until the correct folder is verified.');
