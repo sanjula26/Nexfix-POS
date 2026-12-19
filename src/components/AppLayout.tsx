@@ -944,7 +944,7 @@ export default function AppLayout() {
             const accepted = resolveSensitiveAdmin(sensitiveCredential);
             if (!accepted) {
               setSensitiveCredential('');
-              setSensitiveError('Incorrect administrator password or PIN.');
+              setSensitiveError(/^owner phone pairing/i.test(sensitiveAdminPrompt?.reason || '') ? 'Incorrect Admin PIN.' : 'Incorrect administrator password or PIN.');
               return;
             }
             setSensitiveCredential('');
@@ -956,7 +956,7 @@ export default function AppLayout() {
             This sensitive action requires a fresh administrator credential. Your POS session will remain active.
           </div>
           <label className="mt-4 block">
-            <span className="mb-2 block text-[10px] font-bold tracking-[0.18em] text-sub">ADMIN PASSWORD OR UNLOCK PIN</span>
+            <span className="mb-2 block text-[10px] font-bold tracking-[0.18em] text-sub">{/^owner phone pairing/i.test(sensitiveAdminPrompt?.reason || '') ? 'ADMIN PIN REQUIRED' : 'ADMIN PASSWORD OR UNLOCK PIN'}</span>
             <input
               autoFocus
               type="password"
@@ -964,7 +964,7 @@ export default function AppLayout() {
               onChange={e => { setSensitiveCredential(e.target.value); setSensitiveError(''); }}
               className="input w-full"
               autoComplete="current-password"
-              placeholder="Enter admin login password or unlock PIN"
+              placeholder={/^owner phone pairing/i.test(sensitiveAdminPrompt?.reason || '') ? 'Enter Admin PIN' : 'Enter admin login password or unlock PIN'}
               disabled={sensitiveBusy}
             />
           </label>
