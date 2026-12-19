@@ -92,6 +92,7 @@ async function loadSaleChildren(table: "sale_items" | "sale_payments", columns: 
   }
 }
 async function read(req:Request) {
+  const u = new URL(req.url);
   // Owner phone sessions are sent only in Authorization headers, never in URLs.
   // Legacy query-string bearer links are intentionally no longer accepted.
   const token=bearer(req);
