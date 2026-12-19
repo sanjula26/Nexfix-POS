@@ -63,7 +63,7 @@ begin
 
   insert into public.phone_sales_pairings(shop_id,created_by,pairing_hash,state,expires_at,verification_code)
   values (p_shop_id,p_user_id,p_pairing_hash,'pending',now()+interval '5 minutes',p_verification_code)
-  returning id, public.phone_sales_pairings.expires_at into v_id,v_expires_at;
+  returning id, expires_at into v_id,v_expires_at;
   return query select v_id,v_expires_at;
 end;
 $function$;
