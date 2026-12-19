@@ -1,0 +1,90 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import vm from 'node:vm';
+
+const script = await readFile(new URL('../google-apps-script/Code.gs', import.meta.url), 'utf8');
+const mirror = await readFile(new URL('../docs/GoogleAppsScript_Code.gs', import.meta.url), 'utf8');
+const client = await readFile(new URL('../src/lib/driveSync.ts', import.meta.url), 'utf8');
+
+function iterator(items) {
+  let index = 0;
+  return { hasNext: () => index < items.length, next: () => items[index++] };
+}
+function makeFile(name, record) {
+  return { getName: () => name, getBlob: () => ({ getDataAsString: () => JSON.stringify(record) }) };
+}
+function makeFolder(name, authRecord) {
+  const auth = authRecord ? [makeFile('SHOP_AUTH.json', authRecord)] : [];
+  return {
+    getName: () => name,
+    getFilesByName: fileName => iterator(fileName === 'SHOP_AUTH.json' ? auth : []),
+  };
+}
+function loadResolver(folders) {
+  const sandbox = { console, Date, JSON, Math, String, Number, Array, Object, RegExp };
+  vm.runInNewContext(script, sandbox);
+  sandbox.shopPartitionKey = id => 'partition-' + id;
+  sandbox.getRootBackupFolder = () => ({ getFolders: () => iterator(folders) });
+  return sandbox;
+}
+
+test('deployment script and documentation mirror are byte-for-byte identical', () => {
+  assert.equal(mirror, script);
+});
+
+test('a manually renamed shop folder is resolved by immutable SHOP_AUTH identity', () => {
+  const folder = makeFolder('renamed-by-owner-or-shop-name-change', {
+    shopId: 'shop-alpha', shopPartition: 'partition-shop-alpha', proofDigest: 'not-used-here',
+  });
+  const sandbox = loadResolver([folder]);
+  assert.equal(sandbox.findShopBackupFolder('shop-alpha'), folder);
+});
+
+test('duplicate folders for the same Shop ID fail closed instead of choosing the first', () => {
+  const auth = { shopId: 'shop-alpha', shopPartition: 'partition-shop-alpha' };
+  const sandbox = loadResolver([makeFolder('one', auth), makeFolder('two', auth)]);
+  assert.throws(() => sandbox.findShopBackupFolder('shop-alpha'), /More than one Google Drive folder/);
+});
+
+test('a different shop identity is never selected by another shop folder name', () => {
+  const other = makeFolder('Shop_partition-shop-beta - Beta', {
+    shopId: 'shop-beta', shopPartition: 'partition-shop-beta',
+  });
+  const sandbox = loadResolver([other]);
+  assert.equal(sandbox.findShopBackupFolder('shop-alpha'), null);
+});
+
+test('legacy name-only folders remain discoverable for Recovery-Key-gated migration', () => {
+  const legacy = makeFolder('Shop_partition-shop-alpha - Legacy Shop', null);
+  const sandbox = loadResolver([legacy]);
+  assert.equal(sandbox.findShopBackupFolder('shop-alpha'), legacy);
+});
+
+test('backup lookup, restore, multipart part reads and verification all use the stable shop folder resolver', () => {
+  for (const fn of ['latestDriveBackup', 'getBackupPart', 'hasBackupPart', 'findCommittedBackupArtifact', 'findRecentCommittedBackupArtifact']) {
+    const start = script.indexOf('function ' + fn + '(');
+    assert.ok(start >= 0, fn + ' exists');
+    const next = script.indexOf('\nfunction ', start + 10);
+    const body = script.slice(start, next < 0 ? script.length : next);
+    assert.ok(body.includes('findShopBackupFolder('), fn + ' must resolve the folder by Shop ID');
+  }
+});
+
+test('shop metadata stores both stable IDs and the Drive folder ID in shop and recovery files', () => {
+  assert.match(script, /driveFolderId: folder\.getId\(\)/);
+  assert.match(script, /cloudShopId: metadataText\(metadata\.cloudShopId/);
+  assert.equal((script.match(/Cloud Shop ID:/g) || []).length, 2);
+  assert.match(script, /Metadata Request ID:/);
+});
+
+test('new POS metadata sync sends the Recovery Key only in a POST payload and verifies the commit', () => {
+  const start = client.indexOf('export async function syncShopMetadataToGoogleDrive(');
+  const end = client.indexOf('export async function syncToGoogleDrive(', start);
+  assert.ok(start >= 0 && end > start);
+  const body = client.slice(start, end);
+  assert.match(body, /form\.method = 'POST'/);
+  assert.match(body, /recoveryKey/);
+  assert.match(body, /action', 'verifyShopMetadata'/);
+  assert.doesNotMatch(body, /searchParams\.set\(['"]recoveryKey/);
+});
