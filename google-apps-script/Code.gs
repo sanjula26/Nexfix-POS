@@ -137,6 +137,7 @@ function findShopBackupFolder(shopId) {
       var authRecord;
       try { authRecord = JSON.parse(authFile.getBlob().getDataAsString()); }
       catch (authError) { authInvalid = true; continue; }
+      if (!authRecord.shopId || !authRecord.shopPartition) { authInvalid = true; continue; }
       if (String(authRecord.shopId || '') === normalizedShopId) {
         if (String(authRecord.shopPartition || '') !== partition) throw new Error('Shop folder authorization identity mismatch. Restore is blocked.');
         authMatch = true;
@@ -166,7 +167,7 @@ function findShopBackupFolder(shopId) {
         } else if (metadataShopId) {
           metadataMismatch = true;
         }
-      }
+      } else { metadataInvalid = true; }
     }
     var infoFiles = folder.getFilesByName('SHOP_INFO.txt');
     while (infoFiles.hasNext()) {
@@ -175,7 +176,7 @@ function findShopBackupFolder(shopId) {
       else if (infoText.indexOf('Shop Backup ID: ') >= 0) infoMismatch = true;
     }
 
-    if (authMatch && (metadataMismatch || infoMismatch)) throw new Error('SHOP_AUTH.json and shop.json identify different shops. Restore is blocked.');
+    if ((authMatch && (metadataMismatch || infoMismatch)) || (metadataMismatch && infoMatch)) throw new Error('SHOP_AUTH.json, shop.json, and SHOP_INFO.txt identify different shops. Restore is blocked.');
     if (authMatch || metadataMatch || infoMatch) {
       if (authCount > 1 || (authInvalid && authPresent)) throw new Error('Shop authorization files are duplicated or invalid. Restore is blocked until reviewed.');
       identityMatches.push(folder);
