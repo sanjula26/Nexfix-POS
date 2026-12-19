@@ -103,6 +103,10 @@ test('shop metadata stores both stable IDs and the Drive folder ID in shop and r
   assert.equal((script.match(/Cloud Shop ID:/g) || []).length, 2);
   assert.match(script, /Metadata Request ID:/);
   assert.match(script, /contents\.action === 'updateShopMetadata'/);
+  const metadataStart = script.indexOf('function updateShopMetadataFromPayload(');
+  const metadataEnd = script.indexOf('function backupStateToDrive(', metadataStart);
+  assert.ok(metadataStart >= 0 && metadataEnd > metadataStart);
+  assert.match(script.slice(metadataStart, metadataEnd), /getShopBackupSubfolder\(shopFolder, true\)/);
   const legacyGetStart = script.indexOf("if (p.action === 'updateShopMetadata')");
   const verifyStart = script.indexOf("if (p.action === 'verifyShopMetadata')", legacyGetStart);
   assert.ok(legacyGetStart >= 0 && verifyStart > legacyGetStart);
