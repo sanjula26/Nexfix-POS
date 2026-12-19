@@ -95,11 +95,12 @@ async function resolveAuthorizedBackupShopId(): Promise<string> {
   const cloud = await ensureCloudShop('Nexfix Shop');
   if (cloud.ok && cloud.shopId) {
     const cloudShopId = String(cloud.shopId).trim();
-    const mappedDriveShopId = await getCloudDriveBackupShopId(cloudShopId);
-    if (mappedDriveShopId) {
-      const savedMapping = setExistingDriveShopId(mappedDriveShopId, false);
+    const mapping = await getCloudDriveBackupShopId(cloudShopId);
+    if (!mapping.ok) throw new Error(mapping.error || 'Cloud-to-Drive shop identity could not be verified.');
+    if (mapping.shopId) {
+      const savedMapping = setExistingDriveShopId(mapping.shopId, false);
       if (!savedMapping.ok) throw new Error(savedMapping.error || 'Could not save the Cloud-linked Drive Shop ID.');
-      return mappedDriveShopId;
+      return mapping.shopId;
     }
     return cloudShopId;
   }
