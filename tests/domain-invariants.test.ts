@@ -91,6 +91,43 @@ test('Cloud queue preflight blocks malformed or unscoped Sale/GRN before any flu
   );
 });
 
+
+test('all queued Cloud mutations require the original shop and user scope before replay', () => {
+  const scope = { shopId: 'shop-a', userId: 'user-a' };
+  const cloudTypes = [
+    'return_create', 'sale_reversal_request', 'sale_reversal_approve',
+    'sale_reversal_reject', 'repair_delivery', 'branch_stock_adjustment',
+    'inventory_units_add', 'inventory_unit_delete',
+  ];
+  const offlineSource = readFileSync(new URL('../src/lib/offline.ts', import.meta.url), 'utf8');
+  for (const producer of [
+    'queueBranchStockAdjustment', 'queueInventoryUnitsAdd', 'queueInventoryUnitDelete',
+    'queueRepairDelivery', 'queueReturnCreate', 'queueSaleReversalRequest',
+    'queueSaleReversalApproval', 'queueSaleReversalRejection',
+  ]) {
+    const start = offlineSource.indexOf(`export async function ${producer}`);
+    const next = offlineSource.indexOf('export async function ', start + 1);
+    const body = offlineSource.slice(start, next < 0 ? undefined : next);
+    assert.ok(start >= 0 && body.includes('cloudScope:getCloudActivityScope()||undefined'),
+      `${producer} must preserve the original Cloud shop/user scope`);
+  }
+  const scoped = cloudTypes.map((type, index) => ({
+    id: `op:${index}`, type, payload: JSON.stringify({ cloudScope: scope }),
+  }));
+  assert.equal(findUnsafeCloudRecordQueueEntry(scoped, scope), null);
+  assert.deepEqual(
+    findUnsafeCloudRecordQueueEntry([
+      ...scoped,
+      { id: 'op:legacy', type: 'repair_delivery', payload: JSON.stringify({ repairId: 'repair-1' }) },
+    ], scope),
+    { opId: 'op:legacy', recordType: 'repair_delivery', reason: 'missing_cloud_scope' },
+  );
+  assert.deepEqual(
+    findUnsafeCloudRecordQueueEntry(scoped, { shopId: 'shop-b', userId: 'user-a' }),
+    { opId: 'op:0', recordType: 'return_create', reason: 'cloud_scope_mismatch' },
+  );
+});
+
 test('offline flush runs whole-queue safety preflight before loading state or calling Cloud', () => {
   const source = readFileSync(new URL('../src/lib/offline.ts', import.meta.url), 'utf8');
   const preflight = source.indexOf('findUnsafeCloudRecordQueueEntry(ops, getCloudActivityScope())');
@@ -98,7 +135,7 @@ test('offline flush runs whole-queue safety preflight before loading state or ca
   const loop = source.indexOf('for(const op of ops)', source.indexOf('export function flushSyncQueue'));
   assert.ok(preflight >= 0 && stateLoad > preflight && loop > preflight,
     'the full queue must be checked before state processing or the first queue operation');
-  assert.ok(source.includes('A pending Sale/GRN is malformed, missing its original Cloud identity, or belongs to a different Cloud account/shop'),
+  assert.ok(source.includes('A pending Cloud operation is malformed, missing its original Cloud identity, or belongs to a different Cloud account/shop'),
     'blocked queue must explain that records remain local and are not replayed');
 });
 
