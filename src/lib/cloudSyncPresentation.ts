@@ -57,8 +57,8 @@ export function deriveCloudSyncPresentation(input: CloudSyncPresentationInput): 
     return {
       phase: 'unsynced',
       badgeLabel: 'Not connected',
-      statusLabel: 'Cloud sign-in is required before data can sync',
-      title: 'No authenticated Cloud shop/user is connected. Local POS data remains on this PC.',
+      statusLabel: 'A verified Cloud shop binding is required before data can sync',
+      title: 'This PC has no verified Cloud shop binding. Local POS data remains on this PC; Cloud sign-in or Windows updater authorization alone does not reconnect the original POS shop.',
     };
   }
   if (input.syncStatus === 'conflict') {
