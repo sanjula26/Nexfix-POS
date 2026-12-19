@@ -10,6 +10,7 @@ export default function PhoneSalesPairing() {
   const location = useLocation();
   const navigate = useNavigate();
   const [code, setCode] = useState('');
+  const [timeZone, setTimeZone] = useState('Asia/Colombo');
   const [state, setState] = useState<PairState>('starting');
   const [message, setMessage] = useState('Connecting this phone to the shop…');
   const exchanging = useRef(false);
@@ -17,8 +18,14 @@ export default function PhoneSalesPairing() {
   useEffect(() => {
     let cancelled = false;
     const start = async () => {
-      const queryCode = new URLSearchParams(location.search).get('code')?.trim() || '';
+      const query = new URLSearchParams(location.search);
+      const queryCode = query.get('code')?.trim() || '';
+      const queryTimeZone = query.get('tz')?.trim() || '';
       let pairingCode = queryCode;
+      let pairingTimeZone = queryTimeZone;
+      if (!pairingTimeZone) { try { pairingTimeZone = sessionStorage.getItem('nexfix_phone_pair_timezone_v1') || ''; } catch { /* storage unavailable */ } }
+      try { new Intl.DateTimeFormat('en-US', { timeZone: pairingTimeZone || 'Asia/Colombo' }).format(); } catch { pairingTimeZone = 'Asia/Colombo'; }
+      if (!pairingTimeZone) pairingTimeZone = 'Asia/Colombo';
       if (!pairingCode) {
         try { pairingCode = sessionStorage.getItem('nexfix_phone_pair_pending_v1') || ''; } catch { /* storage unavailable */ }
       }
@@ -30,6 +37,8 @@ export default function PhoneSalesPairing() {
         return;
       }
       setCode(pairingCode);
+      setTimeZone(pairingTimeZone);
+      try { sessionStorage.setItem('nexfix_phone_pair_timezone_v1', pairingTimeZone); } catch { /* in-memory flow remains available */ }
       if (queryCode) {
         const ua = navigator.userAgent || '';
         const phoneLabel = /iPhone|iPad/i.test(ua) ? 'iPhone / iPad' : /Android/i.test(ua) ? 'Android phone' : 'Owner phone';
@@ -85,10 +94,10 @@ export default function PhoneSalesPairing() {
         setMessage(exchange?.error || exchangeError?.message || 'Could not save this phone session. Please scan a new QR.');
         return;
       }
-      try { sessionStorage.removeItem('nexfix_phone_pair_pending_v1'); } catch { /* ignore */ }
+      try { sessionStorage.removeItem('nexfix_phone_pair_pending_v1'); sessionStorage.removeItem('nexfix_phone_pair_timezone_v1'); } catch { /* ignore */ }
       setState('paired');
       setMessage('Phone connected. Opening your read-only sales view…');
-      navigate('/today', { replace: true });
+      navigate(`/today?tz=${encodeURIComponent(timeZone)}`, { replace: true });
     };
     void poll();
     const timer = window.setInterval(() => void poll(), 2000);
