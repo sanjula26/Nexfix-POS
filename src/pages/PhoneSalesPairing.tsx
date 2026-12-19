@@ -105,7 +105,7 @@ export default function PhoneSalesPairing() {
       navigate(`/today?tz=${encodeURIComponent(timeZone)}`, { replace: true });
     };
     void poll();
-    const timer = window.setInterval(() => void poll(), 2000);
+    const timer = window.setInterval(() => void poll(), 5000);
     return () => { cancelled = true; window.clearInterval(timer); };
   }, [code, state, navigate, timeZone]);
 
