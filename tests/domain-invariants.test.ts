@@ -597,7 +597,9 @@ test('installed POS checks for updates once after device authorization is ready'
   assert.ok(appSource.includes('await desktopApi.getUpdateStatus?.()'));
   assert.ok(appSource.includes('await refreshDesktopUpdaterCredentials()'));
   assert.ok(appSource.includes('if (!alive || !status?.authorized || autoCheckStarted.current) return;'));
-  assert.ok(appSource.includes('const result = await desktopApi.checkForUpdates?.();'));
+  assert.ok(appSource.includes('let result = await desktopApi.checkForUpdates?.();'));
+  assert.ok(appSource.includes('isUpdaterAuthorizationError(result.error)'));
+  assert.ok(appSource.includes('clearUpdaterCredentialsForRecovery('));
   assert.ok(appSource.includes('autoCheckStarted.current = true;'));
 });
 
