@@ -155,8 +155,10 @@ export function flushSyncQueue():Promise<{flushed:number;pending:number;synced:b
             const catalog=await syncCatalogOnce({...state,units:[]},shop.shopId);
             if(!catalog.ok) break;
           }
+          if(!isCurrentQueuedCloudScopeValid(parsed.cloudScope,shop)) break;
           const restored=await addInventoryUnitsAtomic({shopId:shop.shopId,branchId:parsed.branchId,deviceId:parsed.deviceId,units:[parsed.unit]});
           if(!restored.ok) break;
+          if(!isCurrentQueuedCloudScopeValid(parsed.cloudScope,shop)) break;
           const deleted=await deleteInventoryUnitAtomic({shopId:shop.shopId,branchId:parsed.branchId,deviceId:parsed.deviceId,unitId:parsed.unit.id});
           if(!deleted.ok) break;
           acknowledged.push(op.id); flushed++;
@@ -176,6 +178,7 @@ export function flushSyncQueue():Promise<{flushed:number;pending:number;synced:b
             const catalog=await syncCatalogOnce(bootstrapState,shop.shopId);
             if(!catalog.ok) break;
           }
+          if(!isCurrentQueuedCloudScopeValid(parsed.cloudScope,shop)) break;
           const result=await addInventoryUnitsAtomic({...parsed,shopId:shop.shopId});
           if(!result.ok) break;
           acknowledged.push(op.id); flushed++;
@@ -192,8 +195,10 @@ export function flushSyncQueue():Promise<{flushed:number;pending:number;synced:b
             const catalog=await syncCatalogOnce(bootstrapState,shop.shopId);
             if(!catalog.ok) break;
           }
+          if(!isCurrentQueuedCloudScopeValid(parsed.cloudScope,shop)) break;
           const result=await adjustBranchStockAtomic({...parsed,shopId:shop.shopId});
           if(!result.ok && result.error?.includes('Product is not synced to this cloud shop yet') && state){
+            if(!isCurrentQueuedCloudScopeValid(parsed.cloudScope,shop)) break;
             const catalog=await syncCatalogOnce(state,shop.shopId);
             if(!catalog.ok) break;
             // Catalog bootstrap already includes this local product's final stock.
@@ -449,6 +454,7 @@ export function flushSyncQueue():Promise<{flushed:number;pending:number;synced:b
           if(!shop.ok || !shop.shopId) break; if(!isCurrentQueuedCloudScopeValid(parsed.cloudScope,shop)) break;
           const resolved=await resolveSaleReturnLines({shopId:shop.shopId,saleId:parsed.input.saleId,lines:parsed.input.lines});
           if(!resolved.ok || !resolved.lines) break;
+          if(!isCurrentQueuedCloudScopeValid(parsed.cloudScope,shop)) break;
           const result=await processSaleReturnAtomic({shopId:shop.shopId,returnId:parsed.returnId,saleId:parsed.input.saleId,reason:parsed.input.reason,mode:parsed.input.mode,paymentMethod:parsed.input.paymentMethod,lines:resolved.lines});
           if(!result.ok) break;
           acknowledged.push(op.id); flushed++;
