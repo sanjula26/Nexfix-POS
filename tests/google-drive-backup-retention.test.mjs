@@ -11,8 +11,8 @@ test('Apps Script mirror stays byte-for-byte identical to deployment source', ()
 });
 
 test('Apps Script and desktop client require the same backup API version', () => {
-  assert.ok(script.includes("var VERSION = '3.3.3';"));
-  assert.ok(client.includes("const EXPECTED_GOOGLE_SCRIPT_VERSION = '3.3.3';"));
+  assert.ok(script.includes("var VERSION = '3.3.4';"));
+  assert.ok(client.includes("const EXPECTED_GOOGLE_SCRIPT_VERSION = '3.3.4';"));
 });
 
 test('new single-file and multipart restore points include their unique backup id', () => {
