@@ -14,7 +14,7 @@ test('Cloud shop metadata updates require an active admin/manager membership', (
   const body = cloud.slice(start, end);
   assert.match(body, /from\('shop_memberships'\)/);
   assert.match(body, /membership\.role !== 'admin' && membership\.role !== 'manager'/);
-  assert.match(body, /from\('shops'\)\.update\(updates\)/);
+  assert.match(body, /from\('shops'\)\s*\.update\(updates\)/);
   assert.match(body, /\.eq\('id', resolved\.shopId\)/);
   assert.match(body, /\.select\('id,name/);
   assert.match(body, /read-back verification did not match/);
