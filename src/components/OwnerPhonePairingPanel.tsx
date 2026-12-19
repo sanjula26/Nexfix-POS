@@ -7,6 +7,7 @@ type PhonePairing = {
   id: string;
   state: string;
   label: string;
+  verificationCode: string;
   createdAt: string;
   expiresAt: string;
   approvedAt: string | null;
@@ -14,7 +15,7 @@ type PhonePairing = {
   lastUsedAt: string | null;
   revokedAt: string | null;
 };
-type QrRequest = { pairingId: string; expiresAt: string; pairUrl: string; qrDataUrl: string };
+type QrRequest = { pairingId: string; expiresAt: string; pairUrl: string; qrDataUrl: string; verificationCode: string };
 
 export default function OwnerPhonePairingPanel({
   shopId,
@@ -62,7 +63,7 @@ export default function OwnerPhonePairingPanel({
         body: { shopId, timeZone },
         headers: { 'x-nexfix-action': 'pair-create' },
       });
-      if (error || !data?.ok || typeof data.qrDataUrl !== 'string' || typeof data.pairUrl !== 'string') {
+      if (error || !data?.ok || typeof data.qrDataUrl !== 'string' || typeof data.pairUrl !== 'string' || typeof data.verificationCode !== 'string') {
         throw new Error(data?.error || error?.message || 'Could not generate the QR request.');
       }
       setQr({
@@ -70,6 +71,7 @@ export default function OwnerPhonePairingPanel({
         expiresAt: String(data.expiresAt),
         pairUrl: String(data.pairUrl),
         qrDataUrl: String(data.qrDataUrl),
+        verificationCode: String(data.verificationCode),
       });
       setMessage('New QR created. Any previous pending QR request for this shop is now invalid.');
       setRefreshKey(value => value + 1);
@@ -162,6 +164,8 @@ export default function OwnerPhonePairingPanel({
           <img src={qr.qrDataUrl} alt="Temporary owner phone pairing QR code" width={220} height={220} className="h-[220px] w-[220px] rounded-xl bg-white p-2" />
           <div className="min-w-0 flex-1 text-center sm:text-left">
             <div className="flex items-center justify-center gap-2 text-sm font-bold text-ink sm:justify-start"><Clock3 size={15} /> QR expires</div>
+            <div className="mt-3 text-xs font-bold text-sub">Compare this code with the phone screen</div>
+            <div className="mt-1 font-mono text-2xl font-black tracking-[0.25em] text-violet-600">{qr.verificationCode}</div>
             <p className="mt-1 text-xs text-sub">{new Date(qr.expiresAt).toLocaleString()}</p>
             <p className="mt-3 text-xs leading-relaxed text-sub">Phone එකෙන් camera එක open කරලා මේ QR එක scan කරන්න. Expire වුණොත් නැවත Generate New QR ඔබන්න. අලුත් QR එකක් හදන විට පරණ pending QR එක අවලංගු වෙනවා.</p>
             <button type="button" onClick={() => void copyPairUrl()} className="btn btn-soft mt-3 min-h-10"><Copy size={14} /> Copy temporary link</button>
@@ -174,7 +178,7 @@ export default function OwnerPhonePairingPanel({
           <div className="mb-2 flex items-center gap-2 text-xs font-black text-ink"><Smartphone size={15} /> Waiting for owner approval</div>
           {pendingPhones.map(phone => (
             <div key={phone.id} className="flex flex-wrap items-center justify-between gap-2 border-t border-line py-3 first:border-0">
-              <div><div className="text-sm font-bold text-ink">{phone.label}</div><div className="text-[11px] text-sub">Scanned {new Date(phone.createdAt).toLocaleString()}</div></div>
+              <div><div className="text-sm font-bold text-ink">{phone.label}</div><div className="text-[11px] text-sub">Scanned {new Date(phone.createdAt).toLocaleString()}</div><div className="mt-1 text-xs font-bold text-violet-600">Check code: <span className="font-mono text-sm tracking-widest">{phone.verificationCode}</span></div></div>
               <div className="flex gap-2">
                 <button type="button" disabled={busy} onClick={() => void approvePhone(phone)} className="btn btn-primary min-h-10"><ShieldCheck size={14} /> Approve</button>
                 <button type="button" disabled={busy} onClick={() => void revokePhone(phone)} className="btn btn-danger-soft min-h-10"><XCircle size={14} /> Reject</button>
