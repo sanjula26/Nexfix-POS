@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { filterPhoneSales } from '../src/lib/phoneSalesFilters.ts';
+import { buildPhoneSalesCsv } from '../src/lib/phoneSalesExport.ts';
 import type { Sale } from '../src/lib/types.ts';
 
 function makeSale(overrides: Partial<Sale> = {}): Sale {
@@ -74,8 +75,6 @@ test('combined filters narrow results without mutating the source list', () => {
   assert.deepEqual(filterPhoneSales(sales, '   ').map((sale) => sale.id), ['match', 'wrong-payment', 'wrong-status']);
 });
 
-
-import { buildPhoneSalesCsv } from '../src/lib/phoneSalesExport.ts';
 
 test('phone sales CSV quotes fields, preserves numeric totals and includes UTF-8 BOM', () => {
   const sale = makeSale({
