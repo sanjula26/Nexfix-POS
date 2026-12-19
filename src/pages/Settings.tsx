@@ -7,7 +7,7 @@ import {
 import { usePOS } from '../lib/store';
 import { Modal, Field, PageHeading, Badge, Toggle } from '../components/ui';
 import {
-  isGoogleSyncEnabled, getGoogleScriptUrl, fetchLatestGoogleBackup, getLocalShopId, getDriveShopId, setExistingDriveShopId as saveExistingDriveShopId, adoptBackupShopId, syncShopMetadataToGoogleDrive,
+  isGoogleSyncEnabled, getGoogleScriptUrl, fetchLatestGoogleBackup, getLocalShopId, getDriveShopId, resolveDriveShopId, setExistingDriveShopId as saveExistingDriveShopId, adoptBackupShopId, syncShopMetadataToGoogleDrive,
 } from '../lib/driveSync';
 import { clearRecoveryKey, decryptBackupEnvelope, getBackupSecurityMessage, getRecoveryKey, hasRecoveryKey, isEncryptedBackupEnvelope, setRecoveryKey, sha256Hex } from '../lib/backupCrypto';
 import { applyBackupRestore } from '../lib/restore';
@@ -34,7 +34,8 @@ export default function Settings() {
   const [phoneLinkMsg, setPhoneLinkMsg] = useState('');
   const [autoHours, setAutoHours] = useState(backupMeta.autoBackupHours ?? 6);
   const gEnabled = isGoogleSyncEnabled();
-  const recoveryScope = getDriveShopId() || getCloudShopId() || '';
+  const [recoveryScope, setRecoveryScope] = useState(() => getDriveShopId() || getCloudShopId() || '');
+  const [recoveryScopeReady, setRecoveryScopeReady] = useState(false);
   const [gMsg, setGMsg] = useState('');
   const [gRestoreBusy, setGRestoreBusy] = useState(false);
   const [confirmGoogleRestore, setConfirmGoogleRestore] = useState<{
@@ -374,6 +375,25 @@ export default function Settings() {
   const [recoveryKeyInput, setRecoveryKeyInput] = useState('');
   const [recoveryKeyMsg, setRecoveryKeyMsg] = useState('');
   const [recoveryKeyReady, setRecoveryKeyReady] = useState(() => hasRecoveryKey(recoveryScope));
+  useEffect(() => {
+    let active = true;
+    setRecoveryScopeReady(false);
+    void resolveDriveShopId().then(id => {
+      if (!active) return;
+      setRecoveryScope(id || '');
+      setRecoveryScopeReady(true);
+    }).catch(error => {
+      if (!active) return;
+      setRecoveryScope('');
+      setRecoveryKeyReady(false);
+      setRecoveryScopeReady(false);
+      setShopIdMsg(error instanceof Error ? error.message : 'Cloud-to-Drive shop identity could not be verified. Use the original Shop Backup ID before backup or restore.');
+    });
+    return () => { active = false; };
+  }, [user?.id, connectivity]);
+  useEffect(() => {
+    setRecoveryKeyReady(Boolean(recoveryScope && hasRecoveryKey(recoveryScope)));
+  }, [recoveryScope]);
   const [recoveryKeyCopied, setRecoveryKeyCopied] = useState(false);
   const recoveryKeyFileRef = useRef<HTMLInputElement>(null);
   const [saved, setSaved] = useState(false);
@@ -691,6 +711,9 @@ export default function Settings() {
     }
     const id = getLocalShopId();
     setDriveShopId(id);
+    setRecoveryScope(id);
+    setRecoveryScopeReady(true);
+    setRecoveryKeyReady(hasRecoveryKey(id));
     setExistingDriveShopId('');
     setShopIdMsg('Existing Shop Backup ID saved. This browser will use that shop partition for Google Drive backup and restore.');
   };
@@ -760,6 +783,8 @@ export default function Settings() {
         if (typeof shopId !== 'string' || !shopId.trim()) throw new Error('Backup does not contain a valid Shop Backup ID.');
         const result = adoptBackupShopId(shopId);
         if (!result.ok) throw new Error(result.error || 'Could not connect this PC to the backup shop.');
+        setRecoveryScope(shopId.trim());
+        setRecoveryScopeReady(true);
       };
       const rollbackImportedRecoveryKey = (error: unknown): never => {
         if (importedRecoveryKey && importedRecoveryKeyApplied && importedRecoveryKey !== previousRecoveryKey) {
@@ -898,6 +923,8 @@ export default function Settings() {
           throw new Error(idResult.error || 'Invalid Shop Backup ID in RECOVERY_KEY.txt.');
         }
         setDriveShopId(scope);
+        setRecoveryScope(scope);
+        setRecoveryScopeReady(true);
       }
       setRecoveryKeyReady(true);
       setRecoveryKeyMsg(
@@ -941,6 +968,7 @@ export default function Settings() {
   const requestGoogleRestore = async () => {
     if (!user || user.role !== 'admin') return setGMsg('Cloud restore requires admin access');
     if (!gEnabled) return setGMsg('Google Drive backup is not available in this build');
+    if (!recoveryScopeReady) return setGMsg('Checking this shop\'s Cloud-to-Drive folder identity. Please wait a moment.');
     if (connectivity !== 'online') return setGMsg('Google restore requires an online connection');
     if (!getGoogleScriptUrl()) return setGMsg('Central Google Drive backup is not configured');
     if (!hasRecoveryKey(recoveryScope)) return setGMsg('Recovery Key is required for automatic encrypted restore. Paste the Recovery Key from RECOVERY_KEY.txt in the Shop Backup Identity section first.');
@@ -1271,6 +1299,7 @@ export default function Settings() {
               Encryption is automatic. You do not need to enter or unlock a passphrase for normal backups.
             </div>
             <Field label="Recovery Key" hint="Generated automatically on the first Google backup. Keep a private copy outside the PC.">
+              {!recoveryScopeReady && <p className="text-[11px] text-amber-600 mb-2">Checking this shop's Cloud-to-Drive identity before loading its Recovery Key…</p>}
               <div className="flex gap-2">
                 <input type="text" className="input flex-1 font-mono text-xs" value={getRecoveryKey(recoveryScope)} readOnly placeholder="Will be generated automatically on first backup" />
                 <button type="button" className="btn btn-soft shrink-0" disabled={!getRecoveryKey(recoveryScope)} onClick={async () => {
@@ -1291,7 +1320,7 @@ export default function Settings() {
               <Field label="Use existing Recovery Key" hint="Use this after replacing/reinstalling Windows. Paste the key from RECOVERY_KEY.txt or your saved copy.">
                 <div className="flex gap-2">
                   <input type="text" className="input flex-1 font-mono text-xs" value={recoveryKeyInput} onChange={e => { setRecoveryKeyInput(e.target.value.trim()); setRecoveryKeyMsg(''); }} placeholder="Paste the existing Recovery Key" maxLength={64} />
-                  <button type="button" className="btn btn-primary shrink-0" disabled={!recoveryKeyInput} onClick={async () => {
+                  <button type="button" className="btn btn-primary shrink-0" disabled={!recoveryScopeReady || !recoveryKeyInput} onClick={async () => {
                     if (!(await confirmSensitiveAdmin('Recovery Key reconnect'))) { setRecoveryKeyMsg('Administrator confirmation cancelled.'); return; }
                     const result = setRecoveryKey(recoveryKeyInput, recoveryScope);
                     if (!result.ok) { setRecoveryKeyMsg(result.error || 'Invalid Recovery Key'); return; }
@@ -1326,7 +1355,7 @@ export default function Settings() {
                 </div>
               </Field>
             </div>
-            {shopIdMsg && <p className="text-[12px] font-medium mt-3 text-emerald-500">{shopIdMsg}</p>}
+            {shopIdMsg && <p className={`text-[12px] font-medium mt-3 ${/could not|invalid|failed|not available|blocked|error/i.test(shopIdMsg) ? 'text-red-500' : 'text-emerald-500'}`}>{shopIdMsg}</p>}
           </div>
 
           <div className="card p-6">
@@ -1381,7 +1410,7 @@ export default function Settings() {
 
           {user?.role === 'admin' && <div className="card p-6 border border-rose-500/25"><h3 className="font-bold text-rose-600 dark:text-rose-400 flex items-center gap-2 mb-2"><span className="w-8 h-8 rounded-lg bg-rose-500/10 text-rose-500 flex items-center justify-center"><RotateCcw size={15} /></span>Danger Zone</h3><p className="text-xs text-faint mb-4">Clear the current local dataset and restore the demo dataset. This action replaces local POS records and cannot be undone.</p><button className="btn btn-danger-soft" onClick={() => setConfirmReset(true)}><RotateCcw size={15} /> Clear Demo Data</button></div>}
 
-          <div className="card p-6"><h3 className="font-bold text-ink flex items-center gap-2 mb-2"><span className="w-8 h-8 rounded-lg bg-emerald-500/10 text-emerald-600 flex items-center justify-center"><Cloud size={15} /></span>Google Drive Backup</h3><p className="text-xs text-faint mb-3">Automatic Google Drive backup is centrally managed. The POS sends each shop's backup to its own isolated folder; shop users do not need to configure a Google URL.</p><div className={`flex items-center gap-2 text-[12px] font-semibold mb-3 ${autoHours > 0 ? 'text-emerald-600' : 'text-slate-500 dark:text-slate-400'}`}>{autoHours > 0 ? <><CheckCircle2 size={15} /> Automatic backup is enabled</> : <>Automatic backup is disabled</>}</div>{!recoveryKeyReady && <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-3 text-[12px] font-semibold text-amber-700 dark:text-amber-300 mb-3">The first encrypted Google backup will generate the Recovery Key automatically. On a replacement PC, paste the saved Recovery Key before restoring.</div>}<div className="flex flex-wrap gap-2 mt-3">{user?.role === 'admin' && <><button type="button" className="btn btn-primary" disabled={!gEnabled || connectivity !== 'online' || gRestoreBusy} onClick={runGoogleBackupNow}><Cloud size={15} /> {gRestoreBusy ? 'Uploading / confirming…' : 'Backup now to Google Drive'}</button><button type="button" className="btn btn-soft" disabled={!gEnabled || connectivity !== 'online' || gRestoreBusy} onClick={requestGoogleRestore}><RotateCcw size={15} /> {gRestoreBusy ? 'Working…' : 'Restore latest Google backup'}</button></>}</div>{gMsg && <p className={`text-[13px] font-medium mt-3 ${/failed|unauthorized|outdated|invalid|missing|requires|could not|timed out|error|mismatch|not configured|not found|access|retry/i.test(gMsg) ? 'text-rose-500' : 'text-emerald-500'}`}>{gMsg}</p>}<p className="text-[11px] text-faint mt-3">If Windows is damaged or this POS is moved to a new PC, first use the existing Shop Backup ID above to reconnect to the same shop, then paste the Recovery Key from RECOVERY_KEY.txt and restore the latest encrypted backup.</p></div>
+          <div className="card p-6"><h3 className="font-bold text-ink flex items-center gap-2 mb-2"><span className="w-8 h-8 rounded-lg bg-emerald-500/10 text-emerald-600 flex items-center justify-center"><Cloud size={15} /></span>Google Drive Backup</h3><p className="text-xs text-faint mb-3">Automatic Google Drive backup is centrally managed. The POS sends each shop's backup to its own isolated folder; shop users do not need to configure a Google URL.</p><div className={`flex items-center gap-2 text-[12px] font-semibold mb-3 ${autoHours > 0 ? 'text-emerald-600' : 'text-slate-500 dark:text-slate-400'}`}>{autoHours > 0 ? <><CheckCircle2 size={15} /> Automatic backup is enabled</> : <>Automatic backup is disabled</>}</div>{!recoveryKeyReady && <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-3 text-[12px] font-semibold text-amber-700 dark:text-amber-300 mb-3">The first encrypted Google backup will generate the Recovery Key automatically. On a replacement PC, paste the saved Recovery Key before restoring.</div>}<div className="flex flex-wrap gap-2 mt-3">{user?.role === 'admin' && <><button type="button" className="btn btn-primary" disabled={!gEnabled || !recoveryScopeReady || connectivity !== 'online' || gRestoreBusy} onClick={runGoogleBackupNow}><Cloud size={15} /> {gRestoreBusy ? 'Uploading / confirming…' : 'Backup now to Google Drive'}</button><button type="button" className="btn btn-soft" disabled={!gEnabled || !recoveryScopeReady || connectivity !== 'online' || gRestoreBusy} onClick={requestGoogleRestore}><RotateCcw size={15} /> {gRestoreBusy ? 'Working…' : 'Restore latest Google backup'}</button></>}</div>{gMsg && <p className={`text-[13px] font-medium mt-3 ${/failed|unauthorized|outdated|invalid|missing|requires|could not|timed out|error|mismatch|not configured|not found|access|retry/i.test(gMsg) ? 'text-rose-500' : 'text-emerald-500'}`}>{gMsg}</p>}<p className="text-[11px] text-faint mt-3">If Windows is damaged or this POS is moved to a new PC, first use the existing Shop Backup ID above to reconnect to the same shop, then paste the Recovery Key from RECOVERY_KEY.txt and restore the latest encrypted backup.</p></div>
           <div className="card p-6"><h3 className="font-bold text-ink flex items-center gap-2 mb-3"><span className="w-8 h-8 rounded-lg bg-amber-500/10 text-amber-500 flex items-center justify-center"><ReceiptText size={15} /></span>Receipt Identity</h3><div className="flex flex-wrap gap-2"><Badge tone="violet">{form.shopName}</Badge><Badge tone="slate">{form.phone}</Badge><Badge tone="slate">{form.email}</Badge><Badge tone="amber">{form.exchangeDays}-day exchange policy</Badge></div><p className="text-xs text-faint mt-3">These print on every bill and price tag sheet.</p></div>
       </div>
 
