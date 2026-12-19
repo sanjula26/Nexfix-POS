@@ -1,5 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { shouldRefreshPhoneSalesTokenActivity } from "../_shared/phone-sales-token-activity.ts";
 
 const URL = Deno.env.get("SUPABASE_URL")!;
 const SECRET_KEYS = JSON.parse(Deno.env.get("SUPABASE_SECRET_KEYS") || "{}");
@@ -93,9 +94,21 @@ async function loadSaleChildren(table: "sale_items" | "sale_payments", columns: 
 async function read(req:Request) {
   const u=new URL(req.url), token=(u.searchParams.get("token")||"").trim();
   if(token.length<32)return json({ok:false,error:"Invalid phone sales link"},401);
-  const hash=await sha256(token), {data:g}=await admin.from("phone_sales_tokens").select("id,shop_id,device_id,expires_at,revoked_at").eq("token_hash",hash).maybeSingle();
+  const hash=await sha256(token), {data:g}=await admin.from("phone_sales_tokens").select("id,shop_id,device_id,expires_at,revoked_at,last_used_at").eq("token_hash",hash).maybeSingle();
   if(!g||g.revoked_at||(g.expires_at&&new Date(g.expires_at).getTime()<=Date.now()))return json({ok:false,error:"This phone sales link is expired or revoked"},401);
-  await admin.from("phone_sales_tokens").update({last_used_at:new Date().toISOString()}).eq("id",g.id);
+  // last_used_at is audit telemetry, not an authorization signal. Persist it at
+  // most once per 15 minutes per active token instead of writing on every read.
+  if(shouldRefreshPhoneSalesTokenActivity(g.last_used_at)) {
+    const activityTimestamp = new Date().toISOString();
+    let activityUpdate = admin.from("phone_sales_tokens")
+      .update({last_used_at:activityTimestamp})
+      .eq("id",g.id);
+    // Compare-and-set prevents concurrent reads from all writing the same stale timestamp.
+    activityUpdate = g.last_used_at
+      ? activityUpdate.eq("last_used_at",g.last_used_at)
+      : activityUpdate.is("last_used_at",null);
+    await activityUpdate;
+  }
   const requestedDate=(u.searchParams.get("date")||"").trim();
   const date=validBusinessDate(requestedDate)?requestedDate:businessToday();
   const requestedLimit=Number(u.searchParams.get("limit")||200);
