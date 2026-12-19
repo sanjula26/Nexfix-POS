@@ -1155,8 +1155,11 @@ test('cloud sync details explain local queue, confirmed transfers, issues and sa
   assert.ok(layoutSource.includes('aria-expanded={cloudDetailsOpen}'));
   assert.ok(layoutSource.includes('aria-controls="nexfix-cloud-sync-details"'));
   const cloudStatusSource = readFileSync(new URL('../src/lib/cloudSyncPresentation.ts', import.meta.url), 'utf8');
-  assert.ok(cloudStatusSource.includes('Updates are saved on this PC and waiting to sync'));
-  assert.ok(layoutSource.includes("These updates are stored in this PC's local queue and are waiting for cloud confirmation."));
+  assert.ok(cloudStatusSource.includes('Device queue has updates waiting for Cloud confirmation'));
+  assert.ok(layoutSource.includes('Waiting on this PC'));
+  assert.ok(layoutSource.includes('This is the full local queue on this PC, not only the currently selected Cloud shop.'));
+  assert.ok(layoutSource.includes('sign in to its original account before retrying'));
+  assert.ok(layoutSource.includes('The queue is kept and is never reassigned.'));
   assert.ok(layoutSource.includes('Last successful transfer'));
   assert.ok(layoutSource.includes('Latest issue:'));
   assert.ok(layoutSource.includes('The Internet indicator does not guarantee the cloud server is reachable.'));
