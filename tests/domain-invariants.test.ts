@@ -721,7 +721,7 @@ test('Cloud shop binding recovery is gated by server device proof and does not o
   assert.ok(cloudSource.includes(".is('revoked_at', null)"));
   assert.ok(cloudSource.includes('evaluateCloudShopBindingRecovery({'));
   assert.ok(cloudSource.includes('pendingOperationCount: pendingOperations.length'));
-  assert.ok(cloudSource.includes('local.setItem(REV_KEY, String(decision.revision))'));
+  assert.ok(cloudSource.includes('local.setItem(REV_KEY, String(finalDecision.revision))'));
   assert.ok(cloudSource.includes('local.setItem(hydratedKey, \'1\')'));
   assert.ok(cloudSource.includes('setCloudShopId(decision.shopId)'));
 
