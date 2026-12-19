@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useState, type Dispatch, type SetStateAction } from 'react';
-import { ArrowLeft, LogOut, ReceiptText, WalletCards, Banknote, CreditCard, Smartphone, ChevronDown, ChevronUp, RefreshCw, Search } from 'lucide-react';
+import { ArrowLeft, LogOut, ReceiptText, WalletCards, Banknote, CreditCard, Smartphone, ChevronDown, ChevronUp, RefreshCw, Search, Download } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { usePOS } from '../lib/store';
-import { fmtRs, fmtDateTime, dkey, salePaymentLabel } from '../lib/utils';
+import { fmtRs, fmtDateTime, dkey, salePaymentLabel, downloadFile } from '../lib/utils';
 import { downloadStateSnapshot, getCloudShopId, setCloudShopId } from '../lib/cloudSync';
 import { supabase, supabaseConfigured } from '../lib/supabase';
 import type { POSState, Sale } from '../lib/types';
 import { getMachineIdentity } from '../lib/machine';
 import { filterPhoneSales, type PhoneSalesPaymentFilter, type PhoneSalesStatusFilter } from '../lib/phoneSalesFilters';
+import { buildPhoneSalesCsv } from '../lib/phoneSalesExport';
 
 function dateKeyInTimeZone(date: Date, timeZone: string): string {
   if (!timeZone) return dkey(date);
@@ -387,6 +388,14 @@ export default function MobileTodaySales() {
     [sales, salesSearch, paymentFilter, statusFilter],
   );
   const hasSalesFilters = salesSearch.trim().length > 0 || paymentFilter !== 'all' || statusFilter !== 'all';
+  const exportSalesCsv = () => {
+    if (!visibleSales.length) return;
+    downloadFile(
+      `nexfix-phone-sales-${selectedDate}.csv`,
+      buildPhoneSalesCsv(visibleSales),
+      'text/csv;charset=utf-8',
+    );
+  };
 
   const completed = sales.filter(s => s.status !== 'refunded' && s.status !== 'reversed');
   const revenue = completed.reduce((sum, s) => sum + s.total, 0);
@@ -462,9 +471,14 @@ export default function MobileTodaySales() {
               <div className="text-xs font-bold uppercase tracking-wide text-sub">Data source</div>
               <div className="mt-1 text-sm font-extrabold">{requestedToken ? 'Secure authorized phone sales' : usingCloud ? 'Cloud-synced shop data' : cloudUnavailable ? 'Cloud data unavailable' : 'Local data'}</div>
             </div>
-            <button type="button" onClick={refreshCloudSales} disabled={remoteLoading} className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-line bg-raised px-3 text-xs font-bold text-ink disabled:opacity-50">
-              <RefreshCw size={14} className={remoteLoading ? 'animate-spin' : ''} /> Refresh
-            </button>
+            <div className="flex items-center gap-2">
+              <button type="button" onClick={exportSalesCsv} disabled={!visibleSales.length} className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-line bg-raised px-3 text-xs font-bold text-ink disabled:opacity-50">
+                <Download size={14} /> Export CSV
+              </button>
+              <button type="button" onClick={refreshCloudSales} disabled={remoteLoading} className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-line bg-raised px-3 text-xs font-bold text-ink disabled:opacity-50">
+                <RefreshCw size={14} className={remoteLoading ? 'animate-spin' : ''} /> Refresh
+              </button>
+            </div>
           </div>
           {remoteError && <p className="mt-2 text-xs leading-relaxed text-amber-700">{remoteError}</p>}
           {cloudUnavailable && <p className="mt-2 text-[11px] leading-relaxed text-sub">Cloud mode is enabled, so local PC data is not substituted for the shop snapshot.</p>}
