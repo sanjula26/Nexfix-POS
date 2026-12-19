@@ -68,6 +68,14 @@ values
   true
 );
 
+-- pos_devices references the legacy POS shop registry as well as the newer shops table.
+-- Seed that registry explicitly for this isolated synthetic shop.
+insert into public.pos_shops (shop_id, created_by)
+values (
+  'a6200000-0000-4000-8000-000000000001',
+  'a6100000-0000-4000-8000-000000000001'
+);
+
 insert into public.branches (id, shop_id, name, code, active, is_default)
 values
 (
