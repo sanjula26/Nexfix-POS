@@ -885,6 +885,7 @@ function updateShopMetadataFromPayload(contents, shopId, requestId) {
   if (!shopFolder) throw new Error('Shop backup authorization failed');
   var shopName = sanitizeDriveName(metadata.shopName || 'Shop');
   shopFolder = getShopBackupFolder(shopId, shopName, true);
+  getShopBackupSubfolder(shopFolder, true);
   var committedMetadata = Object.assign({}, metadata, {
     shopId: shopId,
     shopPartition: shopPartitionKey(shopId),
