@@ -9,7 +9,7 @@ const admin = createClient(URL, SECRET, { auth: { persistSession: false } });
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, apikey, content-type, x-nexfix-action",
+  "Access-Control-Allow-Headers": "authorization, apikey, content-type, x-client-info, x-nexfix-action",
   "Access-Control-Allow-Methods": "POST,OPTIONS",
   "Content-Type": "application/json",
 };
