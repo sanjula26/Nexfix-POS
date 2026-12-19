@@ -300,7 +300,33 @@ export async function ensureCloudShop(shopName = 'Nexfix Shop'): Promise<{ ok: b
  * database's shop-admin RLS policy). This is a small metadata write, not a
  * full POS snapshot, so it does not upload transaction history or images.
  */
-export async function syncCloudShopMetadata(state: POSState): Promise<{ ok: boolean; skipped?: boolean; error?: string }> {
+export async function getCloudDriveBackupShopId(expectedCloudShopId?: string): Promise<string> {
+  if (!supabaseConfigured || !supabase) return '';
+  const resolved = await ensureCloudShop();
+  if (!resolved.ok || !resolved.shopId) return '';
+  if (expectedCloudShopId && resolved.shopId !== expectedCloudShopId) return '';
+  const { data, error } = await supabase.from('shops').select('settings').eq('id', resolved.shopId).maybeSingle();
+  if (error || !data) return '';
+  const root = data.settings && typeof data.settings === 'object' && !Array.isArray(data.settings)
+    ? data.settings as Record<string, unknown>
+    : {};
+  const nexfix = root.nexfix_pos && typeof root.nexfix_pos === 'object' && !Array.isArray(root.nexfix_pos)
+    ? root.nexfix_pos as Record<string, unknown>
+    : {};
+  const value = String(nexfix.drive_backup_shop_id || '').trim();
+  return /^[A-Za-z0-9._:-]{1,100}$/.test(value) ? value : '';
+}
+
+/**
+ * Keep the Cloud shop directory aligned with POS shop settings and persist
+ * the stable Drive Shop Backup ID in the existing shops.settings JSON. That
+ * reverse mapping lets a replacement PC resolve an older Drive identity
+ * without changing/merging the shop's historical backup partition.
+ */
+export async function syncCloudShopMetadata(
+  state: POSState,
+  driveBackupShopId = '',
+): Promise<{ ok: boolean; skipped?: boolean; error?: string }> {
   if (!supabaseConfigured || !supabase) return { ok: true, skipped: true };
   if (typeof navigator !== 'undefined' && !navigator.onLine) return { ok: false, error: 'Cloud shop metadata is waiting for an online connection.' };
 
@@ -320,6 +346,31 @@ export async function syncCloudShopMetadata(state: POSState): Promise<{ ok: bool
   if (!membership || (membership.role !== 'admin' && membership.role !== 'manager')) {
     return { ok: false, error: 'Only an active Cloud shop Admin or Manager can update shop details.' };
   }
+
+  const { data: currentShop, error: currentShopError } = await supabase
+    .from('shops')
+    .select('settings')
+    .eq('id', resolved.shopId)
+    .maybeSingle();
+  if (currentShopError || !currentShop) {
+    return { ok: false, error: currentShopError?.message || 'Cloud shop settings could not be read before update.' };
+  }
+  const existingSettings = currentShop.settings && typeof currentShop.settings === 'object' && !Array.isArray(currentShop.settings)
+    ? currentShop.settings as Record<string, unknown>
+    : {};
+  const existingNexfix = existingSettings.nexfix_pos && typeof existingSettings.nexfix_pos === 'object' && !Array.isArray(existingSettings.nexfix_pos)
+    ? existingSettings.nexfix_pos as Record<string, unknown>
+    : {};
+  const cleanDriveShopId = String(driveBackupShopId || '').trim();
+  if (cleanDriveShopId && !/^[A-Za-z0-9._:-]{1,100}$/.test(cleanDriveShopId)) {
+    return { ok: false, error: 'Drive Shop Backup ID is invalid; Cloud shop metadata was not changed.' };
+  }
+  const nexfixSettings = {
+    ...existingNexfix,
+    ...(cleanDriveShopId ? { drive_backup_shop_id: cleanDriveShopId } : {}),
+    metadata_version: 1,
+  };
+  const mergedShopSettings = { ...existingSettings, nexfix_pos: nexfixSettings };
 
   const settings = state.settings;
   const taxRate = Number(settings.taxDefault ?? 0);
@@ -348,22 +399,30 @@ export async function syncCloudShopMetadata(state: POSState): Promise<{ ok: bool
     loyalty_earn_div: pointsPerRs > 0 ? Math.max(1, Math.round(1 / pointsPerRs)) : 0,
     loyalty_point_value: pointValue,
     business_timezone: String(settings.businessTimezone || 'Asia/Colombo').trim().slice(0, 80) || 'Asia/Colombo',
+    settings: mergedShopSettings,
   };
 
   const { data: saved, error: saveError } = await supabase
     .from('shops')
     .update(updates)
     .eq('id', resolved.shopId)
-    .select('id,name,tagline,address,phone,email,receipt_footer,tax_rate,low_stock_default,exchange_days,repair_warranty_days,loyalty_earn_div,loyalty_point_value,business_timezone')
+    .select('id,name,tagline,address,phone,email,receipt_footer,tax_rate,low_stock_default,exchange_days,repair_warranty_days,loyalty_earn_div,loyalty_point_value,business_timezone,settings')
     .maybeSingle();
   if (saveError) return { ok: false, error: `Cloud shop details update failed: ${saveError.message}` };
   if (!saved || saved.id !== resolved.shopId) {
     return { ok: false, error: 'Cloud shop details were not confirmed by the database. Check the shop Admin membership and RLS policy.' };
   }
+  const savedSettings = saved.settings && typeof saved.settings === 'object' && !Array.isArray(saved.settings)
+    ? saved.settings as Record<string, unknown>
+    : {};
+  const savedNexfix = savedSettings.nexfix_pos && typeof savedSettings.nexfix_pos === 'object' && !Array.isArray(savedSettings.nexfix_pos)
+    ? savedSettings.nexfix_pos as Record<string, unknown>
+    : {};
   if (saved.name !== updates.name || Number(saved.tax_rate) !== updates.tax_rate
       || Number(saved.low_stock_default) !== updates.low_stock_default
       || Number(saved.exchange_days) !== updates.exchange_days
-      || String(saved.business_timezone || '') !== updates.business_timezone) {
+      || String(saved.business_timezone || '') !== updates.business_timezone
+      || (cleanDriveShopId && String(savedNexfix.drive_backup_shop_id || '') !== cleanDriveShopId)) {
     return { ok: false, error: 'Cloud shop details were written but read-back verification did not match.' };
   }
   return { ok: true };
