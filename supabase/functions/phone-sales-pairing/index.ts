@@ -27,6 +27,11 @@ async function hash(value: string) {
 function randomSecret() {
   return base64Url(crypto.getRandomValues(new Uint8Array(32)));
 }
+function randomVerificationCode() {
+  const bytes = crypto.getRandomValues(new Uint8Array(4));
+  const value = new DataView(bytes.buffer).getUint32(0, false) % 1_000_000;
+  return String(value).padStart(6, '0');
+}
 function bearer(req: Request) {
   const value = req.headers.get("authorization") || "";
   return value.startsWith("Bearer ") ? value.slice(7).trim() : "";
@@ -64,6 +69,7 @@ async function createPairing(req: Request, body: Record<string, unknown>) {
 
   const code = randomSecret();
   const pairingHash = await hash(code);
+  const verificationCode = randomVerificationCode();
   const requestedTimeZone = String(body.timeZone || 'Asia/Colombo').trim().slice(0, 64);
   let timeZone = 'Asia/Colombo';
   try { new Intl.DateTimeFormat('en-US', { timeZone: requestedTimeZone }).format(); timeZone = requestedTimeZone; } catch { /* use Sri Lanka shop default */ }
@@ -78,6 +84,7 @@ async function createPairing(req: Request, body: Record<string, unknown>) {
     p_user_id: userId,
     p_shop_id: shopId,
     p_pairing_hash: pairingHash,
+    p_verification_code: verificationCode,
   });
   if (error || !Array.isArray(data) || !data[0]?.pairing_id) {
     return json({ ok: false, error: "Could not safely create the pairing request. Please retry." }, 500);
@@ -88,6 +95,7 @@ async function createPairing(req: Request, body: Record<string, unknown>) {
     expiresAt: String(data[0].expires_at),
     pairUrl: url,
     qrDataUrl,
+    verificationCode,
   });
 }
 async function claimPairing(body: Record<string, unknown>) {
@@ -102,7 +110,7 @@ async function claimPairing(body: Record<string, unknown>) {
   if (!Array.isArray(data) || !data[0]?.pairing_id) {
     return json({ ok: false, error: "This QR request has expired, was replaced, or has already been scanned." }, 410);
   }
-  return json({ ok: true, pairingId: String(data[0].pairing_id), expiresAt: String(data[0].expires_at), state: "claimed" });
+  return json({ ok: true, pairingId: String(data[0].pairing_id), expiresAt: String(data[0].expires_at), state: "claimed", verificationCode: String(data[0].verification_code) });
 }
 async function pairingStatus(body: Record<string, unknown>) {
   const code = String(body.code || "").trim();
@@ -153,7 +161,7 @@ async function listPairings(req: Request, body: Record<string, unknown>) {
   if (!validUuid(shopId)) return json({ ok: false, error: "A valid shop is required." }, 400);
   await requireShopAdmin(userId, shopId);
   const { data, error } = await admin.from("phone_sales_pairings")
-    .select("id,state,phone_label,created_at,expires_at,approved_at,session_expires_at,last_used_at,revoked_at")
+    .select("id,state,phone_label,verification_code,created_at,expires_at,approved_at,session_expires_at,last_used_at,revoked_at")
     .eq("shop_id", shopId)
     .order("created_at", { ascending: false })
     .limit(30);
@@ -162,6 +170,7 @@ async function listPairings(req: Request, body: Record<string, unknown>) {
     id: String(row.id),
     state: (new Date(row.expires_at).getTime() <= Date.now() && ['pending','claimed','approved'].includes(String(row.state))) || (row.session_expires_at && new Date(row.session_expires_at).getTime() <= Date.now()) ? 'expired' : String(row.state),
     label: String(row.phone_label || "Owner phone"),
+    verificationCode: String(row.verification_code || ""),
     createdAt: String(row.created_at),
     expiresAt: String(row.expires_at),
     approvedAt: row.approved_at ? String(row.approved_at) : null,
