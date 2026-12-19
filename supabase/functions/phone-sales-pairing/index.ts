@@ -52,8 +52,9 @@ async function requireShopAdmin(userId: string, shopId: string) {
 function validUuid(value: string) {
   return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
 }
-function pairUrl(code: string) {
-  return `https://sanjula26.github.io/Nexfix-POS-Public/#/phone-pair?code=${encodeURIComponent(code)}`;
+function pairUrl(code: string, timeZone: string) {
+  const params = new URLSearchParams({ code, tz: timeZone });
+  return `https://sanjula26.github.io/Nexfix-POS-Public/#/phone-pair?${params.toString()}`;
 }
 async function createPairing(req: Request, body: Record<string, unknown>) {
   const userId = await authenticatedUser(req);
@@ -63,7 +64,10 @@ async function createPairing(req: Request, body: Record<string, unknown>) {
 
   const code = randomSecret();
   const pairingHash = await hash(code);
-  const url = pairUrl(code);
+  const requestedTimeZone = String(body.timeZone || 'Asia/Colombo').trim().slice(0, 64);
+  let timeZone = 'Asia/Colombo';
+  try { new Intl.DateTimeFormat('en-US', { timeZone: requestedTimeZone }).format(); timeZone = requestedTimeZone; } catch { /* use Sri Lanka shop default */ }
+  const url = pairUrl(code, timeZone);
   const qrDataUrl = await QRCode.toDataURL(url, {
     errorCorrectionLevel: "M",
     margin: 2,
