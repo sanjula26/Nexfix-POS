@@ -1457,6 +1457,11 @@ test('report screens provide history-aware Back navigation with a Reports fallba
   assert.ok(backSource.includes("fallbackTo = '/reports'"));
   assert.ok(backSource.includes('navigate(fallbackTo, { replace: true })'));
 
+  const grnReportSource = readFileSync(new URL('../src/pages/GRNReport.tsx', import.meta.url), 'utf8');
+  assert.ok(grnReportSource.includes('PageBackButton fallbackTo="/grn"'));
+  const cashierBalancesSource = readFileSync(new URL('../src/pages/CashierBalances.tsx', import.meta.url), 'utf8');
+  assert.ok(cashierBalancesSource.includes('PageBackButton fallbackTo="/pos"'));
+
   const reportScreens = [
     '../src/pages/Reports.tsx',
     '../src/pages/ReportView.tsx',

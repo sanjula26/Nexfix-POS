@@ -334,7 +334,7 @@ export default function CashierBalances() {
         sub={`Today · ${today} · ${user?.role === 'admin' ? 'All cashier drawers' : 'Your cashier drawer'}`}
         actions={
           <div className="flex flex-wrap gap-2 print:hidden">
-            <PageBackButton />
+            <PageBackButton fallbackTo="/pos" />
             <button type="button" className="btn btn-soft" onClick={() => { window.print(); }}><Printer size={15} /> Print report</button>
             <button type="button" className="btn btn-soft" onClick={() => navigate('/day-close-report')} hidden={user?.role !== 'admin'}><FileText size={15} /> Close history</button>
             <button
