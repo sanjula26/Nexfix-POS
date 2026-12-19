@@ -2,6 +2,7 @@ import type { POSState } from './types';
 import { idbClearRestoreCheckpoint, idbLoadRestoreCheckpoint, idbSaveRestoreCheckpoint, idbSaveState } from './db';
 import { validateBackupForRestore, type BackupEnvelope } from './backup';
 import { isCloudSafeBackup } from './driveSync';
+import { clearLocalSessionAfterCredentialRestore } from './restoreSession';
 
 const SESSION_KEY = 'nexfix_session_v1';
 
@@ -103,6 +104,9 @@ export async function applyBackupRestore(current: POSState, input: unknown): Pro
   try {
     const saved = await idbSaveState(nextState);
     if (!saved) throw new Error('Could not persist restored POS state.');
+    // Revoke old local credentials before dropping the rollback checkpoint.
+    // If session invalidation fails, the catch path restores the previous POS state.
+    if (!cloudSafe) clearLocalSessionAfterCredentialRestore();
     const checkpointCleared = await idbClearRestoreCheckpoint();
     if (!checkpointCleared) throw new Error('Could not clear the restore safety checkpoint.');
     return nextState;
