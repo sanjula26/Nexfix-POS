@@ -1522,9 +1522,13 @@ function doGet(e) {
       var infoFiles = verifyFolder.getFilesByName('SHOP_INFO.txt');
       var recoveryFiles = verifyFolder.getFilesByName('RECOVERY_KEY.txt');
       if (!metadataFiles.hasNext() || !infoFiles.hasNext() || !recoveryFiles.hasNext()) throw new Error('Shop metadata files are not fully committed');
-      var metadataRecord = JSON.parse(metadataFiles.next().getBlob().getDataAsString());
-      var infoText = String(infoFiles.next().getBlob().getDataAsString() || '');
-      var recoveryText = String(recoveryFiles.next().getBlob().getDataAsString() || '');
+      var metadataFile = metadataFiles.next();
+      var infoFile = infoFiles.next();
+      var recoveryFile = recoveryFiles.next();
+      if (metadataFiles.hasNext() || infoFiles.hasNext() || recoveryFiles.hasNext()) throw new Error('Duplicate shop metadata files found. Restore is blocked until reviewed.');
+      var metadataRecord = JSON.parse(metadataFile.getBlob().getDataAsString());
+      var infoText = String(infoFile.getBlob().getDataAsString() || '');
+      var recoveryText = String(recoveryFile.getBlob().getDataAsString() || '');
       var keyMatch = recoveryText.match(/^Recovery Key:\s*([A-Za-z0-9_-]{43})\s*$/m);
       if (String(metadataRecord.shopId || '') !== verifyShopId || String(metadataRecord.shopPartition || '') !== shopPartitionKey(verifyShopId)
           || String(metadataRecord.driveFolderId || '') !== String(verifyFolder.getId())
