@@ -63,8 +63,14 @@ export default function PhoneSalesPairing() {
         pairingExpiry = String(data.expiresAt || '');
         setExpiresAt(pairingExpiry);
         setVerificationCode(String(data.verificationCode || ''));
-        try { sessionStorage.setItem('nexfix_phone_pair_pending_v1', pairingCode); sessionStorage.setItem('nexfix_phone_pair_expires_v1', pairingExpiry); sessionStorage.setItem('nexfix_phone_pair_verification_v1', String(data.verificationCode || '')); } catch { /* in-memory flow remains available */ }
-        navigate('/phone-pair', { replace: true });
+        let pendingStateSaved = false;
+        try {
+          sessionStorage.setItem('nexfix_phone_pair_pending_v1', pairingCode);
+          sessionStorage.setItem('nexfix_phone_pair_expires_v1', pairingExpiry);
+          sessionStorage.setItem('nexfix_phone_pair_verification_v1', String(data.verificationCode || ''));
+          pendingStateSaved = true;
+        } catch { /* keep the short-lived code in the current URL and in-memory state */ }
+        if (pendingStateSaved) navigate('/phone-pair', { replace: true });
       }
       if (!queryCode) {
         try {
