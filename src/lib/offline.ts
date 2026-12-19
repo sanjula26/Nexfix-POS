@@ -108,6 +108,15 @@ async function reverifyLegacyReceiptScope(
   return { shopId: current.shopId, userId: current.userId };
 }
 
+function isCurrentQueuedCloudScopeValid(
+  queuedScope: { shopId?: string; userId?: string } | null | undefined,
+  shop: { ok: boolean; shopId?: string; userId?: string },
+): boolean {
+  if (!shop.ok || !shop.shopId || !shop.userId) return false;
+  const verifiedScope = { shopId: shop.shopId, userId: shop.userId };
+  return isCloudRecordReplayScopeValid(queuedScope, verifiedScope, getCloudActivityScope());
+}
+
 /** Flush normalized transactions first, then legacy snapshot writes. */
 export function flushSyncQueue():Promise<{flushed:number;pending:number;synced:boolean;conflict:boolean}>{
   if(flushInFlight) return flushInFlight;
@@ -139,15 +148,17 @@ export function flushSyncQueue():Promise<{flushed:number;pending:number;synced:b
     for(const op of ops){
       if(op.type==='inventory_unit_delete'){
         try{
-          const parsed=JSON.parse(op.payload) as {shopId?:string;branchId:string;deviceId:string;unit:InventoryUnit;operationId:string};
+          const parsed=JSON.parse(op.payload) as {shopId?:string;branchId:string;deviceId:string;unit:InventoryUnit;operationId:string;cloudScope?:{shopId?:string;userId?:string}};
           const shop=await ensureCloudShop('Nexfix Shop');
-          if(!shop.ok || !shop.shopId) break;
+          if(!shop.ok || !shop.shopId) break; if(!isCurrentQueuedCloudScopeValid(parsed.cloudScope,shop)) break;
           if(state){
             const catalog=await syncCatalogOnce({...state,units:[]},shop.shopId);
             if(!catalog.ok) break;
           }
+          if(!isCurrentQueuedCloudScopeValid(parsed.cloudScope,shop)) break;
           const restored=await addInventoryUnitsAtomic({shopId:shop.shopId,branchId:parsed.branchId,deviceId:parsed.deviceId,units:[parsed.unit]});
           if(!restored.ok) break;
+          if(!isCurrentQueuedCloudScopeValid(parsed.cloudScope,shop)) break;
           const deleted=await deleteInventoryUnitAtomic({shopId:shop.shopId,branchId:parsed.branchId,deviceId:parsed.deviceId,unitId:parsed.unit.id});
           if(!deleted.ok) break;
           acknowledged.push(op.id); flushed++;
@@ -156,9 +167,9 @@ export function flushSyncQueue():Promise<{flushed:number;pending:number;synced:b
       }
       if(op.type==='inventory_units_add'){
         try{
-          const parsed=JSON.parse(op.payload) as {shopId?:string;branchId:string;deviceId:string;units:InventoryUnit[];newUnitIds:string[];operationId:string};
+          const parsed=JSON.parse(op.payload) as {shopId?:string;branchId:string;deviceId:string;units:InventoryUnit[];newUnitIds:string[];operationId:string;cloudScope?:{shopId?:string;userId?:string}};
           const shop=await ensureCloudShop('Nexfix Shop');
-          if(!shop.ok || !shop.shopId) break;
+          if(!shop.ok || !shop.shopId) break; if(!isCurrentQueuedCloudScopeValid(parsed.cloudScope,shop)) break;
           if(state){
             const newIds=new Set(parsed.newUnitIds||[]);
             const additions=new Map<string,number>();
@@ -167,6 +178,7 @@ export function flushSyncQueue():Promise<{flushed:number;pending:number;synced:b
             const catalog=await syncCatalogOnce(bootstrapState,shop.shopId);
             if(!catalog.ok) break;
           }
+          if(!isCurrentQueuedCloudScopeValid(parsed.cloudScope,shop)) break;
           const result=await addInventoryUnitsAtomic({...parsed,shopId:shop.shopId});
           if(!result.ok) break;
           acknowledged.push(op.id); flushed++;
@@ -175,16 +187,18 @@ export function flushSyncQueue():Promise<{flushed:number;pending:number;synced:b
       }
       if(op.type==='branch_stock_adjustment'){
         try{
-          const parsed=JSON.parse(op.payload) as {shopId?:string;branchId:string;deviceId:string;productId:string;delta:number;note:string;adjustmentId:string;baseProduct?:Product};
+          const parsed=JSON.parse(op.payload) as {shopId?:string;branchId:string;deviceId:string;productId:string;delta:number;note:string;adjustmentId:string;baseProduct?:Product;cloudScope?:{shopId?:string;userId?:string}};
           const shop=await ensureCloudShop('Nexfix Shop');
-          if(!shop.ok || !shop.shopId) break;
+          if(!shop.ok || !shop.shopId) break; if(!isCurrentQueuedCloudScopeValid(parsed.cloudScope,shop)) break;
           if(parsed.baseProduct && state){
             const hasBaseProduct=state.products.some(product=>product.id===parsed.baseProduct!.id); const bootstrapState={...state,products:hasBaseProduct?state.products.map(product=>product.id===parsed.baseProduct!.id?parsed.baseProduct!:product):[...state.products,parsed.baseProduct!]};
             const catalog=await syncCatalogOnce(bootstrapState,shop.shopId);
             if(!catalog.ok) break;
           }
+          if(!isCurrentQueuedCloudScopeValid(parsed.cloudScope,shop)) break;
           const result=await adjustBranchStockAtomic({...parsed,shopId:shop.shopId});
           if(!result.ok && result.error?.includes('Product is not synced to this cloud shop yet') && state){
+            if(!isCurrentQueuedCloudScopeValid(parsed.cloudScope,shop)) break;
             const catalog=await syncCatalogOnce(state,shop.shopId);
             if(!catalog.ok) break;
             // Catalog bootstrap already includes this local product's final stock.
@@ -387,9 +401,9 @@ export function flushSyncQueue():Promise<{flushed:number;pending:number;synced:b
 
       if(op.type==='repair_delivery'){
         try{
-          const parsed=JSON.parse(op.payload) as {repairId:string;repair:unknown;deviceId:string};
+          const parsed=JSON.parse(op.payload) as {repairId:string;repair:unknown;deviceId:string;cloudScope?:{shopId?:string;userId?:string}};
           const shop=await ensureCloudShop('Nexfix Shop');
-          if(!shop.ok || !shop.shopId) break;
+          if(!shop.ok || !shop.shopId) break; if(!isCurrentQueuedCloudScopeValid(parsed.cloudScope,shop)) break;
           const result=await processRepairDeliveryAtomic({shopId:shop.shopId,repairId:parsed.repairId,deviceId:parsed.deviceId,repair:parsed.repair});
           if(!result.ok) break;
           acknowledged.push(op.id); flushed++;
@@ -399,9 +413,9 @@ export function flushSyncQueue():Promise<{flushed:number;pending:number;synced:b
 
       if(op.type==='sale_reversal_request'){
         try{
-          const parsed=JSON.parse(op.payload) as {requestId:string;input:{saleId:string;reason:string}};
+          const parsed=JSON.parse(op.payload) as {requestId:string;input:{saleId:string;reason:string};cloudScope?:{shopId?:string;userId?:string}};
           const shop=await ensureCloudShop('Nexfix Shop');
-          if(!shop.ok || !shop.shopId) break;
+          if(!shop.ok || !shop.shopId) break; if(!isCurrentQueuedCloudScopeValid(parsed.cloudScope,shop)) break;
           const result=await requestSaleReversal({shopId:shop.shopId,requestId:parsed.requestId,saleId:parsed.input.saleId,reason:parsed.input.reason});
           if(!result.ok) break;
           acknowledged.push(op.id); flushed++;
@@ -411,9 +425,9 @@ export function flushSyncQueue():Promise<{flushed:number;pending:number;synced:b
 
       if(op.type==='sale_reversal_approve'){
         try{
-          const parsed=JSON.parse(op.payload) as {requestId:string};
+          const parsed=JSON.parse(op.payload) as {requestId:string;cloudScope?:{shopId?:string;userId?:string}};
           const shop=await ensureCloudShop('Nexfix Shop');
-          if(!shop.ok || !shop.shopId) break;
+          if(!shop.ok || !shop.shopId) break; if(!isCurrentQueuedCloudScopeValid(parsed.cloudScope,shop)) break;
           const result=await approveSaleReversal({shopId:shop.shopId,requestId:parsed.requestId});
           if(!result.ok) break;
           acknowledged.push(op.id); flushed++;
@@ -423,9 +437,9 @@ export function flushSyncQueue():Promise<{flushed:number;pending:number;synced:b
 
       if(op.type==='sale_reversal_reject'){
         try{
-          const parsed=JSON.parse(op.payload) as {requestId:string;note?:string};
+          const parsed=JSON.parse(op.payload) as {requestId:string;note?:string;cloudScope?:{shopId?:string;userId?:string}};
           const shop=await ensureCloudShop('Nexfix Shop');
-          if(!shop.ok || !shop.shopId) break;
+          if(!shop.ok || !shop.shopId) break; if(!isCurrentQueuedCloudScopeValid(parsed.cloudScope,shop)) break;
           const result=await rejectSaleReversal({shopId:shop.shopId,requestId:parsed.requestId,note:parsed.note});
           if(!result.ok) break;
           acknowledged.push(op.id); flushed++;
@@ -435,11 +449,12 @@ export function flushSyncQueue():Promise<{flushed:number;pending:number;synced:b
 
       if(op.type==='return_create'){
         try{
-          const parsed=JSON.parse(op.payload) as {returnId:string;input:{saleId:string;reason:string;mode:'refund'|'replace';paymentMethod?:string;lines:Array<{product_id:string;qty:number;unit_ids?:string[]}>}};
+          const parsed=JSON.parse(op.payload) as {returnId:string;input:{saleId:string;reason:string;mode:'refund'|'replace';paymentMethod?:string;lines:Array<{product_id:string;qty:number;unit_ids?:string[]}>};cloudScope?:{shopId?:string;userId?:string}};
           const shop=await ensureCloudShop('Nexfix Shop');
-          if(!shop.ok || !shop.shopId) break;
+          if(!shop.ok || !shop.shopId) break; if(!isCurrentQueuedCloudScopeValid(parsed.cloudScope,shop)) break;
           const resolved=await resolveSaleReturnLines({shopId:shop.shopId,saleId:parsed.input.saleId,lines:parsed.input.lines});
           if(!resolved.ok || !resolved.lines) break;
+          if(!isCurrentQueuedCloudScopeValid(parsed.cloudScope,shop)) break;
           const result=await processSaleReturnAtomic({shopId:shop.shopId,returnId:parsed.returnId,saleId:parsed.input.saleId,reason:parsed.input.reason,mode:parsed.input.mode,paymentMethod:parsed.input.paymentMethod,lines:resolved.lines});
           if(!result.ok) break;
           acknowledged.push(op.id); flushed++;
