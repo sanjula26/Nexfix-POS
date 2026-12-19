@@ -1,5 +1,5 @@
 import type { InventoryUnit, POSState, Purchase } from './types';
-import { idbLoadState } from './db';
+import { idbListQueue, idbLoadState } from './db';
 import { hasLocalBusinessData, hasStoredLocalBusinessData } from './shopBindingSafety';
 import { restoreCloudSession, supabase, supabaseConfigured } from './supabase';
 import { getMachineIdentity } from './machine';
@@ -9,12 +9,14 @@ import { buildBranchStockAdjustmentRpcRequest } from './branchStockRpc';
 import { buildNormalizedCatalogSyncFingerprint } from './cloudSyncFingerprint';
 import { createSuccessfulSingleFlightCache } from './successfulSyncCache';
 import { withCloudActivity } from './cloudActivity';
+import { evaluateCloudShopBindingRecovery } from './cloudShopBindingRecovery';
 
 const normalizedCatalogSyncCache = createSuccessfulSingleFlightCache<{ ok: boolean; error?: string; customerIdMap?: Record<string, string> }>(8);
 
 const DEVICE_KEY = 'nexfix_device_id';
 const SHOP_KEY = 'nexfix_cloud_shop_id';
 const REV_KEY = 'nexfix_cloud_revision';
+const HYDRATED_PREFIX = 'nexfix_shop_hydrated_v1:';
 const MAX_SHOP_ID_LENGTH = 100;
 const MAX_DEVICE_ID_LENGTH = 200;
 let fallbackDeviceId: string | null = null;
@@ -110,6 +112,106 @@ export async function ensureCloudShop(shopName = 'Nexfix Shop'): Promise<{ ok: b
     };
   }
 
+  // A missing binding on a used PC may be restored only from the server-side
+  // registration for this exact Windows device and signed-in account. The
+  // recovery helper also requires an Admin membership, an empty offline queue,
+  // and a byte-for-byte-equivalent sanitized Cloud snapshot. It never migrates
+  // or uploads local-only records.
+  const localState = await idbLoadState();
+  if (!localState) {
+    return { ok: false, error: 'Could not safely inspect local POS data. Cloud-shop binding was not changed; retry after local storage is available.' };
+  }
+  if (hasLocalBusinessData(localState) || hasStoredLocalBusinessData()) {
+    const currentDeviceId = deviceId();
+    if (!currentDeviceId) {
+      return { ok: false, error: 'The Windows device identity is unavailable. Cloud shop recovery is blocked; local data was not changed.' };
+    }
+    const { data: deviceRegistrations, error: deviceError } = await supabase
+      .from('pos_devices')
+      .select('shop_id,user_id,device_id,revoked_at')
+      .eq('device_id', currentDeviceId)
+      .eq('user_id', sessionData.session.user.id)
+      .is('revoked_at', null)
+      .limit(2);
+    if (deviceError) {
+      return { ok: false, error: `Could not verify this Windows PC’s original Cloud registration: ${deviceError.message}` };
+    }
+
+    const registeredShopId = deviceRegistrations?.length === 1
+      ? String(deviceRegistrations[0].shop_id || '').trim()
+      : '';
+    let membership: unknown = null;
+    let cloudState: unknown = null;
+    let cloudRevision: unknown = null;
+    if (registeredShopId) {
+      const [membershipResult, snapshotResult] = await Promise.all([
+        supabase.from('shop_memberships')
+          .select('shop_id,user_id,role,active')
+          .eq('shop_id', registeredShopId)
+          .eq('user_id', sessionData.session.user.id)
+          .eq('active', true)
+          .maybeSingle(),
+        supabase.from('pos_state_snapshots')
+          .select('state,revision')
+          .eq('shop_id', registeredShopId)
+          .maybeSingle(),
+      ]);
+      if (membershipResult.error) {
+        return { ok: false, error: `Could not verify the registered Cloud shop membership: ${membershipResult.error.message}` };
+      }
+      if (snapshotResult.error) {
+        return { ok: false, error: `Could not verify the registered Cloud shop snapshot: ${snapshotResult.error.message}` };
+      }
+      membership = membershipResult.data;
+      cloudState = snapshotResult.data?.state;
+      cloudRevision = snapshotResult.data?.revision;
+    }
+
+    let pendingOperations;
+    try {
+      pendingOperations = await idbListQueue();
+    } catch {
+      return { ok: false, error: 'Could not inspect pending offline operations. Cloud shop recovery is blocked; local data was not changed.' };
+    }
+    const decision = evaluateCloudShopBindingRecovery({
+      currentUserId: sessionData.session.user.id,
+      currentDeviceId,
+      deviceRegistrations: deviceRegistrations || [],
+      membership,
+      pendingOperationCount: pendingOperations.length,
+      localState,
+      cloudState,
+      cloudRevision,
+    });
+    if (!decision.ok) return decision;
+
+    // Prepare the revision and hydration marker before publishing the binding.
+    // This prevents ShopSwitcher from downloading/replacing the already-matching
+    // local state immediately after the recovery event fires.
+    const local = storage();
+    if (!local) {
+      return { ok: false, error: 'Local browser storage is unavailable. The Cloud shop binding was not changed.' };
+    }
+    const hydratedKey = `${HYDRATED_PREFIX}${decision.shopId}`;
+    const previousRevision = local.getItem(REV_KEY);
+    const previousHydrated = local.getItem(hydratedKey);
+    try {
+      local.setItem(REV_KEY, String(decision.revision));
+      local.setItem(hydratedKey, '1');
+      setCloudShopId(decision.shopId);
+      if (getCloudShopId() !== decision.shopId) throw new Error('The Cloud shop binding could not be saved on this PC.');
+    } catch (error) {
+      try {
+        if (previousRevision === null) local.removeItem(REV_KEY);
+        else local.setItem(REV_KEY, previousRevision);
+        if (previousHydrated === null) local.removeItem(hydratedKey);
+        else local.setItem(hydratedKey, previousHydrated);
+      } catch { /* fail closed; the binding was not confirmed */ }
+      return { ok: false, error: error instanceof Error ? error.message : 'Cloud shop binding recovery could not be saved.' };
+    }
+    return { ok: true, shopId: decision.shopId, userId: sessionData.session.user.id };
+  }
+
   const { data: membership, error: membershipError } = await supabase
     .from('shop_memberships')
     .select('shop_id')
@@ -120,20 +222,6 @@ export async function ensureCloudShop(shopName = 'Nexfix Shop'): Promise<{ ok: b
     .maybeSingle();
   if (membershipError) return { ok: false, error: membershipError.message };
   if (membership?.shop_id) {
-    // A missing binding is not proof this is a clean first-run PC. Inspect the
-    // persisted POS state before associating it with the first cloud membership.
-    // This guard lives here as well as in ShopSwitcher because background
-    // Settings/backup/queue paths also call ensureCloudShop().
-    const localState = await idbLoadState();
-    if (!localState) {
-      return { ok: false, error: 'Could not safely inspect local POS data. Cloud-shop binding was not changed; retry after local storage is available.' };
-    }
-    if (hasLocalBusinessData(localState) || hasStoredLocalBusinessData()) {
-      return {
-        ok: false,
-        error: 'This PC has existing local POS data but no saved Cloud shop binding. Automatic Cloud setup and multi-PC sync are blocked to protect the original shop data. Local sales, stock edits, GRN and IMEI/Serial updates can continue in this PC’s POS database only; they are not sent to a different Cloud shop or other POS devices. Restore the original Cloud shop binding or request a verified migration before syncing. Separately authorized Google Drive backup may still run under its own Recovery Key and settings.',
-      };
-    }
     setCloudShopId(membership.shop_id);
     return { ok: true, shopId: membership.shop_id, userId: sessionData.session.user.id };
   }
