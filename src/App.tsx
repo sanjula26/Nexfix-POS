@@ -33,7 +33,6 @@ const CSVImport = lazy(() => import('./pages/CSVImport'));
 const SalesHistory = lazy(() => import('./pages/SalesHistory'));
 const MobileTodaySales = lazy(() => import('./pages/MobileTodaySales'));
 const PhoneSalesPairing = lazy(() => import('./pages/PhoneSalesPairing'));
-const TodaySalesLinks = lazy(() => import('./pages/TodaySalesLinks'));
 const Exchanges = lazy(() => import('./pages/Exchanges'));
 const Expenses = lazy(() => import('./pages/Expenses'));
 const Reports = lazy(() => import('./pages/Reports'));
@@ -411,7 +410,7 @@ function AppRoutes() {
         </Route>
         <Route path="/" element={<Navigate to="/dashboard" replace />} />
         <Route path="/today" element={<MobileSalesProtected />} />
-        <Route path="/today-links" element={<PermissionProtected adminOnly><TodaySalesLinks /></PermissionProtected>} />
+        <Route path="/today-links" element={<Navigate to="/settings" replace />} />
         <Route element={<Protected />}>
           <Route path="/dashboard" element={<PermissionProtected permission="page:dashboard"><Dashboard /></PermissionProtected>} />
           <Route path="/mobile-dashboard" element={<PermissionProtected permission="page:dashboard"><MobileDashboard /></PermissionProtected>} />
