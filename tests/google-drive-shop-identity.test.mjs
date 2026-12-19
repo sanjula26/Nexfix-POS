@@ -102,6 +102,7 @@ test('shop metadata stores both stable IDs and the Drive folder ID in shop and r
   assert.match(script, /cloudShopId: metadataText\(metadata\.cloudShopId/);
   assert.equal((script.match(/Cloud Shop ID:/g) || []).length, 2);
   assert.match(script, /Metadata Request ID:/);
+  assert.match(script, /Duplicate shop metadata files found/);
   assert.match(script, /contents\.action === 'updateShopMetadata'/);
   const metadataStart = script.indexOf('function updateShopMetadataFromPayload(');
   const metadataEnd = script.indexOf('function backupStateToDrive(', metadataStart);
