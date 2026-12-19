@@ -16,7 +16,7 @@ import {
   getConnectivity, onConnectivityChange, queueWrite, queueBranchStockAdjustment, queueInventoryUnitsAdd, queueInventoryUnitDelete, queueReturnCreate, queueSaleReversalRequest, queueSaleReversalApproval, queueSaleReversalRejection, queuePurchaseReceive, queueRepairDelivery, flushSyncQueue, registerServiceWorker,
   type Connectivity,
 } from './offline';
-import { syncToGoogleDrive, syncShopMetadataToGoogleDrive } from './driveSync';
+import { syncToGoogleDrive, syncShopMetadataToGoogleDrive, getDriveShopId } from './driveSync';
 import { getMachineIdentity } from './machine';
 import { buildPurchaseReceivePlan, canDeletePurchase, validatePurchaseUnitIdentifiers } from './purchaseReconciliation';
 import { applyInventoryLedger, type InventoryLedgerOperation } from './inventoryLedger';
@@ -555,7 +555,7 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
               console.warn('[Google Backup] reconnect shop metadata sync failed:', metadataResult.error);
             }
             if (user.role === 'admin') {
-              const cloudMetadataResult = await syncCloudShopMetadata(stateRef.current);
+              const cloudMetadataResult = await syncCloudShopMetadata(stateRef.current, getDriveShopId());
               if (!cloudMetadataResult.ok && !cloudMetadataResult.skipped) {
                 console.warn('[Cloud] reconnect shop metadata sync failed:', cloudMetadataResult.error);
               }
@@ -574,14 +574,14 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
   // reconnect listener below handles later network transitions.
   useEffect(() => {
     if (!ready || !user || getConnectivity() !== 'online') return;
-    void syncShopMetadataToGoogleDrive(stateRef.current).then(result => {
-      if (!result.ok) console.warn('[Google Backup] startup shop metadata sync failed:', result.error);
-    });
-    if (user.role === 'admin') {
-      void syncCloudShopMetadata(stateRef.current).then(result => {
-        if (!result.ok && !result.skipped) console.warn('[Cloud] startup shop metadata sync failed:', result.error);
-      });
-    }
+    void (async () => {
+      const driveResult = await syncShopMetadataToGoogleDrive(stateRef.current);
+      if (!driveResult.ok) console.warn('[Google Backup] startup shop metadata sync failed:', driveResult.error);
+      if (user.role === 'admin') {
+        const cloudResult = await syncCloudShopMetadata(stateRef.current, getDriveShopId());
+        if (!cloudResult.ok && !cloudResult.skipped) console.warn('[Cloud] startup shop metadata sync failed:', cloudResult.error);
+      }
+    })();
   }, [ready, user?.id, user?.role]);
 
   // Auto-backup scheduler
@@ -3347,12 +3347,12 @@ const deletePurchase = useCallback((id: string) => {
     // Shop identity/display metadata is synced immediately and separately from
     // the configured full-backup interval. This keeps Drive folder/shop files
     // current without turning every settings edit into an unexpected snapshot.
-    void syncShopMetadataToGoogleDrive(nextState).then(result => {
-      if (!result.ok) console.warn('[Google Backup] shop metadata sync failed', result.error);
-    });
-    void syncCloudShopMetadata(nextState).then(result => {
-      if (!result.ok && !result.skipped) console.warn('[Cloud] shop metadata sync failed', result.error);
-    });
+    void (async () => {
+      const driveResult = await syncShopMetadataToGoogleDrive(nextState);
+      if (!driveResult.ok) console.warn('[Google Backup] shop metadata sync failed', driveResult.error);
+      const cloudResult = await syncCloudShopMetadata(nextState, getDriveShopId());
+      if (!cloudResult.ok && !cloudResult.skipped) console.warn('[Cloud] shop metadata sync failed', cloudResult.error);
+    })();
     scheduleGoogleBackup(() => stateRef.current, 'settings');
     pushAudit('SETTINGS', 'Settings', `Updated settings: ${Object.keys(patch).join(', ')}`);
   }, [pushAudit, user]);
