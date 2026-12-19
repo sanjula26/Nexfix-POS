@@ -582,7 +582,7 @@ export async function activateWaitingServiceWorker(): Promise<boolean> {
       const onControllerChange = () => finish(true);
       navigator.serviceWorker.addEventListener('controllerchange', onControllerChange);
       window.setTimeout(() => finish(false), 10000);
-      waiting.postMessage({ type: 'SKIP_WAITING' });
+      waiting.postMessage({ type: 'USER_ACCEPTED_UPDATE' });
     });
   } catch {
     return false;
