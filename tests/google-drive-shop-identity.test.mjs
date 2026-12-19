@@ -110,10 +110,10 @@ test('shop metadata stores both stable IDs and the Drive folder ID in shop and r
   assert.match(script.slice(legacyGetStart, verifyStart), /require POST/);
   assert.match(script, /updateShopMetadataFromPayload\(contents, shopId, requestId\)/);
   assert.match(script, /shopAuthDigest\(sha256HexText\(keyMatch\[1\] \+ ':' \+ verifyShopId\)\)/);
-  const verifyStart = script.indexOf("if (p.action === 'verifyShopMetadata')");
-  const verifyEnd = script.indexOf("if (p.action === 'backupStatus')", verifyStart);
-  assert.ok(verifyStart >= 0 && verifyEnd > verifyStart);
-  assert.doesNotMatch(script.slice(verifyStart, verifyEnd), /p\.shopProof/);
+  const verifyActionStart = script.indexOf("if (p.action === 'verifyShopMetadata')");
+  const verifyEnd = script.indexOf("if (p.action === 'backupStatus')", verifyActionStart);
+  assert.ok(verifyActionStart >= 0 && verifyEnd > verifyActionStart);
+  assert.doesNotMatch(script.slice(verifyActionStart, verifyEnd), /p\.shopProof/);
   assert.match(script, /metadataRequestId: metadata\.metadataRequestId \? String\(metadata\.metadataRequestId\) : String\(previousMetadata\.metadataRequestId \|\| ''\)/);
   assert.match(script, /sha256HexText\(keyMatch\[1\] \+ ':' \+ verifyShopId\)/);
   assert.match(client, /getCloudDriveBackupShopId\(cloudShopId\)/);
