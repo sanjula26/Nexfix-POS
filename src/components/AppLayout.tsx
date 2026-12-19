@@ -835,12 +835,12 @@ export default function AppLayout() {
                     <dd className="text-right font-semibold">{cloudSyncActive ? cloudActivity.operations.join(', ') || 'POS data' : 'None'}</dd>
                   </div>
                   <div className="flex items-start justify-between gap-4">
-                    <dt className="text-sub">Waiting updates</dt>
+                    <dt className="text-sub">Waiting on this PC</dt>
                     <dd className="text-right font-semibold">{syncManagerState.pending}</dd>
                   </div>
                   {syncManagerState.pending > 0 && (
                     <div className="rounded-lg bg-amber-500/10 px-2.5 py-2 text-[11px] text-amber-700 dark:text-amber-300">
-                      These updates are stored in this PC's local queue and are waiting for cloud confirmation.
+                      This is the full local queue on this PC, not only the currently selected Cloud shop. If an item belongs to another Cloud account/shop, sign in to its original account before retrying. The queue is kept and is never reassigned.
                     </div>
                   )}
                   <div className="flex items-start justify-between gap-4">
