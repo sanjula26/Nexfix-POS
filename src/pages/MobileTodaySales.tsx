@@ -133,6 +133,9 @@ async function fetchTokenSalesTrend(token: string, endDate: string): Promise<Pho
   if (!response.ok || !data?.ok || !Array.isArray(data.trend)) {
     throw new Error(data?.error || 'Unable to load the seven-day sales trend.');
   }
+  if (data.trendEndDate !== endDate || data.trend.length !== 7) {
+    throw new Error('The server returned a different sales period. Please refresh the selected date.');
+  }
   return data.trend as PhoneSalesTrendDay[];
 }
 
