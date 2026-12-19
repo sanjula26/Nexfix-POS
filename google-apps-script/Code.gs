@@ -5,7 +5,7 @@
  * The supplied master Drive folder remains separate from any Google Sheet.
  */
 var BACKUP_SHEET = 'FullBackup';
-var VERSION = '3.3.2';
+var VERSION = '3.3.3';
 var CONFIRMATION_WINDOW_MS = 15 * 60 * 1000;
 var MAX_MULTIPART_PART_BYTES = 8 * 1024 * 1024;
 var SHOP_ID_MAX_LENGTH = 100;
@@ -288,6 +288,12 @@ function validateBackupContents(contents) {
 
 function getBackupFilePrefix(shopId, dayKey) {
   return 'NEXFIX_' + shopPartitionKey(shopId) + '_' + dayKey;
+}
+
+// New restore points are immutable per backupId. Retrying the same request
+// updates only its own artifact; a later backup never overwrites an earlier one.
+function getBackupArtifactStem(partition, dayKey, backupId) {
+  return 'NEXFIX_' + String(partition) + '_' + validateDayKey(dayKey) + '_' + validateBackupId(backupId);
 }
 
 function validateRequestId(requestId) {
@@ -797,7 +803,7 @@ function backupStateToDrive(contents, shopId) {
   var partition = shopPartitionKey(shopId);
 
   if (format === 'encrypted-single') {
-    var fileName = 'NEXFIX_' + partition + '_' + dayKey + '.json';
+    var fileName = getBackupArtifactStem(partition, dayKey, contents.backupId) + '.json';
     var envelope = {
       _meta: {
         app: 'Nexfix POS',
@@ -820,7 +826,6 @@ function backupStateToDrive(contents, shopId) {
       try { shopFolder.setName('Shop_' + partition + ' - ' + sanitizeDriveName(shopName)); } catch (ignore) {}
     }
     var singleWarnings = commitShopMetadata(shopFolder, shopId, shopName, encrypted, contents, recoveryKey);
-    trashDailyBackupSet(backupFolder, shopId, dayKey, (function(){ var keep={}; keep[fileName]=true; return keep; })());
     return backupResultWithWarnings({ action: 'backupState', backupType: envelope._meta.kind, timestamp: envelope._meta.exportedAt, driveFileId: file.getId(), driveFileName: file.getName(), shopFolder: shopFolder.getName(), backupFolder: backupFolder.getName(), shopPartition: partition, encrypted: true, multipart: false, backupId: envelope._meta.backupId }, singleWarnings);
   }
 
@@ -833,7 +838,7 @@ function backupStateToDrive(contents, shopId) {
   }
 
   if (format === 'encrypted-manifest') {
-    var manifestName = 'NEXFIX_' + partition + '_' + dayKey + '.manifest.json';
+    var manifestName = getBackupArtifactStem(partition, dayKey, contents.backupId) + '.manifest.json';
     var partNames = contents.partNames || [];
     var totalBytes = Number(contents.totalBytes);
     var totalParts = Number(contents.totalParts);
@@ -881,13 +886,13 @@ function backupStateToDrive(contents, shopId) {
     var keep = {};
     keep[manifestName] = true;
     partNames.forEach(function(name){ keep[name] = true; });
-    trashDailyBackupSet(backupFolder, shopId, dayKey, keep, contents.backupId);
     return backupResultWithWarnings({ action: 'backupState', backupType: manifest.kind, timestamp: manifest.exportedAt, driveFileId: manifestFile.getId(), driveFileName: manifestFile.getName(), shopFolder: shopFolder.getName(), backupFolder: backupFolder.getName(), shopPartition: partition, encrypted: true, multipart: true, backupId: manifest.backupId, totalParts: totalParts }, manifestWarnings);
   }
 
-  var legacyName = 'NEXFIX_' + partition + '_' + dayKey + '.json';
+  var legacyBackupId = String(contents.backupId || ('legacy-' + now.getTime()));
+  var legacyName = getBackupArtifactStem(partition, dayKey, legacyBackupId) + '.json';
   var legacyEnvelope = {
-    _meta: { app: 'Nexfix POS', version: 2, exportedAt: contents.exportedAt || now.toISOString(), kind: contents.kind === 'auto' ? 'auto' : 'manual', shopId: shopId, shopPartition: partition, shopName: shopName, dayKey: dayKey, backupId: String(contents.backupId || ''), encrypted: false },
+    _meta: { app: 'Nexfix POS', version: 2, exportedAt: contents.exportedAt || now.toISOString(), kind: contents.kind === 'auto' ? 'auto' : 'manual', shopId: shopId, shopPartition: partition, shopName: shopName, dayKey: dayKey, backupId: legacyBackupId, encrypted: false },
     state: state
   };
   var legacySerialized = JSON.stringify(legacyEnvelope);
@@ -897,7 +902,6 @@ function backupStateToDrive(contents, shopId) {
     try { shopFolder.setName('Shop_' + partition + ' - ' + sanitizeDriveName(shopName)); } catch (ignore) {}
   }
   var legacyWarnings = commitShopMetadata(shopFolder, shopId, shopName, encrypted, contents, '');
-  trashDailyBackupSet(backupFolder, shopId, dayKey, (function(){ var keep={}; keep[legacyName]=true; return keep; })());
   return backupResultWithWarnings({ action: 'backupState', backupType: legacyEnvelope._meta.kind, timestamp: legacyEnvelope._meta.exportedAt, driveFileId: legacyFile.getId(), driveFileName: legacyFile.getName(), shopFolder: shopFolder.getName(), backupFolder: backupFolder.getName(), shopPartition: partition, encrypted: false, multipart: false, backupId: legacyEnvelope._meta.backupId }, legacyWarnings);
 }
 
@@ -1118,24 +1122,17 @@ function findCommittedBackupArtifact(shopId, backupId, exportedAt, dayKey, partN
           var raw = file.getBlob().getDataAsString();
           var parsed = JSON.parse(raw);
 
-          if (name === expectedPrefix + '.json') {
-            var meta = parsed && parsed._meta ? parsed._meta : {};
-            if (meta.app !== 'Nexfix POS' || meta.encrypted !== true) continue;
-            if (String(meta.shopId || '') !== normalizedShopId || String(meta.shopPartition || '') !== partition) continue;
-            if (String(meta.backupId || '') !== safeBackupId) continue;
-            if (safeDayKey && String(meta.dayKey || '') !== safeDayKey) continue;
-            if (incomingMillis && Math.abs(parseExportedAtMillis(meta.exportedAt) - incomingMillis) > CONFIRMATION_WINDOW_MS) continue;
-            return { fileId: file.getId(), fileName: name, backupId: safeBackupId, shopId: normalizedShopId, shopPartition: partition, exportedAt: String(meta.exportedAt || '') };
+          var isManifest = name.indexOf('.manifest.json') > 0;
+          var meta = isManifest ? parsed : (parsed && parsed._meta ? parsed._meta : null);
+          if (!meta || meta.app !== 'Nexfix POS' || meta.encrypted !== true) continue;
+          if (String(meta.shopId || '') !== normalizedShopId || String(meta.shopPartition || '') !== partition) continue;
+          if (String(meta.backupId || '') !== safeBackupId) continue;
+          if (safeDayKey && String(meta.dayKey || '') !== safeDayKey) continue;
+          if (incomingMillis) {
+            var allowedWindow = isManifest ? 180000 : CONFIRMATION_WINDOW_MS;
+            if (Math.abs(parseExportedAtMillis(meta.exportedAt) - incomingMillis) > allowedWindow) continue;
           }
-
-          if (name === expectedPrefix + '.manifest.json') {
-            if (!parsed || parsed.app !== 'Nexfix POS' || parsed.encrypted !== true) continue;
-            if (String(parsed.shopId || '') !== normalizedShopId || String(parsed.shopPartition || '') !== partition) continue;
-            if (String(parsed.backupId || '') !== safeBackupId) continue;
-            if (String(parsed.dayKey || '') !== safeDayKey) continue;
-            if (incomingMillis && Math.abs(parseExportedAtMillis(parsed.exportedAt) - incomingMillis) > 180000) continue;
-            return { fileId: file.getId(), fileName: name, backupId: safeBackupId, shopId: normalizedShopId, shopPartition: partition, exportedAt: String(parsed.exportedAt || ''), multipart: true };
-          }
+          return { fileId: file.getId(), fileName: name, backupId: safeBackupId, shopId: normalizedShopId, shopPartition: partition, exportedAt: String(meta.exportedAt || ''), multipart: isManifest };
         } catch (ignore) {}
       }
     }
@@ -1169,9 +1166,8 @@ function findRecentCommittedBackupArtifact(shopId, backupId, exportedAt, dayKey)
         if (name.indexOf(expectedPrefix) !== 0 || name.indexOf('.part') > 0) continue;
         try {
           var parsed = JSON.parse(file.getBlob().getDataAsString());
-          var meta = name === expectedPrefix + '.json'
-            ? (parsed && parsed._meta ? parsed._meta : {})
-            : (name === expectedPrefix + '.manifest.json' ? parsed : null);
+          var isManifest = name.indexOf('.manifest.json') > 0;
+          var meta = isManifest ? parsed : (parsed && parsed._meta ? parsed._meta : null);
           if (!meta || meta.app !== 'Nexfix POS' || meta.encrypted !== true) continue;
           if (String(meta.shopId || '') !== normalizedShopId || String(meta.shopPartition || '') !== partition) continue;
           if (String(meta.dayKey || '') !== safeDayKey) continue;
