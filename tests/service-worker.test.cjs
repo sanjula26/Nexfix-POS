@@ -98,6 +98,7 @@ test('new worker precaches the app shell but waits for user approval', async () 
 
 test('activation removes only older Nexfix caches and claims clients', async () => {
   const worker = createWorker();
+  await worker.caches.open('nexfix-pos-v12-pwa');
   worker.cacheNames.add('nexfix-pos-v11-security');
   worker.cacheNames.add('another-app-cache');
   let activationPromise;
