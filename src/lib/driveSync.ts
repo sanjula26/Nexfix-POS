@@ -109,6 +109,11 @@ async function resolveAuthorizedBackupShopId(): Promise<string> {
   throw new Error(cloud.error || 'Cloud shop membership is not provisioned for this POS.');
 }
 
+/** Resolve the canonical Drive shop identity without generating a Recovery Key. */
+export async function resolveDriveShopId(): Promise<string> {
+  return resolveAuthorizedBackupShopId();
+}
+
 export function getDriveShopId(): string {
   try {
     return (
