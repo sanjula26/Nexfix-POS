@@ -491,9 +491,7 @@ export default function MobileTodaySales() {
             <div className="text-sm font-extrabold">{viewMode === 'today' ? 'Today’s sales' : 'Past sales'}</div>
             <div className="text-[11px] text-sub">{selectedDate === today ? 'Today' : new Date(`${selectedDate}T00:00:00`).toLocaleDateString()}</div>
           </div>
-          {!requestedToken ? <button type="button" onClick={() => { signOut(); navigate('/login'); }} className="inline-flex min-h-11 items-center gap-2 rounded-xl px-2 text-sm font-bold text-ink" aria-label="Log out">
-            <LogOut size={17} /> <span className="hidden xs:inline">Logout</span>
-          </button> : <span className="w-16" />}
+          {requestedToken ? <button type="button" onClick={() => { clearOwnerPhoneSession(); navigate('/login', { replace: true }); }} className="inline-flex min-h-11 items-center gap-2 rounded-xl px-2 text-sm font-bold text-ink" aria-label="Disconnect this phone">Disconnect</button> : <button type="button" onClick={() => { signOut(); navigate('/login'); }} className="inline-flex min-h-11 items-center gap-2 rounded-xl px-2 text-sm font-bold text-ink" aria-label="Log out"><LogOut size={17} /> <span className="hidden xs:inline">Logout</span></button>}
         </header>
 
 
