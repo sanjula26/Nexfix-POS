@@ -326,6 +326,7 @@ export async function syncCloudShopMetadata(
   state: POSState,
   driveBackupShopId = '',
 ): Promise<{ ok: boolean; skipped?: boolean; error?: string }> {
+  return withCloudActivity('Shop metadata', async () => {
   if (!supabaseConfigured || !supabase) return { ok: true, skipped: true };
   if (typeof navigator !== 'undefined' && !navigator.onLine) return { ok: false, error: 'Cloud shop metadata is waiting for an online connection.' };
 
@@ -424,6 +425,7 @@ export async function syncCloudShopMetadata(
     return { ok: false, error: 'Cloud shop details were written but read-back verification did not match.' };
   }
   return { ok: true };
+  }, result => result.ok);
 }
 
 export async function adjustBranchStockAtomic(input: {
