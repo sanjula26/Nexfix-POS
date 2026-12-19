@@ -42,7 +42,7 @@ export default function PhoneSalesPairing() {
       if (queryCode) {
         const ua = navigator.userAgent || '';
         const phoneLabel = /iPhone|iPad/i.test(ua) ? 'iPhone / iPad' : /Android/i.test(ua) ? 'Android phone' : 'Owner phone';
-        const { data, error } = await supabase.functions.invoke('phone-sales-pairing', {
+        const { data, error } = await client.functions.invoke('phone-sales-pairing', {
           body: { code: pairingCode, phoneLabel },
           headers: { 'x-nexfix-action': 'pair-claim' },
         });
@@ -66,7 +66,8 @@ export default function PhoneSalesPairing() {
   }, [location.search, navigate]);
 
   useEffect(() => {
-    if (!code || state !== 'claimed' || !supabase) return;
+    const client = supabase;
+    if (!code || state !== 'claimed' || !client) return;
     let cancelled = false;
     const poll = async () => {
       const { data, error } = await supabase.functions.invoke('phone-sales-pairing', {
@@ -83,7 +84,7 @@ export default function PhoneSalesPairing() {
       if (data.state !== 'approved' || exchanging.current) return;
       exchanging.current = true;
       setMessage('Approved. Securing this phone session…');
-      const { data: exchange, error: exchangeError } = await supabase.functions.invoke('phone-sales-pairing', {
+      const { data: exchange, error: exchangeError } = await client.functions.invoke('phone-sales-pairing', {
         body: { code },
         headers: { 'x-nexfix-action': 'pair-exchange' },
       });
