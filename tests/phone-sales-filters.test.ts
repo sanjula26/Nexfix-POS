@@ -116,7 +116,7 @@ test('phone sales CSV does not mutate source sales', () => {
 });
 
 
-import { buildPhoneSalesTrend } from '../src/lib/phoneSalesTrend.ts';
+import { buildPhoneSalesTrend } from '../supabase/functions/phone-sales/trend.ts';
 
 test('seven-day phone sales trend includes empty dates and excludes refunded/reversed revenue', () => {
   const trend = buildPhoneSalesTrend([
