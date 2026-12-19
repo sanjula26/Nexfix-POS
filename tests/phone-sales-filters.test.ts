@@ -114,3 +114,32 @@ test('phone sales CSV does not mutate source sales', () => {
   buildPhoneSalesCsv([sale]);
   assert.deepEqual(sale, before);
 });
+
+
+import { buildPhoneSalesTrend } from '../src/lib/phoneSalesTrend.ts';
+
+test('seven-day phone sales trend includes empty dates and excludes refunded/reversed revenue', () => {
+  const trend = buildPhoneSalesTrend([
+    { business_date: '2026-12-19', total: 1200, status: 'completed' },
+    { business_date: '2026-12-19', total: 300, status: 'refunded' },
+    { business_date: '2026-12-18', total: 800, status: 'exchanged' },
+    { business_date: '2026-12-18', total: 500, status: 'reversed' },
+    { business_date: '2026-12-12', total: 999, status: 'completed' },
+  ], '2026-12-19');
+
+  assert.deepEqual(trend.map(day => day.date), [
+    '2026-12-13', '2026-12-14', '2026-12-15', '2026-12-16',
+    '2026-12-17', '2026-12-18', '2026-12-19',
+  ]);
+  assert.equal(trend[0].bills, 0);
+  assert.equal(trend[5].bills, 2);
+  assert.equal(trend[5].completedBills, 1);
+  assert.equal(trend[5].revenue, 800);
+  assert.equal(trend[6].bills, 2);
+  assert.equal(trend[6].completedBills, 1);
+  assert.equal(trend[6].revenue, 1200);
+});
+
+test('seven-day phone sales trend rejects invalid end dates', () => {
+  assert.throws(() => buildPhoneSalesTrend([], '2026-02-30'), /valid end date/);
+});
