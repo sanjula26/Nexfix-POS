@@ -18,9 +18,11 @@ type QrRequest = { pairingId: string; expiresAt: string; pairUrl: string; qrData
 
 export default function OwnerPhonePairingPanel({
   shopId,
+  hasAdminPin,
   confirmSensitiveAdmin,
 }: {
   shopId: string;
+  hasAdminPin: boolean;
   confirmSensitiveAdmin: (reason: string) => Promise<boolean>;
 }) {
   const [qr, setQr] = useState<QrRequest | null>(null);
@@ -47,7 +49,7 @@ export default function OwnerPhonePairingPanel({
   }, [refreshPhones, refreshKey]);
 
   const generateQr = async () => {
-    if (busy || !supabase || !supabaseConfigured || !shopId) return;
+    if (busy || !supabase || !supabaseConfigured || !shopId || !hasAdminPin) return;
     if (!(await confirmSensitiveAdmin('owner phone pairing QR generation'))) {
       setMessage('QR generation cancelled. Admin PIN was not confirmed.');
       return;
@@ -79,7 +81,7 @@ export default function OwnerPhonePairingPanel({
   };
 
   const approvePhone = async (phone: PhonePairing) => {
-    if (busy || !supabase) return;
+    if (busy || !supabase || !hasAdminPin) return;
     if (!(await confirmSensitiveAdmin('owner phone pairing approval'))) {
       setMessage('Phone approval cancelled. Admin PIN was not confirmed.');
       return;
@@ -145,7 +147,7 @@ export default function OwnerPhonePairingPanel({
         Phone එකෙන් QR scan කළාට Sales පෙන්වන්නේ නැහැ. මේ POS එකේ Admin PIN එකෙන් approve කළාට පසුව පමණක් read-only access ලැබෙනවා.
       </p>
       <div className="mt-4 flex flex-wrap items-center gap-2">
-        <button type="button" onClick={() => void generateQr()} disabled={busy || !shopId || !supabaseConfigured} className="btn btn-primary min-h-11">
+        <button type="button" onClick={() => void generateQr()} disabled={busy || !shopId || !supabaseConfigured || !hasAdminPin} className="btn btn-primary min-h-11">
           {busy ? <Loader2 size={15} className="animate-spin" /> : <QrCode size={15} />}
           Generate New QR
         </button>
@@ -154,6 +156,7 @@ export default function OwnerPhonePairingPanel({
         </button>
       </div>
       {!shopId && <p className="mt-2 text-xs font-semibold text-amber-600">Cloud shop is not connected on this POS yet.</p>}
+      {!hasAdminPin && <p className="mt-2 text-xs font-semibold text-amber-600">Set an Admin PIN in the Security settings before pairing or revoking owner phones.</p>}
       {qr && (
         <div className="mt-4 flex flex-col items-center gap-3 rounded-2xl border border-line bg-base p-4 sm:flex-row sm:items-start">
           <img src={qr.qrDataUrl} alt="Temporary owner phone pairing QR code" width={220} height={220} className="h-[220px] w-[220px] rounded-xl bg-white p-2" />
