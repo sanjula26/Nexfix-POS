@@ -7,7 +7,7 @@ import type { Sale } from './types';
  */
 function csvTextCell(value: unknown): string {
   const text = String(value ?? '');
-  const formulaLike = /^[\u0000-\u0020]*[=+\-@＝＋－＠]/u.test(text);
+  const formulaLike = /^\s*[=+\-@＝＋－＠]/u.test(text);
   const safeText = formulaLike ? `\t${text}` : text;
   return `"${safeText.replace(/"/g, '""')}"`;
 }
