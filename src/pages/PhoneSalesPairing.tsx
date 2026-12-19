@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { CheckCircle2, Clock3, Loader2, ShieldCheck, Smartphone, XCircle } from 'lucide-react';
+import { CheckCircle2, Clock3, Loader2, Smartphone, XCircle } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { saveOwnerPhoneSession } from '../lib/ownerPhoneSession';
 
-type PairState = 'starting' | 'claimed' | 'approved' | 'expired' | 'error' | 'paired';
+type PairState = 'starting' | 'claimed' | 'expired' | 'error' | 'paired';
 
 export default function PhoneSalesPairing() {
   const location = useLocation();
@@ -111,17 +111,16 @@ export default function PhoneSalesPairing() {
     <main className="min-h-screen grid place-items-center bg-slate-950 px-5 py-10 text-white">
       <section className="w-full max-w-md rounded-3xl border border-white/10 bg-white/[0.06] p-6 text-center shadow-2xl">
         <div className="mx-auto mb-4 grid h-14 w-14 place-items-center rounded-2xl bg-indigo-400/15 text-indigo-200">
-          {success ? <CheckCircle2 size={28} /> : failed ? <XCircle size={28} /> : state === 'approved' ? <ShieldCheck size={28} /> : <Smartphone size={28} />}
+          {success ? <CheckCircle2 size={28} /> : failed ? <XCircle size={28} /> : <Smartphone size={28} />}
         </div>
         <h1 className="text-xl font-black">Nexfix Owner Phone</h1>
         <p className="mt-2 text-sm leading-6 text-slate-300">{message}</p>
         {!failed && !success && (
           <div className="mt-6 flex items-center justify-center gap-2 text-xs font-semibold text-indigo-200">
-            {state === 'approved' ? <ShieldCheck size={16} /> : <Loader2 size={16} className="animate-spin" />}
-            {state === 'approved' ? 'Owner approved' : 'Waiting for POS approval'}
+            <Loader2 size={16} className="animate-spin" />
+            Waiting for POS approval
           </div>
         )}
-        {failed && <button type="button" onClick={() => navigate('/phone-pair', { replace: true })} className="mt-6 min-h-11 rounded-xl bg-indigo-500 px-5 py-2.5 text-sm font-bold">Close</button>}
         <p className="mt-6 flex items-center justify-center gap-1.5 text-[11px] text-slate-400"><Clock3 size={13} /> QR requests expire after five minutes.</p>
       </section>
     </main>
