@@ -300,12 +300,11 @@ export async function ensureCloudShop(shopName = 'Nexfix Shop'): Promise<{ ok: b
  * database's shop-admin RLS policy). This is a small metadata write, not a
  * full POS snapshot, so it does not upload transaction history or images.
  */
-export async function getCloudDriveBackupShopId(expectedCloudShopId?: string): Promise<string> {
-  if (!supabaseConfigured || !supabase) return '';
-  const resolved = await ensureCloudShop();
-  if (!resolved.ok || !resolved.shopId) return '';
-  if (expectedCloudShopId && resolved.shopId !== expectedCloudShopId) return '';
-  const { data, error } = await supabase.from('shops').select('settings').eq('id', resolved.shopId).maybeSingle();
+export async function getCloudDriveBackupShopId(expectedCloudShopId: string): Promise<string> {
+  if (!supabaseConfigured || !supabase || !expectedCloudShopId) return '';
+  // Caller has just resolved this Cloud ID through ensureCloudShop(). RLS
+  // independently limits this read to a member of the requested shop.
+  const { data, error } = await supabase.from('shops').select('settings').eq('id', expectedCloudShopId).maybeSingle();
   if (error || !data) return '';
   const root = data.settings && typeof data.settings === 'object' && !Array.isArray(data.settings)
     ? data.settings as Record<string, unknown>
