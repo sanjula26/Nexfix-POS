@@ -8,6 +8,7 @@ import { startSyncManager } from './lib/syncManager';
 import { scheduleCloudSync, cancelScheduledCloudSync } from './lib/cloudSyncBridge';
 import { syncNormalizedCatalog } from './lib/cloudSync';
 import { refreshDesktopUpdaterCredentials } from './lib/cloudAuth';
+import { clearUpdaterCredentialsForRecovery, isUpdaterAuthorizationError } from './lib/updaterErrors';
 import AppLayout from './components/AppLayout';
 import Login from './pages/Login';
 import ChangePassword from './pages/ChangePassword';
@@ -210,6 +211,8 @@ function DesktopUpdateNotice() {
       isPackaged?: boolean;
       isPortable?: boolean;
       getUpdateStatus?: () => Promise<{supported?:boolean;authorized?:boolean;available?:boolean;version?:string|null;downloading?:boolean}>;
+      clearUpdateCredentials?: () => Promise<unknown>;
+      clearCloudUpdaterDeviceToken?: () => Promise<{ok?:boolean;error?:string}>;
       checkForUpdates?: () => Promise<{supported?:boolean;available?:boolean;version?:string|null;error?:string}>;
       downloadAndInstallUpdate?: () => Promise<{supported?:boolean;started?:boolean;error?:string}>;
       onUpdateEvent?: (listener:(event:{type:string;version?:string;percent?:number;message?:string})=>void)=>()=>void;
@@ -254,7 +257,20 @@ function DesktopUpdateNotice() {
           return;
         }
         autoCheckStarted.current = true;
-        const result = await desktopApi.checkForUpdates?.();
+        let result = await desktopApi.checkForUpdates?.();
+        if (result?.error && isUpdaterAuthorizationError(result.error)) {
+          const cleared = await clearUpdaterCredentialsForRecovery(
+            () => desktopApi.clearUpdateCredentials?.(),
+            () => desktopApi.clearCloudUpdaterDeviceToken?.() || Promise.resolve({ok:false,error:'Secure updater token storage is unavailable.'}),
+          );
+          if (cleared.ok) {
+            const reauthorized = await refreshDesktopUpdaterCredentials().catch(() => false);
+            if (reauthorized) result = await desktopApi.checkForUpdates?.();
+            else result = {...result,error:'This PC needs a valid active Admin shop membership to renew its private update authorization.'};
+          } else {
+            result = {...result,error:cleared.error || result.error};
+          }
+        }
         if (!alive || !result) return;
         if (result.error) apply({type:'error',message:result.error});
         else if (result.available && result.version) apply({type:'available',version:result.version});
