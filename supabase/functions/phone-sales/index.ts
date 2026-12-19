@@ -1,5 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { buildPhoneSalesTrend } from "./trend.ts";
 
 const URL = Deno.env.get("SUPABASE_URL")!;
 const SECRET_KEYS = JSON.parse(Deno.env.get("SUPABASE_SECRET_KEYS") || "{}");
@@ -98,6 +99,56 @@ async function read(req:Request) {
   await admin.from("phone_sales_tokens").update({last_used_at:new Date().toISOString()}).eq("id",g.id);
   const requestedDate=(u.searchParams.get("date")||"").trim();
   const date=validBusinessDate(requestedDate)?requestedDate:businessToday();
+  if ((u.searchParams.get("trend") || "") === "7") {
+    const startDate = (() => {
+      const start = new Date(`${date}T00:00:00.000Z`);
+      start.setUTCDate(start.getUTCDate() - 6);
+      return start.toISOString().slice(0, 10);
+    })();
+    const trendRows: Array<{ business_date: string; total: number; status: string }> = [];
+    let cursorBusinessDate = "";
+    let cursorSaleId = "";
+    const trendPageSize = 1000;
+
+    while (true) {
+      let trendQuery = admin.from("sales")
+        .select("id,business_date,total,status")
+        .eq("shop_id", g.shop_id)
+        .gte("business_date", startDate)
+        .lte("business_date", date)
+        .order("business_date", { ascending: true })
+        .order("id", { ascending: true })
+        .limit(Math.min(trendPageSize, 20001 - trendRows.length));
+      if (cursorBusinessDate && cursorSaleId) {
+        trendQuery = trendQuery.or(`business_date.gt.${cursorBusinessDate},and(business_date.eq.${cursorBusinessDate},id.gt.${cursorSaleId})`);
+      }
+      const { data: batch, error: trendError } = await trendQuery;
+      if (trendError) return json({ ok: false, error: `Could not load seven-day sales trend: ${trendError.message}` }, 500);
+      const page = batch || [];
+      if (!page.length) break;
+      trendRows.push(...page.map(row => ({
+        business_date: String(row.business_date || ""),
+        total: Number(row.total || 0),
+        status: String(row.status || "completed"),
+      })));
+      if (trendRows.length > 20000) {
+        return json({ ok: false, error: "Seven-day trend exceeds the safe 20,000-bill limit. No partial totals were returned." }, 413);
+      }
+      const last = page[page.length - 1];
+      cursorBusinessDate = String(last.business_date || "");
+      cursorSaleId = String(last.id || "");
+      if (page.length < Math.min(trendPageSize, 20001 - (trendRows.length - page.length))) break;
+    }
+
+    return json({
+      ok: true,
+      shopId: g.shop_id,
+      trendEndDate: date,
+      trendDays: 7,
+      trend: buildPhoneSalesTrend(trendRows, date),
+    });
+  }
+
   const requestedLimit=Number(u.searchParams.get("limit")||200);
   const pageSize=Number.isFinite(requestedLimit)?Math.min(500,Math.max(1,Math.floor(requestedLimit))):200;
   const cursorDate=(u.searchParams.get("cursorDate")||"").trim();
