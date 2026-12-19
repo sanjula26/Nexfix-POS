@@ -472,10 +472,10 @@ export default function MobileTodaySales() {
               <div className="mt-1 text-sm font-extrabold">{requestedToken ? 'Secure authorized phone sales' : usingCloud ? 'Cloud-synced shop data' : cloudUnavailable ? 'Cloud data unavailable' : 'Local data'}</div>
             </div>
             <div className="flex items-center gap-2">
-              <button type="button" onClick={exportSalesCsv} disabled={!visibleSales.length} className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-line bg-raised px-3 text-xs font-bold text-ink disabled:opacity-50">
+              <button type="button" onClick={exportSalesCsv} disabled={!visibleSales.length} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-line bg-raised px-3 text-xs font-bold text-ink disabled:opacity-50">
                 <Download size={14} /> Export CSV
               </button>
-              <button type="button" onClick={refreshCloudSales} disabled={remoteLoading} className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-line bg-raised px-3 text-xs font-bold text-ink disabled:opacity-50">
+              <button type="button" onClick={refreshCloudSales} disabled={remoteLoading} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-line bg-raised px-3 text-xs font-bold text-ink disabled:opacity-50">
                 <RefreshCw size={14} className={remoteLoading ? 'animate-spin' : ''} /> Refresh
               </button>
             </div>
