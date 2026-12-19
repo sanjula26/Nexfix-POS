@@ -73,7 +73,6 @@ export default function PhoneSalesPairing() {
       }
       if (data.state !== 'approved' || exchanging.current) return;
       exchanging.current = true;
-      setState('approved');
       setMessage('Approved. Securing this phone session…');
       const { data: exchange, error: exchangeError } = await supabase.functions.invoke('phone-sales-pairing', {
         body: { code },
