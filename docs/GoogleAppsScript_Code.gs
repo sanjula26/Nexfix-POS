@@ -1516,15 +1516,13 @@ function doGet(e) {
     try {
       var verifyShopId = normalizeShopId(p.shopId);
       var verifyRequestId = validateRequestId(p.requestId);
-      var verifyProof = validateShopProof(p.shopProof);
       var verifyFolder = findShopBackupFolder(verifyShopId);
       if (!verifyFolder) throw new Error('Shop backup folder was not found');
       var authFiles = verifyFolder.getFilesByName(SHOP_AUTH_FILENAME);
       if (!authFiles.hasNext()) throw new Error('Shop authorization record is missing');
       var authRecord = JSON.parse(authFiles.next().getBlob().getDataAsString());
-      if (String(authRecord.shopId || '') !== verifyShopId || String(authRecord.shopPartition || '') !== shopPartitionKey(verifyShopId)
-          || !constantTimeApiKeyEqual(String(authRecord.proofDigest || ''), shopAuthDigest(verifyProof))) {
-        return jsonpOrJson(unauthorized('Unauthorized: shop proof mismatch'), p.callback);
+      if (String(authRecord.shopId || '') !== verifyShopId || String(authRecord.shopPartition || '') !== shopPartitionKey(verifyShopId)) {
+        return jsonpOrJson(unauthorized('Unauthorized: shop identity mismatch'), p.callback);
       }
       var metadataFiles = verifyFolder.getFilesByName(DRIVE_METADATA_FILENAME);
       var infoFiles = verifyFolder.getFilesByName('SHOP_INFO.txt');
@@ -1542,7 +1540,7 @@ function doGet(e) {
           || infoText.indexOf('Metadata Request ID: ' + verifyRequestId) < 0
           || recoveryText.indexOf('Metadata Request ID: ' + verifyRequestId) < 0
           || !keyMatch
-          || !constantTimeApiKeyEqual(sha256HexText(keyMatch[1] + ':' + verifyShopId), verifyProof)) {
+          || !constantTimeApiKeyEqual(String(authRecord.proofDigest || ''), shopAuthDigest(sha256HexText(keyMatch[1] + ':' + verifyShopId)))) {
         throw new Error('Shop identity, Recovery Key, or metadata files are not fully committed');
       }
       return jsonpOrJson(ok({ action: 'verifyShopMetadata', shopId: verifyShopId, shopPartition: shopPartitionKey(verifyShopId), folderName: verifyFolder.getName(), folderId: verifyFolder.getId(), requestId: verifyRequestId, updatedAt: metadataRecord.updatedAt || '' }), p.callback);
