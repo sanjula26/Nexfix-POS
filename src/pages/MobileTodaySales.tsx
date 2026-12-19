@@ -122,6 +122,23 @@ async function loadCloudSalesData({
 
 }
 
+type PhoneSalesTrendDay = { date: string; bills: number; completedBills: number; revenue: number };
+
+async function fetchTokenSalesTrend(token: string, endDate: string): Promise<PhoneSalesTrendDay[]> {
+  const params = new URLSearchParams({ token, date: endDate, trend: '7' });
+  const response = await fetch(`https://ocmzgamnehwbkuwkjdrr.supabase.co/functions/v1/phone-sales?${params.toString()}`, {
+    headers: { Accept: 'application/json' },
+  });
+  const data = await response.json().catch(() => null);
+  if (!response.ok || !data?.ok || !Array.isArray(data.trend)) {
+    throw new Error(data?.error || 'Unable to load the seven-day sales trend.');
+  }
+  if (data.trendEndDate !== endDate || data.trend.length !== 7) {
+    throw new Error('The server returned a different sales period. Please refresh the selected date.');
+  }
+  return data.trend as PhoneSalesTrendDay[];
+}
+
 type PhoneSalesCursor = { date: string; id: string };
 
 async function loadTokenSalesData(
@@ -190,6 +207,10 @@ export default function MobileTodaySales() {
   const [tokenCursor, setTokenCursor] = useState<PhoneSalesCursor | null>(null);
   const [tokenHasMore, setTokenHasMore] = useState(false);
   const [tokenLoadingMore, setTokenLoadingMore] = useState(false);
+  const [tokenTrend, setTokenTrend] = useState<PhoneSalesTrendDay[] | null>(null);
+  const [trendLoading, setTrendLoading] = useState(false);
+  const [trendError, setTrendError] = useState('');
+  const [trendRefreshKey, setTrendRefreshKey] = useState(0);
   const [shopReady, setShopReady] = useState(requestedToken ? true : (!requestedMachineId && (!requestedShopId || requestedShopId === getCloudShopId())));
   const [shopError, setShopError] = useState('');
   const [remoteState, setRemoteState] = useState<POSState | null>(null);
@@ -326,6 +347,28 @@ export default function MobileTodaySales() {
   const machine = getMachineIdentity();
   const machineId = requestedMachineId || machine.id;
   useEffect(() => {
+    if (!requestedToken) {
+      setTokenTrend(null);
+      setTrendError('');
+      return;
+    }
+    let cancelled = false;
+    setTokenTrend(null);
+    setTrendLoading(true);
+    setTrendError('');
+    void fetchTokenSalesTrend(requestedToken, selectedDate)
+      .then(trend => { if (!cancelled) setTokenTrend(trend); })
+      .catch(error => {
+        if (!cancelled) {
+          setTokenTrend(null);
+          setTrendError(error instanceof Error ? error.message : 'Unable to load the seven-day sales trend.');
+        }
+      })
+      .finally(() => { if (!cancelled) setTrendLoading(false); });
+    return () => { cancelled = true; };
+  }, [requestedToken, selectedDate, trendRefreshKey]);
+
+  useEffect(() => {
     if (!requestedToken) return;
     setTokenCursor(null);
     setTokenHasMore(false);
@@ -356,6 +399,7 @@ export default function MobileTodaySales() {
 
   const refreshCloudSales = () => {
     if (requestedToken) {
+      setTrendRefreshKey(current => current + 1);
       setTokenCursor(null);
       setTokenHasMore(false);
       void loadTokenSalesData(requestedToken, selectedDate, requestedTimeZone, setTokenSales, setRemoteError, setRemoteLoading, null, false, setTokenCursor, setTokenHasMore);
@@ -502,6 +546,46 @@ export default function MobileTodaySales() {
             <div className="mt-1 text-base font-extrabold">{fmtRs(cash)} / {fmtRs(card)}</div>
           </div>
         </section>
+
+        {requestedToken && (
+          <section className="mt-5 rounded-2xl card p-4" aria-labelledby="phone-sales-trend-title">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h2 id="phone-sales-trend-title" className="text-base font-extrabold">Last 7 days</h2>
+                <p className="mt-1 text-[11px] text-sub">Daily completed sales revenue · ending {selectedDate}</p>
+              </div>
+              {trendLoading && <span className="text-xs text-sub" role="status">Loading…</span>}
+            </div>
+            {trendError && <p className="mt-3 text-xs leading-relaxed text-amber-700">{trendError}</p>}
+            {!trendError && tokenTrend && (
+              <>
+                <div className="mt-4 grid grid-cols-7 items-end gap-2" role="img" aria-label="Seven-day sales revenue bar chart">
+                  {tokenTrend.map(day => {
+                    const maxRevenue = Math.max(1, ...tokenTrend.map(item => item.revenue));
+                    const barHeight = day.revenue > 0 ? Math.max(8, (day.revenue / maxRevenue) * 100) : 0;
+                    return (
+                      <div key={day.date} className="min-w-0 text-center">
+                        <div className="flex h-28 items-end justify-center rounded-lg bg-raised px-1">
+                          <div className="w-full rounded-t-md bg-violet-600" style={{ height: `${barHeight}%` }} />
+                        </div>
+                        <div className="mt-2 text-[10px] font-bold text-ink">{new Date(`${day.date}T12:00:00`).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' })}</div>
+                        <div className="mt-1 text-[9px] text-sub">{day.bills} bills</div>
+                      </div>
+                    );
+                  })}
+                </div>
+                <div className="mt-4 space-y-2 border-t border-line pt-3">
+                  {tokenTrend.map(day => (
+                    <div key={day.date} className="flex items-center justify-between gap-3 text-xs">
+                      <span className="text-sub">{new Date(`${day.date}T12:00:00`).toLocaleDateString('en-GB', { weekday: 'short', day: '2-digit', month: 'short' })}</span>
+                      <span className="font-bold text-ink">{fmtRs(day.revenue)} <span className="font-normal text-sub">· {day.completedBills} completed</span></span>
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
+          </section>
+        )}
 
         <section className="mt-5 rounded-2xl card p-4">
           <div className="flex items-center gap-2 text-base font-extrabold"><Search size={18} /> Find bills</div>
