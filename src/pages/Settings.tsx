@@ -510,7 +510,17 @@ export default function Settings() {
       }
       try { localStorage.setItem('nexfix_cloud_updater_email', cloudSetupEmail.trim().toLowerCase()); } catch { /* optional convenience only */ }
       setCloudSetupPassword('');
-      setCloudSetupMsg({ ok: true, text: 'Cloud updater authorization is ready on this machine. You can now check for updates.' });
+      // The updater grant is not itself POS data-sync permission. After the
+      // server registers this exact Windows device, separately attempt the
+      // strict original-shop recovery check. A mismatch remains local-only.
+      const binding = await ensureCloudShop();
+      await refreshCloudSessionStatus();
+      setCloudSetupMsg({
+        ok: true,
+        text: binding.ok
+          ? 'Windows updates are authorized and this PC’s original Cloud shop binding is verified. POS Cloud Sync can resume.'
+          : `Windows updates are authorized, but POS data sync remains safely blocked: ${binding.error || 'The original Cloud shop could not be verified.'}`,
+      });
       setUpdateState({ status: 'idle' });
     } catch (error) {
       setCloudSetupMsg({ ok: false, text: error instanceof Error ? error.message : 'Cloud updater setup failed.' });

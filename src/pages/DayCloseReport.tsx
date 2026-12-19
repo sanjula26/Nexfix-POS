@@ -4,6 +4,7 @@ import { usePOS } from '../lib/store';
 import { Badge, EmptyState, PageHeading } from '../components/ui';
 import { dkey, downloadFile, fmtRs, fmtNum } from '../lib/utils';
 import { calculateDayEndTotals } from '../lib/dayEnd';
+import PageBackButton from '../components/PageBackButton';
 
 export default function DayCloseReport() {
   const { state } = usePOS();
@@ -103,6 +104,7 @@ export default function DayCloseReport() {
         sub="Historical cashier sign-offs, tender breakdown, credit settlements and saved variance"
         actions={
           <div className="flex flex-wrap gap-2 print:hidden">
+            <PageBackButton />
             <button type="button" className="btn btn-soft" onClick={() => void copyDaySummary()} disabled={!rows.length}><Copy size={15} /> Copy day summary</button>
             <button type="button" className="btn btn-soft" onClick={() => window.print()}><Printer size={15} /> Print</button>
             <button type="button" className="btn btn-primary" onClick={exportCsv} disabled={!rows.length}><Download size={15} /> Export CSV</button>

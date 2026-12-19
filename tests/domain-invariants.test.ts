@@ -30,6 +30,7 @@ import {
 } from '../src/lib/supplierPayments.ts';
 import { getExpectedBranchQtyForStockAdjustment, validateBranchStockEdit } from '../src/lib/branchStockEditor.ts';
 import { isCloudBranchStockScoped, resolvePosAvailableStock } from '../src/lib/posStockScope.ts';
+import { evaluateCloudShopBindingRecovery } from '../src/lib/cloudShopBindingRecovery.ts';
 import {
   applyBranchStockDeltas,
   cacheBranchStock,
@@ -565,6 +566,228 @@ test('offline queue catalog sync cache skips duplicate state but retries transie
   assert.equal(cache.get('shop-a', changed)?.error, 'Catalog sync requires admin or manager access');
 });
 
+
+
+
+
+function makeCloudShopBindingRecoveryEvidence(overrides: Record<string, unknown> = {}) {
+  const localState = {
+    products: [{ id: 'product-1', stock: 5 }],
+    customers: [],
+    sales: [],
+    purchases: [],
+    expenses: [],
+    exchanges: [],
+    users: [{ id: 'local-admin' }],
+    sessions: [{ id: 'session-1' }],
+    settings: { shopName: 'Nexfix Solution', branchId: 'branch-local', adminPinHash: 'local-only-hash' },
+    permissions: {},
+  };
+  const cloudState = {
+    ...localState,
+    users: [],
+    sessions: [],
+    settings: { ...localState.settings, branchId: undefined, adminPinHash: '' },
+  };
+  return {
+    currentUserId: 'cloud-admin-1',
+    currentDeviceId: 'windows-device-1',
+    deviceRegistrations: [{
+      shop_id: 'shop-original-1',
+      user_id: 'cloud-admin-1',
+      device_id: 'windows-device-1',
+      revoked_at: null,
+    }],
+    membership: {
+      shop_id: 'shop-original-1',
+      user_id: 'cloud-admin-1',
+      role: 'admin',
+      active: true,
+    },
+    pendingOperationCount: 0,
+    localState,
+    cloudState,
+    cloudRevision: 7,
+    ...overrides,
+  };
+}
+
+test('Cloud shop binding recovery accepts only the same active Admin device and identical snapshots', () => {
+  const evidence = makeCloudShopBindingRecoveryEvidence();
+  assert.deepEqual(evaluateCloudShopBindingRecovery({
+    currentUserId: evidence.currentUserId as string,
+    currentDeviceId: evidence.currentDeviceId as string,
+    deviceRegistrations: evidence.deviceRegistrations as unknown[],
+    membership: evidence.membership,
+    pendingOperationCount: evidence.pendingOperationCount as number,
+    localState: evidence.localState,
+    cloudState: evidence.cloudState,
+    cloudRevision: evidence.cloudRevision,
+  }), { ok: true, shopId: 'shop-original-1', revision: 7 });
+});
+
+test('Cloud shop binding recovery fails closed for missing or ambiguous device registrations', () => {
+  const evidence = makeCloudShopBindingRecoveryEvidence();
+  const common = {
+    currentUserId: evidence.currentUserId as string,
+    currentDeviceId: evidence.currentDeviceId as string,
+    membership: evidence.membership,
+    pendingOperationCount: evidence.pendingOperationCount as number,
+    localState: evidence.localState,
+    cloudState: evidence.cloudState,
+    cloudRevision: evidence.cloudRevision,
+  };
+  const missing = evaluateCloudShopBindingRecovery({ ...common, deviceRegistrations: [] });
+  assert.equal(missing.ok, false);
+  if (!missing.ok) assert.match(missing.error, /No active Cloud registration/);
+
+  const duplicate = evaluateCloudShopBindingRecovery({
+    ...common,
+    deviceRegistrations: [
+      ...(evidence.deviceRegistrations as unknown[]),
+      ...(evidence.deviceRegistrations as unknown[]),
+    ],
+  });
+  assert.equal(duplicate.ok, false);
+  if (!duplicate.ok) assert.match(duplicate.error, /multiple active Cloud shop registrations/);
+});
+
+test('Cloud shop binding recovery rejects revoked devices, non-admin membership, and pending queue items', () => {
+  const evidence = makeCloudShopBindingRecoveryEvidence();
+  const common = {
+    currentUserId: evidence.currentUserId as string,
+    currentDeviceId: evidence.currentDeviceId as string,
+    deviceRegistrations: evidence.deviceRegistrations as unknown[],
+    localState: evidence.localState,
+    cloudState: evidence.cloudState,
+    cloudRevision: evidence.cloudRevision,
+  };
+  const revoked = evaluateCloudShopBindingRecovery({
+    ...common,
+    deviceRegistrations: [{ ...(evidence.deviceRegistrations as Array<Record<string, unknown>>)[0], revoked_at: '2026-12-01T00:00:00Z' }],
+    membership: evidence.membership,
+    pendingOperationCount: 0,
+  });
+  assert.equal(revoked.ok, false);
+
+  const manager = evaluateCloudShopBindingRecovery({
+    ...common,
+    membership: { ...(evidence.membership as Record<string, unknown>), role: 'manager' },
+    pendingOperationCount: 0,
+  });
+  assert.equal(manager.ok, false);
+  if (!manager.ok) assert.match(manager.error, /active Admin membership/);
+
+  const pending = evaluateCloudShopBindingRecovery({
+    ...common,
+    membership: evidence.membership,
+    pendingOperationCount: 1,
+  });
+  assert.equal(pending.ok, false);
+  if (!pending.ok) assert.match(pending.error, /Pending offline operations/);
+});
+
+test('Cloud shop binding recovery refuses local data that differs from the Cloud snapshot or invalid revisions', () => {
+  const evidence = makeCloudShopBindingRecoveryEvidence();
+  const common = {
+    currentUserId: evidence.currentUserId as string,
+    currentDeviceId: evidence.currentDeviceId as string,
+    deviceRegistrations: evidence.deviceRegistrations as unknown[],
+    membership: evidence.membership,
+    pendingOperationCount: 0,
+    cloudState: evidence.cloudState,
+    cloudRevision: evidence.cloudRevision,
+  };
+  const changedLocal = structuredClone(evidence.localState) as { products: Array<{ id: string; stock: number }> };
+  changedLocal.products[0].stock = 4;
+  const mismatch = evaluateCloudShopBindingRecovery({ ...common, localState: changedLocal });
+  assert.equal(mismatch.ok, false);
+  if (!mismatch.ok) assert.match(mismatch.error, /local POS data differs/);
+
+  const invalidRevision = evaluateCloudShopBindingRecovery({
+    ...common,
+    localState: evidence.localState,
+    cloudRevision: -1,
+  });
+  assert.equal(invalidRevision.ok, false);
+  if (!invalidRevision.ok) assert.match(invalidRevision.error, /snapshot revision/);
+});
+
+test('Cloud shop binding recovery is gated by server device proof and does not overwrite local state', () => {
+  const cloudSource = readFileSync(new URL('../src/lib/cloudSync.ts', import.meta.url), 'utf8');
+  assert.ok(cloudSource.includes(".from('pos_devices')"));
+  assert.ok(cloudSource.includes(".eq('device_id', currentDeviceId)"));
+  assert.ok(cloudSource.includes(".eq('user_id', sessionData.session.user.id)"));
+  assert.ok(cloudSource.includes(".is('revoked_at', null)"));
+  assert.ok(cloudSource.includes('evaluateCloudShopBindingRecovery({'));
+  assert.ok(cloudSource.includes('pendingOperationCount: pendingOperations.length'));
+  assert.ok(cloudSource.includes('local.setItem(REV_KEY, String(finalDecision.revision))'));
+  assert.ok(cloudSource.includes('local.setItem(hydratedKey, \'1\')'));
+  assert.ok(cloudSource.includes('setCloudShopId(decision.shopId)'));
+
+  const switcherSource = readFileSync(new URL('../src/components/ShopSwitcher.tsx', import.meta.url), 'utf8');
+  assert.ok(switcherSource.includes("window.addEventListener('nexfix:cloud-shop-changed', refreshBinding)"));
+  assert.ok(switcherSource.includes('isShopHydrated(activeShop.id)'));
+
+  const inventorySource = readFileSync(new URL('../src/pages/Inventory.tsx', import.meta.url), 'utf8');
+  assert.ok(inventorySource.includes("window.addEventListener('nexfix:cloud-shop-changed', refreshCloudBinding)"));
+});
+
+test('private updater authorization resolves one active Admin membership without binding Cloud POS data', () => {
+  const authSource = readFileSync(new URL('../src/lib/cloudAuth.ts', import.meta.url), 'utf8');
+  const resolverStart = authSource.indexOf('async function resolveUpdaterShopMembership');
+  const resolverEnd = authSource.indexOf('// Local POS login stays authoritative', resolverStart);
+  assert.ok(resolverStart >= 0 && resolverEnd > resolverStart, 'read-only updater membership resolver should exist');
+  const resolver = authSource.slice(resolverStart, resolverEnd);
+  assert.ok(resolver.includes("from('shop_memberships')"));
+  assert.ok(resolver.includes(".eq('active', true)"));
+  assert.ok(resolver.includes("membership.role !== 'admin'"));
+  assert.ok(resolver.includes('getCloudShopId()'));
+  assert.ok(!resolver.includes('setCloudShopId('), 'updater lookup must not bind the local POS shop');
+
+  const refreshStart = authSource.indexOf('async function refreshDesktopUpdaterCredentialsInternal');
+  const refreshEnd = authSource.indexOf('let updaterRefreshPromise', refreshStart);
+  const refresh = authSource.slice(refreshStart, refreshEnd);
+  assert.ok(refresh.includes('resolveUpdaterShopMembership()'));
+  assert.ok(!refresh.includes('ensureCloudShop('));
+
+  const provisionStart = authSource.indexOf('export async function provisionCloudUpdaterAccount');
+  const provisionEnd = authSource.indexOf('if (supabase)', provisionStart);
+  const provision = authSource.slice(provisionStart, provisionEnd);
+  assert.ok(provision.includes('resolveUpdaterShopMembership()'));
+  assert.ok(provision.includes('signInToCloudForUpdater(normalizedEmail, password)'));
+  assert.ok(!provision.includes('ensureCloudShop('));
+  assert.ok(!provision.includes('setCloudShopId('));
+  assert.ok(authSource.includes('async function signInToCloudForUpdater'));
+  const updaterSignInStart = authSource.indexOf('async function signInToCloudForUpdater');
+  const updaterSignInEnd = authSource.indexOf('// Local POS login stays authoritative', updaterSignInStart);
+  const updaterSignIn = authSource.slice(updaterSignInStart, updaterSignInEnd);
+  assert.ok(updaterSignIn.includes('signInWithPassword'));
+  assert.ok(updaterSignIn.includes('verifyCloudSessionPersistence'));
+  assert.ok(!updaterSignIn.includes('ensureCloudShop('));
+  assert.ok(!updaterSignIn.includes('setCloudShopId('));
+});
+
+test('installed POS checks for updates once after device authorization is ready', () => {
+  const appSource = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8');
+  assert.ok(appSource.includes('const autoCheckStarted = useRef(false);'));
+  assert.ok(appSource.includes('await desktopApi.getUpdateStatus?.()'));
+  assert.ok(appSource.includes('await refreshDesktopUpdaterCredentials()'));
+  assert.ok(appSource.includes('if (!alive || !status?.authorized || autoCheckStarted.current) return;'));
+  assert.ok(appSource.includes('let result = await desktopApi.checkForUpdates?.();'));
+  assert.ok(appSource.includes('isUpdaterAuthorizationError(result.error)'));
+  assert.ok(appSource.includes('clearUpdaterCredentialsForRecovery('));
+  assert.ok(appSource.includes('autoCheckStarted.current = true;'));
+});
+
+test('completed-sale receipt actions use a responsive two-column layout', () => {
+  const receiptSource = readFileSync(new URL('../src/components/ReceiptModal.tsx', import.meta.url), 'utf8');
+  assert.ok(receiptSource.includes('grid grid-cols-1 sm:grid-cols-2 gap-2.5 mt-5'));
+  assert.ok(receiptSource.includes('WhatsApp bill image'));
+  assert.ok(receiptSource.includes('WhatsApp text receipt'));
+  assert.ok(!receiptSource.includes('flex flex-col sm:flex-row gap-2.5 mt-5'));
+});
+
 test('catalog sync retry budget is not reset by unrelated POS state updates', () => {
   const appSource = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8');
   assert.ok(appSource.includes('const stateRef = useRef(state);'));
@@ -746,7 +969,7 @@ test('per-record Cloud receipts use the authenticated shop membership user, not 
   const offlineSource = readFileSync(new URL('../src/lib/offline.ts', import.meta.url), 'utf8');
 
   assert.ok(cloudSyncSource.includes('userId?: string'));
-  assert.equal(cloudSyncSource.split('userId: sessionData.session.user.id').length - 1, 2);
+  assert.ok(cloudSyncSource.split('userId: sessionData.session.user.id').length - 1 >= 2, 'Cloud sale/receipt paths must retain the authenticated membership user; device-based recovery may also read it');
   assert.ok(storeSource.includes("shop.userId ? { shopId: cloudShopId, userId: shop.userId } : null"));
   assert.ok(storeSource.includes("shop.userId ? { shopId: shop.shopId, userId: shop.userId } : null"));
   assert.ok(offlineSource.includes("isCloudRecordReplayScopeValid(parsed.cloudScope, verifiedScope, activeScopeBeforeCatalog)"));
@@ -1217,4 +1440,48 @@ test('unbound local POS sale stays on this PC and bypasses Cloud shop binding', 
   assert.ok(localOnlyBranch.includes('POS Cloud shop sync remains blocked'), 'the local-only result must explain that multi-PC Cloud sync remains blocked');
   assert.ok(!localOnlyBranch.includes('ensureCloudShop('), 'unbound local-only sale must not attempt automatic Cloud-shop binding');
   assert.ok(!localOnlyBranch.includes('completeSaleAtomic('), 'unbound local-only sale must not send an atomic Cloud sale');
+});
+
+
+test('completed-sale WhatsApp actions use the full row and wrap without clipping', () => {
+  const receiptSource = readFileSync(new URL('../src/components/ReceiptModal.tsx', import.meta.url), 'utf8');
+  assert.ok(receiptSource.includes('sm:col-span-2 min-w-0 justify-center gap-2 whitespace-normal'));
+  assert.ok(receiptSource.includes('<span className="min-w-0 break-words text-center">{sharePreparing?'));
+  assert.ok(receiptSource.includes('<span className="min-w-0 break-words text-center">WhatsApp text receipt</span>'));
+});
+
+test('report screens provide history-aware Back navigation with a Reports fallback', () => {
+  const backSource = readFileSync(new URL('../src/components/PageBackButton.tsx', import.meta.url), 'utf8');
+  assert.ok(backSource.includes('window.history.state?.idx'));
+  assert.ok(backSource.includes('navigate(-1)'));
+  assert.ok(backSource.includes("fallbackTo = '/reports'"));
+  assert.ok(backSource.includes('navigate(fallbackTo, { replace: true })'));
+
+  const grnReportSource = readFileSync(new URL('../src/pages/GRNReport.tsx', import.meta.url), 'utf8');
+  assert.ok(grnReportSource.includes('PageBackButton fallbackTo="/grn"'));
+  const cashierBalancesSource = readFileSync(new URL('../src/pages/CashierBalances.tsx', import.meta.url), 'utf8');
+  assert.ok(cashierBalancesSource.includes('PageBackButton fallbackTo="/pos"'));
+
+  const reportScreens = [
+    '../src/pages/Reports.tsx',
+    '../src/pages/ReportView.tsx',
+    '../src/pages/GRNReport.tsx',
+    '../src/pages/PurchaseReturnReport.tsx',
+    '../src/pages/SalesmanCommission.tsx',
+    '../src/pages/LowStockSuggestions.tsx',
+    '../src/pages/DayCloseReport.tsx',
+    '../src/pages/CashierBalances.tsx',
+    '../src/pages/SalesHistory.tsx',
+    '../src/pages/Exchanges.tsx',
+    '../src/pages/Expenses.tsx',
+    '../src/pages/Inventory.tsx',
+    '../src/pages/Units.tsx',
+    '../src/pages/SupplierPayments.tsx',
+    '../src/pages/CreditStatements.tsx',
+    '../src/pages/AuditLog.tsx',
+  ];
+  for (const path of reportScreens) {
+    const source = readFileSync(new URL(path, import.meta.url), 'utf8');
+    assert.ok(source.includes('PageBackButton'), `${path} should expose a Back button`);
+  }
 });

@@ -118,8 +118,15 @@ export default function ShopSwitcher() {
   const [busy, setBusy] = useState(false);
   const [bootstrapping, setBootstrapping] = useState(false);
   const [error, setError] = useState('');
+  const [cloudBindingVersion, setCloudBindingVersion] = useState(0);
   const activeId = getCloudShopId();
   const unboundLocalData = !activeId && hasLocalBusinessData(state);
+
+  useEffect(() => {
+    const refreshBinding = () => setCloudBindingVersion(version => version + 1);
+    window.addEventListener('nexfix:cloud-shop-changed', refreshBinding);
+    return () => window.removeEventListener('nexfix:cloud-shop-changed', refreshBinding);
+  }, []);
   // A persisted binding that is not in this user's memberships is a hard stop.
   // Likewise, don't guess a first shop for a previously used local POS whose
   // shop binding has disappeared.
@@ -127,7 +134,7 @@ export default function ShopSwitcher() {
     if (activeId) return shops.find(shop => shop.id === activeId) || null;
     if (hasLocalBusinessData(state)) return null;
     return shops[0] || null;
-  }, [shops, activeId, state]);
+  }, [shops, activeId, state, cloudBindingVersion]);
 
   useEffect(() => {
     let cancelled = false;
@@ -152,7 +159,7 @@ export default function ShopSwitcher() {
       if (!selected) setCloudShopId(resolved);
     });
     return () => { cancelled = true; };
-  }, [user?.id, unboundLocalData]);
+  }, [user?.id, unboundLocalData, cloudBindingVersion]);
 
   useEffect(() => {
     let cancelled = false;
@@ -192,7 +199,7 @@ export default function ShopSwitcher() {
       }
     })();
     return () => { cancelled = true; };
-  }, [user?.id, activeShop?.id]);
+  }, [user?.id, activeShop?.id, cloudBindingVersion]);
 
   if (!user) return null;
   if (!activeShop) {

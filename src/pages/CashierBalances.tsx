@@ -12,6 +12,7 @@ import { calculateDayEndTotals, type DayEndTotals } from '../lib/dayEnd';
 import { getCloudShopId } from '../lib/cloudSync';
 import { getDefaultBranchId, getPOSBranchId } from '../lib/branchStock';
 import { downloadBackup } from '../lib/backup';
+import PageBackButton from '../components/PageBackButton';
 import { getLocalShopId, getGoogleScriptUrl, isGoogleSyncEnabled } from '../lib/driveSync';
 import { hasRecoveryKey } from '../lib/backupCrypto';
 import type { DaySession } from '../lib/types';
@@ -333,6 +334,7 @@ export default function CashierBalances() {
         sub={`Today · ${today} · ${user?.role === 'admin' ? 'All cashier drawers' : 'Your cashier drawer'}`}
         actions={
           <div className="flex flex-wrap gap-2 print:hidden">
+            <PageBackButton fallbackTo="/pos" />
             <button type="button" className="btn btn-soft" onClick={() => { window.print(); }}><Printer size={15} /> Print report</button>
             <button type="button" className="btn btn-soft" onClick={() => navigate('/day-close-report')} hidden={user?.role !== 'admin'}><FileText size={15} /> Close history</button>
             <button

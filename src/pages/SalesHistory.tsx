@@ -9,6 +9,7 @@ import ReceiptModal, { buildWhatsAppText, getSaleTenderPayments } from '../compo
 import { fmtRs, fmtDateTime, fmtNum, PAYMENT_LABEL, periodRange, inRange, saleBusinessDateKey, DEFAULT_BUSINESS_TIMEZONE, salePayments, salePaymentLabel, openWhatsAppLink, normalizeWhatsAppPhone } from '../lib/utils';
 import type { Sale } from '../lib/types';
 import { isRevenueBearingSale } from '../lib/reporting';
+import PageBackButton from '../components/PageBackButton';
 import { getEffectiveSystemStartDate } from '../lib/systemStart';
 
 type RangeKey = 'today' | 'custom' | 'week' | 'month' | 'all';
@@ -59,7 +60,9 @@ export default function SalesHistory() {
         title="Sales History"
         sub={`${fmtNum(rows.length)} bills · ${fmtRs(revenue)} revenue${refunded ? ` · ${refunded} refunded` : ''}${reversed ? ` · ${reversed} reversed` : ''}`}
         actions={
-          <div className="flex flex-wrap gap-1.5 bg-raised border border-line rounded-xl p-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <PageBackButton fallbackTo="/dashboard" />
+            <div className="flex flex-wrap gap-1.5 bg-raised border border-line rounded-xl p-1">
             {(['today', 'custom', 'week', 'month', 'all'] as RangeKey[]).map(r => (
               <button
                 key={r}
@@ -71,6 +74,7 @@ export default function SalesHistory() {
                 {{ today: 'Today', custom: 'Custom', week: 'This Week', month: 'This Month', all: 'All Time' }[r]}
               </button>
             ))}
+            </div>
           </div>
         }
       />

@@ -4,6 +4,7 @@ import { usePOS } from '../lib/store';
 import { Badge, EmptyState, PageHeading, SearchInput } from '../components/ui';
 import { dkey, downloadFile, fmtDate, fmtRs } from '../lib/utils';
 import ReportPrintButton from '../components/ReportPrintButton';
+import PageBackButton from '../components/PageBackButton';
 import { toCsv } from '../lib/csvExport';
 
 export default function PurchaseReturnReport() {
@@ -34,7 +35,7 @@ export default function PurchaseReturnReport() {
 
   return (
     <div className="report-print">
-      <PageHeading chip="Procurement" chipTone="rose" title="Supplier Returns Report" sub={`${rows.length} debit notes · ${fmtRs(total)} total supplier returns`} actions={<div className="flex flex-wrap gap-2"><ReportPrintButton /><button className="btn btn-outline" onClick={exportCsv} disabled={!rows.length}><Download size={14}/> Export CSV</button></div>} />
+      <PageHeading chip="Procurement" chipTone="rose" title="Supplier Returns Report" sub={`${rows.length} debit notes · ${fmtRs(total)} total supplier returns`} actions={<div className="flex flex-wrap gap-2"><PageBackButton /><ReportPrintButton /><button className="btn btn-outline" onClick={exportCsv} disabled={!rows.length}><Download size={14}/> Export CSV</button></div>} />
       <div className="card p-4 mb-5 flex flex-wrap items-end gap-3 no-print">
         <label className="text-xs font-semibold text-sub">From date<input type="date" className="input mt-1" value={from} max={to || undefined} onChange={event => setFrom(event.target.value)}/></label>
         <label className="text-xs font-semibold text-sub">To date<input type="date" className="input mt-1" value={to} min={from || undefined} onChange={event => setTo(event.target.value)}/></label>

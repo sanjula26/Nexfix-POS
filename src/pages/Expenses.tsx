@@ -3,6 +3,7 @@ import { Plus, Trash2, Wallet, TrendingDown, PieChart } from 'lucide-react';
 import { usePOS } from '../lib/store';
 import { SearchInput, Badge, Modal, Field, EmptyState, PageHeading } from '../components/ui';
 import { fmtRs, fmtDateTime, periodRange, inRange, dkey, DEFAULT_BUSINESS_TIMEZONE } from '../lib/utils';
+import PageBackButton from '../components/PageBackButton';
 
 const CATS = ['Rent', 'Electricity', 'Water', 'Internet', 'Salary', 'Transport', 'Packing', 'Marketing', 'Bank charges', 'Other'];
 const PAYMENT_METHODS = ['cash', 'bank', 'card'] as const;
@@ -62,7 +63,7 @@ export default function Expenses() {
         chip="Finance" chipTone="amber"
         title="Expenses"
         sub={`This month: ${fmtRs(monthTotal)} · Today: ${fmtRs(todayTotal)}`}
-        actions={<button className="btn btn-primary" onClick={() => setCreating(true)}><Plus size={15} /> Add Expense</button>}
+        actions={<div className="flex flex-wrap items-center gap-2"><PageBackButton fallbackTo="/dashboard" /><button className="btn btn-primary" onClick={() => setCreating(true)}><Plus size={15} /> Add Expense</button></div>}
       />
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-5">

@@ -181,13 +181,13 @@ export default function ReceiptModal({ sale, preferredWhatsAppPhone, onClose, on
   };
   return <><Modal open={!!sale} onClose={onClose} title="Sale completed" sub={`Bill ${sale.billNo} saved to sales history`}>
     <div className="bg-raised rounded-2xl p-4 max-h-[46vh] overflow-y-auto border border-line"><ReceiptSheet sale={sale}/></div>
-    <div className="flex flex-col sm:flex-row gap-2.5 mt-5">
-      <button className="btn btn-primary flex-1" onClick={()=>window.print()}><Printer size={15}/> Print 80mm</button>
-      <button type="button" className="btn btn-soft flex-1" onClick={()=>printInvoice('A4')}><Printer size={15}/> A4 / Save PDF</button>
-      <button type="button" className="btn btn-soft flex-1" onClick={()=>printInvoice('A5')}><Printer size={15}/> A5 / Save PDF</button>
-      <button type="button" className="btn btn-soft flex-1" disabled={sharePreparing||!brandedBillFile} onClick={shareBrandedBill}><MessageCircle size={15}/> {sharePreparing?'Preparing image…':'WhatsApp bill image'}</button>
-      <button type="button" className="btn flex-1 !text-white" onClick={openWhatsApp} style={{background:'linear-gradient(135deg,#25d366,#128c7e)',boxShadow:'0 8px 20px -6px rgba(18,140,126,.5)'}}><MessageCircle size={15}/> WhatsApp text receipt</button>
-      <button className="btn btn-soft flex-1" onClick={()=>{onClose();onNewSale?.();}}><Plus size={15}/> New sale</button>
+    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 mt-5">
+      <button className="btn btn-primary min-h-11 w-full justify-center whitespace-normal text-center leading-tight" onClick={()=>window.print()}><Printer size={15}/> Print 80mm</button>
+      <button type="button" className="btn btn-soft min-h-11 w-full justify-center whitespace-normal text-center leading-tight" onClick={()=>printInvoice('A4')}><Printer size={15}/> A4 / Save PDF</button>
+      <button type="button" className="btn btn-soft min-h-11 w-full justify-center whitespace-normal text-center leading-tight" onClick={()=>printInvoice('A5')}><Printer size={15}/> A5 / Save PDF</button>
+      <button type="button" className="btn btn-soft min-h-11 w-full sm:col-span-2 min-w-0 justify-center gap-2 whitespace-normal text-center leading-tight" disabled={sharePreparing||!brandedBillFile} onClick={shareBrandedBill}><MessageCircle size={15} className="shrink-0"/> <span className="min-w-0 break-words text-center">{sharePreparing?'Preparing image…':'WhatsApp bill image'}</span></button>
+      <button type="button" className="btn min-h-11 w-full sm:col-span-2 min-w-0 justify-center gap-2 whitespace-normal text-center leading-tight !text-white" onClick={openWhatsApp} style={{background:'linear-gradient(135deg,#25d366,#128c7e)',boxShadow:'0 8px 20px -6px rgba(18,140,126,.5)'}}><MessageCircle size={15} className="shrink-0"/> <span className="min-w-0 break-words text-center">WhatsApp text receipt</span></button>
+      <button className="btn btn-soft min-h-11 w-full justify-center whitespace-normal text-center leading-tight" onClick={()=>{onClose();onNewSale?.();}}><Plus size={15}/> New sale</button>
     </div>
     <p className="text-[11px] text-sub mt-2">WhatsApp bill image opens the device share sheet (choose WhatsApp). WhatsApp text receipt opens a pre-filled text message.</p>
     {shareMessage && <p className="text-xs text-sub mt-2" role="status">{shareMessage}</p>}
