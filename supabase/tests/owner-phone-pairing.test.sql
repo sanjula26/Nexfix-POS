@@ -66,12 +66,12 @@ select throws_ok(
   'manager cannot create owner pairing request'
 );
 
-select is((select count(*)::integer from public.claim_phone_sales_pairing(
+select is((select verification_code from public.claim_phone_sales_pairing(
   'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA','Owner Android')),
-  1,'phone can claim the QR once');
-select is((select verification_code from public.phone_sales_pairings
+  '123456','phone claim returns the same six-digit visual code shown on the POS');
+select is((select state from public.phone_sales_pairings
   where pairing_hash='AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'),
-  '123456','phone receives the same six-digit visual code shown on the POS');
+  'claimed','successful claim changes the request to claimed');
 select is((select count(*)::integer from public.claim_phone_sales_pairing(
   'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA','Second browser')),
   0,'same QR cannot be claimed twice');
