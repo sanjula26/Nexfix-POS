@@ -1498,17 +1498,10 @@ function doGet(e) {
   }
 
   if (p.action === 'updateShopMetadata') {
-    // Compatibility for older clients only. New clients send the Recovery Key
-    // in a POST body so it does not appear in a request URL.
-    try { requireBackupApiKey(p.apiKey); } catch (authError) { return json(unauthorized('Unauthorized: API key mismatch')); }
-    try {
-      var metadataShopId = normalizeShopId(p.shopId);
-      var metadataRequestId = validateRequestId(p.requestId);
-      var metadataProof = validateShopProof(p.shopProof);
-      var legacyMetadata = {};
-      try { legacyMetadata = JSON.parse(String(p.metadata || '{}')); } catch (parseError) { throw new Error('Shop metadata is invalid JSON'); }
-      return json(ok(updateShopMetadataFromPayload({ shopProof: metadataProof, recoveryKey: p.recoveryKey, metadata: legacyMetadata }, metadataShopId, metadataRequestId)));
-    } catch (metadataError) { return json(fail(metadataError)); }
+    try { requireBackupApiKey(p.apiKey); } catch (authError) {
+      return json(unauthorized('Unauthorized: API key mismatch'));
+    }
+    return json(fail('Shop metadata updates require POST. The Recovery Key must not be sent in a URL.'));
   }
 
   if (p.action === 'verifyShopMetadata') {
