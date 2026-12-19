@@ -799,7 +799,6 @@ export async function syncShopMetadataToGoogleDrive(state: unknown): Promise<{ o
           url.searchParams.set('action', 'verifyShopMetadata');
           url.searchParams.set('shopId', shopId);
           url.searchParams.set('requestId', requestId);
-          url.searchParams.set('shopProof', shopProof);
           url.searchParams.set('apiKey', BACKUP_API_KEY);
           const result = await getJsonp<{ ok?: boolean; action?: string; requestId?: string; message?: string }>(url, 5000);
           if (result?.ok === true && result.action === 'verifyShopMetadata' && result.requestId === requestId) {
