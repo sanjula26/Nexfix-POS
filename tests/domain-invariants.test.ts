@@ -109,6 +109,28 @@ test('offline replay re-verifies the queued Cloud scope after resolving the shop
     assert.equal(actualChecks, expectedChecks,
       `${type} must re-check the queued Cloud identity immediately before each Cloud mutation`);
   }
+  const assertGuardBefore = (type: string, write: string) => {
+    const start = offlineSource.indexOf(`if(op.type==='\${type}')`);
+    const next = offlineSource.indexOf("if(op.type==='", start + 1);
+    const body = offlineSource.slice(start, next < 0 ? undefined : next);
+    const writeIndex = body.indexOf(write);
+    const guardIndex = body.lastIndexOf('isCurrentQueuedCloudScopeValid(parsed.cloudScope,shop)', writeIndex);
+    assert.ok(writeIndex >= 0 && guardIndex >= 0 && guardIndex < writeIndex,
+      `${type} must re-check identity before ${write}`);
+  };
+  for (const [type, write] of [
+    ['inventory_unit_delete', 'addInventoryUnitsAtomic('],
+    ['inventory_unit_delete', 'deleteInventoryUnitAtomic('],
+    ['inventory_units_add', 'addInventoryUnitsAtomic('],
+    ['branch_stock_adjustment', 'adjustBranchStockAtomic('],
+    ['branch_stock_adjustment', 'syncCatalogOnce(state,shop.shopId)'],
+    ['repair_delivery', 'processRepairDeliveryAtomic('],
+    ['sale_reversal_request', 'requestSaleReversal('],
+    ['sale_reversal_approve', 'approveSaleReversal('],
+    ['sale_reversal_reject', 'rejectSaleReversal('],
+    ['return_create', 'resolveSaleReturnLines('],
+    ['return_create', 'processSaleReturnAtomic('],
+  ] as const) assertGuardBefore(type, write);
 });
 
 test('all queued Cloud mutations require the original shop and user scope before replay', () => {
