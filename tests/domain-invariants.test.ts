@@ -96,17 +96,18 @@ test('Cloud queue preflight blocks malformed or unscoped Sale/GRN before any flu
 test('offline replay re-verifies the queued Cloud scope after resolving the shop', () => {
   const offlineSource = readFileSync(new URL('../src/lib/offline.ts', import.meta.url), 'utf8');
   const replayHandlers = [
-    'inventory_unit_delete', 'inventory_units_add', 'branch_stock_adjustment',
-    'repair_delivery', 'sale_reversal_request', 'sale_reversal_approve',
-    'sale_reversal_reject', 'return_create',
-  ];
-  for (const type of replayHandlers) {
-    const start = offlineSource.indexOf(`if(op.type==='${type}')`);
+    ['inventory_unit_delete', 3], ['inventory_units_add', 2], ['branch_stock_adjustment', 3],
+    ['repair_delivery', 1], ['sale_reversal_request', 1], ['sale_reversal_approve', 1],
+    ['sale_reversal_reject', 1], ['return_create', 2],
+  ] as const;
+  for (const [type, expectedChecks] of replayHandlers) {
+    const start = offlineSource.indexOf(`if(op.type==='\${type}')`);
     assert.ok(start >= 0, `missing replay handler for ${type}`);
     const next = offlineSource.indexOf("if(op.type==='", start + 1);
     const body = offlineSource.slice(start, next < 0 ? undefined : next);
-    assert.ok(body.includes('isCurrentQueuedCloudScopeValid(parsed.cloudScope,shop)'),
-      `${type} must re-check the queued Cloud identity after ensureCloudShop resolves`);
+    const actualChecks = body.split('isCurrentQueuedCloudScopeValid(parsed.cloudScope,shop)').length - 1;
+    assert.equal(actualChecks, expectedChecks,
+      `${type} must re-check the queued Cloud identity immediately before each Cloud mutation`);
   }
 });
 
