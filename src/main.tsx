@@ -90,8 +90,9 @@ window.addEventListener('vite:preloadError', (event) => {
     sessionStorage.setItem(key, String(Date.now()))
     event.preventDefault()
     window.location.reload()
-  } catch {
-    window.location.reload()
+  } catch (error) {
+    // If session storage is blocked, let the original preload error reach the error boundary.
+    console.error('[Nexfix POS] Could not persist chunk-recovery guard:', error)
   }
 })
 
