@@ -11,7 +11,6 @@ const json = (body: unknown, status=200) => new Response(JSON.stringify(body), {
 const bearer = (req: Request) => { const v=req.headers.get("authorization")||""; return v.startsWith("Bearer ") ? v.slice(7).trim() : ""; };
 function base64Url(bytes: Uint8Array) { let s=""; for(const b of bytes)s+=String.fromCharCode(b); return btoa(s).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/g,""); }
 async function sha256(value:string) { return base64Url(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(value)))); }
-async function userId(req:Request) { const token=bearer(req); if(!token) throw new Error("Missing authorization"); const {data,error}=await admin.auth.getUser(token); if(error||!data.user) throw new Error("Invalid authorization"); return data.user.id; }
 function validBusinessDate(value:string):boolean {
   const match=/^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
   if(!match)return false;
@@ -25,46 +24,6 @@ function businessToday():string {
   const part=(type:string)=>parts.find(value=>value.type===type)?.value||"";
   return `${part("year")}-${part("month")}-${part("day")}`;
 }
-async function create(req:Request) {
-  const uid=await userId(req), body=await req.json().catch(()=>({})), shopId=String(body.shopId||"").trim();
-  if(!shopId)return json({ok:false,error:"Shop is required"},400);
-  const {data:m}=await admin.from("shop_memberships").select("role").eq("shop_id",shopId).eq("user_id",uid).eq("active",true).maybeSingle();
-  if(!m||!["admin","manager"].includes(String(m.role)))return json({ok:false,error:"Only an active shop admin or manager can create a phone sales link"},403);
-  const oldToken=String(body.oldToken||"").trim();
-  const token=base64Url(crypto.getRandomValues(new Uint8Array(32))), hash=await sha256(token);
-  const deviceId=String(body.deviceId||"").trim().slice(0,200)||null;
-  const label=String(body.label||"Phone Sales").trim().slice(0,80)||"Phone Sales";
-  // Rotation is a single database transaction: the old token is not revoked
-  // unless the replacement token is inserted successfully in the same commit.
-  const {data:rotation,error:rotationError}=await admin.rpc("rotate_phone_sales_token",{
-    p_user_id:uid,
-    p_shop_id:shopId,
-    p_old_token_hash:oldToken ? await sha256(oldToken) : null,
-    p_new_token_hash:hash,
-    p_device_id:deviceId,
-    p_label:label,
-  });
-  if(rotationError || !rotation?.ok){
-    console.error("[phone-sales] atomic token rotation failed",rotationError?.message || "RPC returned no success");
-    return json({ok:false,error:rotationError?.message || "Could not safely create or rotate the phone sales link. The previous link was preserved; please retry."},500);
-  }
-  return json({ok:true,token});
-}
-async function revoke(req:Request) {
-  const uid=await userId(req), body=await req.json().catch(()=>({})), token=String(body.token||"").trim();
-  if(!token)return json({ok:false,error:"Token is required"},400);
-  const hash=await sha256(token), {data:row}=await admin.from("phone_sales_tokens").select("id,shop_id").eq("token_hash",hash).maybeSingle();
-  if(!row)return json({ok:false,error:"Token not found"},404);
-  const {data:m}=await admin.from("shop_memberships").select("role").eq("shop_id",row.shop_id).eq("user_id",uid).eq("active",true).maybeSingle();
-  if(!m||!["admin","manager"].includes(String(m.role)))return json({ok:false,error:"Not authorized"},403);
-  const {error}=await admin.from("phone_sales_tokens").update({revoked_at:new Date().toISOString()}).eq("id",row.id);
-  if(error)return json({ok:false,error:error.message},400); return json({ok:true});
-}
-/** Load all line/payment rows for one bounded sales page without silently
- * truncating at the Supabase REST API's default row cap. A failed child query
- * must fail the request rather than return an apparently successful but
- * incomplete receipt/history response.
- */
 async function loadSaleChildren(table: "sale_items" | "sale_payments", columns: string, saleIds: string[]) {
   const rows: any[] = [];
   if (!saleIds.length) return rows;
