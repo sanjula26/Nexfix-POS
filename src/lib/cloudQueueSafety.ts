@@ -1,6 +1,6 @@
 export type CloudRecordQueuePreflightIssue = {
   opId: string;
-  recordType: 'sale' | 'purchase';
+  recordType: string;
   reason: 'malformed_payload' | 'missing_cloud_scope' | 'cloud_scope_mismatch';
 };
 
@@ -19,14 +19,21 @@ export function findUnsafeCloudRecordQueueEntry(
   ops: readonly QueueRecordForPreflight[],
   expectedScope: { shopId: string; userId: string } | null,
 ): CloudRecordQueuePreflightIssue | null {
+  const cloudScopedQueueTypes = new Set([
+    'sale_create', 'purchase_receive', 'return_create',
+    'sale_reversal_request', 'sale_reversal_approve', 'sale_reversal_reject',
+    'repair_delivery', 'branch_stock_adjustment', 'inventory_units_add', 'inventory_unit_delete',
+  ]);
+  const recordType = (type: string) => type === 'sale_create' ? 'sale' : type === 'purchase_receive' ? 'purchase' : type;
+
   for (const op of ops) {
-    if (op.type !== 'sale_create' && op.type !== 'purchase_receive') continue;
+    if (!cloudScopedQueueTypes.has(op.type)) continue;
 
     let parsed: Record<string, unknown>;
     try {
       const value: unknown = JSON.parse(op.payload || '');
       if (!value || typeof value !== 'object' || Array.isArray(value)) {
-        return { opId: op.id, recordType: op.type === 'sale_create' ? 'sale' : 'purchase', reason: 'malformed_payload' };
+        return { opId: op.id, recordType: recordType(op.type), reason: 'malformed_payload' };
       }
       parsed = value as Record<string, unknown>;
     } catch {
@@ -41,11 +48,13 @@ export function findUnsafeCloudRecordQueueEntry(
     const payloadShapeValid = op.type === 'sale_create'
       ? typeof parsed.saleId === 'string' && !!parsed.saleId.trim()
         && !!saleInput && typeof saleInput === 'object' && Array.isArray(saleInput.lines)
-      : typeof parsed.purchaseId === 'string' && !!parsed.purchaseId.trim()
-        && !!purchaseInput && typeof purchaseInput === 'object'
-        && typeof purchaseInput.deviceId === 'string' && !!purchaseInput.deviceId.trim()
-        && !!purchaseInput.purchase && typeof purchaseInput.purchase === 'object'
-        && !Array.isArray(purchaseInput.purchase);
+      : op.type === 'purchase_receive'
+        ? typeof parsed.purchaseId === 'string' && !!parsed.purchaseId.trim()
+          && !!purchaseInput && typeof purchaseInput === 'object'
+          && typeof purchaseInput.deviceId === 'string' && !!purchaseInput.deviceId.trim()
+          && !!purchaseInput.purchase && typeof purchaseInput.purchase === 'object'
+          && !Array.isArray(purchaseInput.purchase)
+        : true;
 
     if (!payloadShapeValid) {
       return { opId: op.id, recordType: op.type === 'sale_create' ? 'sale' : 'purchase', reason: 'malformed_payload' };
