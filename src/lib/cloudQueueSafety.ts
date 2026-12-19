@@ -1,7 +1,7 @@
 export type CloudRecordQueuePreflightIssue = {
   opId: string;
   recordType: 'sale' | 'purchase';
-  reason: 'malformed_payload' | 'missing_cloud_scope';
+  reason: 'malformed_payload' | 'missing_cloud_scope' | 'cloud_scope_mismatch';
 };
 
 type QueueRecordForPreflight = {
@@ -17,6 +17,7 @@ type QueueRecordForPreflight = {
  */
 export function findUnsafeCloudRecordQueueEntry(
   ops: readonly QueueRecordForPreflight[],
+  expectedScope: { shopId: string; userId: string } | null,
 ): CloudRecordQueuePreflightIssue | null {
   for (const op of ops) {
     if (op.type !== 'sale_create' && op.type !== 'purchase_receive') continue;
@@ -43,13 +44,17 @@ export function findUnsafeCloudRecordQueueEntry(
       : typeof parsed.purchaseId === 'string' && !!parsed.purchaseId.trim()
         && !!purchaseInput && typeof purchaseInput === 'object'
         && typeof purchaseInput.deviceId === 'string' && !!purchaseInput.deviceId.trim()
-        && !!purchaseInput.purchase && typeof purchaseInput.purchase === 'object';
+        && !!purchaseInput.purchase && typeof purchaseInput.purchase === 'object'
+        && !Array.isArray(purchaseInput.purchase);
 
     if (!payloadShapeValid) {
       return { opId: op.id, recordType: op.type === 'sale_create' ? 'sale' : 'purchase', reason: 'malformed_payload' };
     }
     if (!hasScope) {
       return { opId: op.id, recordType: op.type === 'sale_create' ? 'sale' : 'purchase', reason: 'missing_cloud_scope' };
+    }
+    if (!expectedScope || scope?.shopId !== expectedScope.shopId || scope?.userId !== expectedScope.userId) {
+      return { opId: op.id, recordType: op.type === 'sale_create' ? 'sale' : 'purchase', reason: 'cloud_scope_mismatch' };
     }
   }
   return null;
