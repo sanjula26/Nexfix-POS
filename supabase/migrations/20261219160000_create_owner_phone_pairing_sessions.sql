@@ -249,3 +249,71 @@ grant execute on function private.claim_phone_sales_pairing(text,text) to servic
 grant execute on function private.approve_phone_sales_pairing(uuid,uuid) to service_role;
 grant execute on function private.exchange_phone_sales_pairing(text,text) to service_role;
 grant execute on function private.revoke_phone_sales_pairing(uuid,uuid) to service_role;
+
+-- PostgREST-facing invoker wrappers. Only the Edge Function service role can
+-- execute these; the private implementation functions remain unexposed.
+create or replace function public.create_phone_sales_pairing(
+  p_user_id uuid, p_shop_id uuid, p_pairing_hash text
+)
+returns table(pairing_id uuid, expires_at timestamptz)
+language sql
+security invoker
+set search_path to ''
+as $function$
+  select * from private.create_phone_sales_pairing($1,$2,$3);
+$function$;
+
+create or replace function public.claim_phone_sales_pairing(
+  p_pairing_hash text, p_phone_label text
+)
+returns table(pairing_id uuid, shop_id uuid, expires_at timestamptz)
+language sql
+security invoker
+set search_path to ''
+as $function$
+  select * from private.claim_phone_sales_pairing($1,$2);
+$function$;
+
+create or replace function public.approve_phone_sales_pairing(
+  p_user_id uuid, p_pairing_id uuid
+)
+returns boolean
+language sql
+security invoker
+set search_path to ''
+as $function$
+  select private.approve_phone_sales_pairing($1,$2);
+$function$;
+
+create or replace function public.exchange_phone_sales_pairing(
+  p_pairing_hash text, p_session_hash text
+)
+returns table(pairing_id uuid, shop_id uuid, session_expires_at timestamptz)
+language sql
+security invoker
+set search_path to ''
+as $function$
+  select * from private.exchange_phone_sales_pairing($1,$2);
+$function$;
+
+create or replace function public.revoke_phone_sales_pairing(
+  p_user_id uuid, p_pairing_id uuid
+)
+returns boolean
+language sql
+security invoker
+set search_path to ''
+as $function$
+  select private.revoke_phone_sales_pairing($1,$2);
+$function$;
+
+revoke all on function public.create_phone_sales_pairing(uuid,uuid,text) from public, anon, authenticated;
+revoke all on function public.claim_phone_sales_pairing(text,text) from public, anon, authenticated;
+revoke all on function public.approve_phone_sales_pairing(uuid,uuid) from public, anon, authenticated;
+revoke all on function public.exchange_phone_sales_pairing(text,text) from public, anon, authenticated;
+revoke all on function public.revoke_phone_sales_pairing(uuid,uuid) from public, anon, authenticated;
+grant execute on function public.create_phone_sales_pairing(uuid,uuid,text) to service_role;
+grant execute on function public.claim_phone_sales_pairing(text,text) to service_role;
+grant execute on function public.approve_phone_sales_pairing(uuid,uuid) to service_role;
+grant execute on function public.exchange_phone_sales_pairing(text,text) to service_role;
+grant execute on function public.revoke_phone_sales_pairing(uuid,uuid) to service_role;
