@@ -10,7 +10,7 @@ import {
   sha256Hex,
   ensureRecoveryKey,
 } from './backupCrypto';
-import { ensureCloudShop } from './cloudSync';
+import { ensureCloudShop, getCloudDriveBackupShopId } from './cloudSync';
 import { isValidGoogleBackupManifest, type GoogleBackupManifest } from './backupManifest';
 import { withCloudActivity } from './cloudActivity';
 
@@ -93,7 +93,16 @@ async function resolveAuthorizedBackupShopId(): Promise<string> {
 
   // New/provisioned installations use the authenticated cloud shop identity.
   const cloud = await ensureCloudShop('Nexfix Shop');
-  if (cloud.ok && cloud.shopId) return String(cloud.shopId).trim();
+  if (cloud.ok && cloud.shopId) {
+    const cloudShopId = String(cloud.shopId).trim();
+    const mappedDriveShopId = await getCloudDriveBackupShopId(cloudShopId);
+    if (mappedDriveShopId) {
+      const savedMapping = setExistingDriveShopId(mappedDriveShopId, false);
+      if (!savedMapping.ok) throw new Error(savedMapping.error || 'Could not save the Cloud-linked Drive Shop ID.');
+      return mappedDriveShopId;
+    }
+    return cloudShopId;
+  }
 
   const legacy = getLocalShopId();
   if (legacy) return legacy;
