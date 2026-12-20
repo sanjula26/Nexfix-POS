@@ -323,6 +323,90 @@ export async function getCloudDriveBackupShopId(expectedCloudShopId: string): Pr
   return { ok: true, shopId: value };
 }
 
+/**
+ * Link an unmapped Drive backup partition only after the authenticated Admin
+ * has confirmed recovery and the Drive backup shop name exactly matches the
+ * existing Cloud shop name. A compare-and-set on shops.settings prevents
+ * overwriting concurrent metadata changes or an existing mapping.
+ */
+async function ensureCloudDriveBackupShopMapping(
+  cloudShopId: string,
+  driveShopId: string,
+  backupState: unknown,
+): Promise<{ ok: boolean; error?: string }> {
+  if (!supabaseConfigured || !supabase) return { ok: false, error: 'Cloud shop mapping is unavailable.' };
+  const currentMapping = await getCloudDriveBackupShopId(cloudShopId);
+  if (!currentMapping.ok) return { ok: false, error: currentMapping.error || 'Cloud-to-Drive mapping could not be checked.' };
+  const mappedId = String(currentMapping.shopId || '').trim();
+  if (mappedId) {
+    return mappedId === driveShopId
+      ? { ok: true }
+      : { ok: false, error: 'This Cloud shop is already mapped to a different Google Drive backup. No mapping was changed.' };
+  }
+  if (driveShopId === cloudShopId) return { ok: true };
+
+  const backupRecord = backupState && typeof backupState === 'object' && !Array.isArray(backupState)
+    ? backupState as Record<string, unknown>
+    : {};
+  const backupSettings = backupRecord.settings && typeof backupRecord.settings === 'object' && !Array.isArray(backupRecord.settings)
+    ? backupRecord.settings as Record<string, unknown>
+    : {};
+  const normalizeName = (value: unknown) => String(value || '').normalize('NFKC').trim().replace(/\s+/g, ' ').toLocaleLowerCase();
+  const backupShopName = normalizeName(backupSettings.shopName);
+  if (!backupShopName) return { ok: false, error: 'The encrypted Drive backup does not contain a shop name, so its Cloud identity cannot be confirmed.' };
+
+  const { data: currentShop, error: currentShopError } = await supabase
+    .from('shops')
+    .select('id,name,settings')
+    .eq('id', cloudShopId)
+    .maybeSingle();
+  if (currentShopError || !currentShop) {
+    return { ok: false, error: currentShopError?.message || 'The Cloud shop profile could not be read for identity verification.' };
+  }
+  if (normalizeName(currentShop.name) !== backupShopName) {
+    return { ok: false, error: 'The Cloud shop name does not exactly match the verified Drive backup shop name. No mapping or snapshot was created; support review is required.' };
+  }
+
+  const existingSettings = currentShop.settings && typeof currentShop.settings === 'object' && !Array.isArray(currentShop.settings)
+    ? currentShop.settings as Record<string, unknown>
+    : {};
+  const existingNexfix = existingSettings.nexfix_pos && typeof existingSettings.nexfix_pos === 'object' && !Array.isArray(existingSettings.nexfix_pos)
+    ? existingSettings.nexfix_pos as Record<string, unknown>
+    : {};
+  const existingMappedId = String(existingNexfix.drive_backup_shop_id || '').trim();
+  if (existingMappedId) {
+    return existingMappedId === driveShopId
+      ? { ok: true }
+      : { ok: false, error: 'A different Drive backup mapping appeared during recovery. No mapping was overwritten.' };
+  }
+  const mergedSettings = {
+    ...existingSettings,
+    nexfix_pos: { ...existingNexfix, drive_backup_shop_id: driveShopId, metadata_version: 1 },
+  };
+
+  const updateQuery = supabase.from('shops').update({ settings: mergedSettings }).eq('id', cloudShopId);
+  const { data: saved, error: saveError } = currentShop.settings === null
+    ? await updateQuery.is('settings', null).select('id,settings').maybeSingle()
+    : await updateQuery.eq('settings', currentShop.settings).select('id,settings').maybeSingle();
+  if (saveError) return { ok: false, error: `Could not save the verified Drive shop mapping: ${saveError.message}` };
+  if (!saved) {
+    const afterRace = await getCloudDriveBackupShopId(cloudShopId);
+    if (afterRace.ok && afterRace.shopId === driveShopId) return { ok: true };
+    return { ok: false, error: 'Cloud shop settings changed during recovery. No mapping was overwritten; retry after reviewing the shop.' };
+  }
+
+  const savedSettings = saved.settings && typeof saved.settings === 'object' && !Array.isArray(saved.settings)
+    ? saved.settings as Record<string, unknown>
+    : {};
+  const savedNexfix = savedSettings.nexfix_pos && typeof savedSettings.nexfix_pos === 'object' && !Array.isArray(savedSettings.nexfix_pos)
+    ? savedSettings.nexfix_pos as Record<string, unknown>
+    : {};
+  if (saved.id !== cloudShopId || String(savedNexfix.drive_backup_shop_id || '').trim() !== driveShopId) {
+    return { ok: false, error: 'The Drive shop mapping write did not pass read-back verification.' };
+  }
+  return { ok: true };
+}
+
 export interface CloudDriveSnapshotRecoveryResult {
   ok: boolean;
   shopId?: string;
@@ -373,7 +457,7 @@ export async function seedCloudSnapshotFromVerifiedDriveBackup(
   const mapping = await getCloudDriveBackupShopId(shopId);
   if (!mapping.ok) return { ok: false, error: mapping.error || 'Cloud-to-Drive shop mapping could not be verified.' };
   const mappedDriveShopId = String(mapping.shopId || '').trim();
-  if (mappedDriveShopId ? mappedDriveShopId !== driveShopId : driveShopId !== shopId) {
+  if (mappedDriveShopId && mappedDriveShopId !== driveShopId) {
     return { ok: false, error: 'The Google Drive backup ID does not match this Cloud shop’s saved mapping. No snapshot was created.' };
   }
 
@@ -400,12 +484,10 @@ export async function seedCloudSnapshotFromVerifiedDriveBackup(
   if (snapshotError) return { ok: false, error: `Could not check the current Cloud snapshot: ${snapshotError.message}` };
   if (existingSnapshot) return { ok: false, error: 'A Cloud snapshot already exists. Recovery will not overwrite it.' };
 
-  const unwrapBackupState = (value: unknown): unknown => {
-    if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
-    const record = value as Record<string, unknown>;
-    return record.__nexfixCloudSafe === true ? record.state : value;
-  };
-  const backupState = unwrapBackupState(driveBackupStateInput);
+  const backupRecord = driveBackupStateInput && typeof driveBackupStateInput === 'object' && !Array.isArray(driveBackupStateInput)
+    ? driveBackupStateInput as Record<string, unknown>
+    : {};
+  const backupState = backupRecord.__nexfixCloudSafe === true ? backupRecord.state : driveBackupStateInput;
   const localState = await idbLoadState();
   if (!localState || !areCloudSnapshotStatesEquivalent(localState, backupState)) {
     return { ok: false, error: 'This PC’s local POS data does not match the latest verified Google Drive backup. Restore that backup first; no Cloud snapshot was created.' };
@@ -414,15 +496,14 @@ export async function seedCloudSnapshotFromVerifiedDriveBackup(
   // Re-check all identity and no-overwrite evidence immediately before the
   // expected-revision-zero RPC. The SQL advisory lock makes the first write
   // atomic; a concurrent snapshot causes a conflict, never an overwrite.
-  const [latestLocal, latestMemberships, latestDevices, latestSnapshot, latestMapping] = await Promise.all([
+  const [latestLocal, latestMemberships, latestDevices, latestSnapshot] = await Promise.all([
     idbLoadState(),
     supabase.from('shop_memberships').select('shop_id,role,active').eq('user_id', userId).eq('active', true).limit(2),
     supabase.from('pos_devices').select('shop_id,user_id,device_id,revoked_at').eq('device_id', currentDeviceId).eq('user_id', userId).is('revoked_at', null).limit(2),
     supabase.from('pos_state_snapshots').select('revision').eq('shop_id', shopId).maybeSingle(),
-    getCloudDriveBackupShopId(shopId),
   ]);
-  if (latestMemberships.error || latestDevices.error || latestSnapshot.error || !latestMapping.ok) {
-    return { ok: false, error: 'The final Cloud membership, device, snapshot, or Drive mapping check failed. No snapshot was created.' };
+  if (latestMemberships.error || latestDevices.error || latestSnapshot.error) {
+    return { ok: false, error: 'The final Cloud membership, device, or snapshot check failed. No snapshot was created.' };
   }
   if (latestSnapshot.data) return { ok: false, error: 'A Cloud snapshot appeared during recovery. No existing snapshot was overwritten.' };
   if (!latestMemberships.data || latestMemberships.data.length !== 1
@@ -433,12 +514,15 @@ export async function seedCloudSnapshotFromVerifiedDriveBackup(
     || latestDevices.data[0].user_id !== userId || latestDevices.data[0].device_id !== currentDeviceId || latestDevices.data[0].revoked_at !== null) {
     return { ok: false, error: 'The Windows PC registration changed during recovery. No snapshot was created.' };
   }
-  const latestDriveShopId = String(latestMapping.shopId || '').trim();
-  if (latestDriveShopId ? latestDriveShopId !== driveShopId : driveShopId !== shopId) {
-    return { ok: false, error: 'The Cloud-to-Drive shop mapping changed during recovery. No snapshot was created.' };
-  }
   if (!latestLocal || !areCloudSnapshotStatesEquivalent(latestLocal, backupState)) {
     return { ok: false, error: 'Local POS data changed during recovery. No Cloud snapshot was created.' };
+  }
+  const mappingResult = await ensureCloudDriveBackupShopMapping(shopId, driveShopId, backupState);
+  if (!mappingResult.ok) return { ok: false, error: mappingResult.error || 'The Cloud-to-Drive shop mapping could not be verified.' };
+  const verifiedMapping = await getCloudDriveBackupShopId(shopId);
+  const verifiedMappedDriveShopId = String(verifiedMapping.shopId || '').trim();
+  if (!verifiedMapping.ok || (verifiedMappedDriveShopId ? verifiedMappedDriveShopId !== driveShopId : driveShopId !== shopId)) {
+    return { ok: false, error: 'The Cloud-to-Drive shop mapping did not pass final verification. No snapshot was created.' };
   }
 
   const local = storage();
