@@ -444,37 +444,22 @@ export async function seedCloudSnapshotFromVerifiedDriveBackup(
   const local = storage();
   if (!local) return { ok: false, error: 'Local browser storage is unavailable. No Cloud snapshot was created.' };
   const previousShopId = local.getItem(SHOP_KEY);
-  const previousRevision = local.getItem(REV_KEY);
-  const hydratedKey = `${HYDRATED_PREFIX}${shopId}`;
-  const previousHydrated = local.getItem(hydratedKey);
   if (previousShopId && previousShopId.trim() !== shopId) {
     return { ok: false, error: 'This PC is already bound to a different Cloud shop. No snapshot was created.' };
   }
-
-  const rollbackLocalBinding = () => {
-    try {
-      if (previousShopId === null) local.removeItem(SHOP_KEY);
-      else local.setItem(SHOP_KEY, previousShopId);
-      if (previousRevision === null) local.removeItem(REV_KEY);
-      else local.setItem(REV_KEY, previousRevision);
-      if (previousHydrated === null) local.removeItem(hydratedKey);
-      else local.setItem(hydratedKey, previousHydrated);
-    } catch { /* preserve the original failure; never remove queued operations */ }
-  };
-
-  const pendingOperations = await idbListQueue();
+  // Verify local storage can persist the small binding markers before making
+  // the server write, but do not publish the binding until the snapshot exists.
+  const storageProbeKey = `nexfix_cloud_recovery_probe_${shopId}`;
   try {
-    // Persist the candidate binding without notifying the rest of the app.
-    // The change event is emitted only after the expected-revision-zero write
-    // succeeds, so background sync cannot race the initial snapshot creation.
-    local.setItem(SHOP_KEY, shopId);
+    local.setItem(storageProbeKey, '1');
+    local.removeItem(storageProbeKey);
   } catch {
-    return { ok: false, error: 'Could not save the verified Cloud shop ID locally. No snapshot was created.' };
+    return { ok: false, error: 'Local browser storage cannot save the Cloud recovery markers. No snapshot was created.' };
   }
 
+  const pendingOperations = await idbListQueue();
   const snapshotResult = await syncStateSnapshot(latestLocal, { shopId, expectedRevision: 0 });
   if (snapshotResult.status !== 'synced') {
-    rollbackLocalBinding();
     return {
       ok: false,
       error: snapshotResult.status === 'conflict'
@@ -486,11 +471,11 @@ export async function seedCloudSnapshotFromVerifiedDriveBackup(
   }
 
   try {
-    local.setItem(hydratedKey, '1');
-    if (getCloudShopId() !== shopId) throw new Error('The verified Cloud shop binding could not be read back.');
-    if (typeof window !== 'undefined') window.dispatchEvent(new Event('nexfix:cloud-shop-changed'));
+    local.setItem(`${HYDRATED_PREFIX}${shopId}`, '1');
+    setCloudShopId(shopId);
+    if (getCloudShopId() !== shopId) throw new Error('The Cloud snapshot was created, but this PC could not save the verified shop binding.');
   } catch (error) {
-    return { ok: false, error: error instanceof Error ? error.message : 'The Cloud snapshot was created, but local hydration could not be confirmed.' };
+    return { ok: false, error: error instanceof Error ? error.message : 'The Cloud snapshot was created, but local shop binding could not be confirmed.' };
   }
 
   return { ok: true, shopId, revision: snapshotResult.revision, pendingOperations: pendingOperations.length };
