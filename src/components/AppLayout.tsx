@@ -659,7 +659,8 @@ export default function AppLayout() {
         let failure = 'POS exit was cancelled because backup could not be confirmed.';
         try {
           if (!ready) throw new Error('POS data is still loading from local storage. Wait until the POS is ready, then retry Exit.');
-          if (!(await flushLocalPersistence())) throw new Error('The latest POS data could not be confirmed in IndexedDB on this PC. POS is still open; do not close it until local storage is healthy.');
+          let exitSnapshot = await flushLocalPersistence();
+          if (!exitSnapshot) throw new Error('The latest POS data could not be confirmed in IndexedDB on this PC. POS is still open; do not close it until local storage is healthy.');
           if (typeof navigator === 'undefined' || !navigator.onLine) {
             throw new Error('Internet connection is required to confirm both Cloud sync and Google Drive backup. POS is still open; local data remains on this PC.');
           }
@@ -668,16 +669,33 @@ export default function AppLayout() {
           if (auth.error || !auth.data.session || !getCloudShopId()) {
             throw new Error('Cloud sign-in or shop binding is not ready. POS is still open; sign in and retry Exit.');
           }
-          const cloud = await flushCloudSyncForExit(state);
-          if (cloud.status !== 'synced' || cloud.pending !== 0) {
-            throw new Error(cloud.lastError || 'Cloud sync is not fully confirmed. POS is still open; retry Sync and Exit.');
+
+          // Cloud sync can take time. Re-read and durably persist the state after
+          // each pass; if the user changed POS data during sync, sync the newer
+          // immutable snapshot instead of backing up the stale event-listener state.
+          let cloudConfirmed = false;
+          for (let pass = 0; pass < 2; pass += 1) {
+            const cloud = await flushCloudSyncForExit(exitSnapshot);
+            if (cloud.status !== 'synced' || cloud.pending !== 0) {
+              throw new Error(cloud.lastError || 'Cloud sync is not fully confirmed. POS is still open; retry Sync and Exit.');
+            }
+            const latestSnapshot = await flushLocalPersistence();
+            if (!latestSnapshot) throw new Error('The latest POS data could not be confirmed in IndexedDB after Cloud sync. POS is still open.');
+            if (latestSnapshot === exitSnapshot) {
+              cloudConfirmed = true;
+              break;
+            }
+            if (pass === 1) throw new Error('POS data changed repeatedly while Cloud sync was running. Keep the POS open and retry Exit after changes stop.');
+            exitSnapshot = latestSnapshot;
           }
+          if (!cloudConfirmed) throw new Error('POS data changed during Cloud sync. Keep the POS open and retry Exit.');
+
           const shopId = getLocalShopId();
           if (!isGoogleSyncEnabled() || !getGoogleScriptUrl() || !shopId || !hasRecoveryKey(shopId)) {
             throw new Error('Google Drive backup is not configured or the shop Recovery Key is unavailable. POS is still open; resolve Backup settings first.');
           }
           const backupStartedAt = Date.now();
-          const drive = await downloadBackup(state, 'auto', { download: false, cloud: true });
+          const drive = await downloadBackup(exitSnapshot, 'auto', { download: false, cloud: true });
           if (!drive.cloud) {
             throw new Error(drive.error || 'Google Drive did not confirm the encrypted backup. POS is still open; retry Backup.');
           }
@@ -685,6 +703,13 @@ export default function AppLayout() {
           const confirmedAt = Date.parse(meta.lastAutoBackupAt || '');
           if (!Number.isFinite(confirmedAt) || confirmedAt < backupStartedAt - 5000) {
             throw new Error('Google Drive upload returned, but its local success marker was not updated. POS is still open.');
+          }
+          // A write during the Drive upload means the uploaded point-in-time
+          // artifact is no longer the latest local state. Do not close; the next
+          // Exit retry will update the same daily artifact with the newer state.
+          const afterDriveSnapshot = await flushLocalPersistence();
+          if (!afterDriveSnapshot || afterDriveSnapshot !== exitSnapshot) {
+            throw new Error('POS data changed while Google Drive backup was running. The POS is still open; retry Exit to back up the latest changes.');
           }
           backupConfirmed = true;
         } catch (error) {
