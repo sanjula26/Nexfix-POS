@@ -864,12 +864,14 @@ function getJsonp<T>(url: URL, timeoutMs = 30000): Promise<T | null> {
 
 export async function fetchLatestGoogleBackup(timeoutMs = 30000): Promise<LatestGoogleBackup | null> {
   if (!isGoogleSyncEnabled() || !getGoogleScriptUrl()) return null;
-  let shopId = '';
-  try {
-    shopId = await resolveAuthorizedBackupShopId();
-  } catch {
-    return null;
+  // Check the live deployment version before reading a recovery artifact.
+  // A known-old deployment must not be mistaken for an empty Drive folder.
+  const health = await getGoogleScriptHealth(true);
+  if (health?.version && health.version !== EXPECTED_GOOGLE_SCRIPT_VERSION) {
+    throw new Error(`Google Backup API is outdated (live version ${health.version}; expected ${EXPECTED_GOOGLE_SCRIPT_VERSION}). Redeploy the current google-apps-script/Code.gs before restoring.`);
   }
+
+  const shopId = await resolveAuthorizedBackupShopId();
   if (!shopId) return null;
 
   try {
@@ -895,8 +897,20 @@ export async function fetchLatestGoogleBackup(timeoutMs = 30000): Promise<Latest
         multipart?: unknown;
         manifest?: LatestGoogleBackup['manifest'];
       };
+      status?: string;
+      message?: string;
+      version?: string;
     }>(url, timeoutMs);
-    if (!result?.ok || !result.backup) return null;
+    if (!result) throw new Error('Google Drive did not return a response. Check the internet connection and Apps Script deployment.');
+    if (result.version && result.version !== EXPECTED_GOOGLE_SCRIPT_VERSION) {
+      throw new Error(`Google Backup API is outdated (live version ${result.version}; expected ${EXPECTED_GOOGLE_SCRIPT_VERSION}). Redeploy the current google-apps-script/Code.gs before restoring.`);
+    }
+    if (result.ok !== true) {
+      throw new Error(result.message || (result.status === 'unauthorized'
+        ? 'Google Drive rejected this Shop Backup ID or Recovery Key. Verify the original recovery file and Apps Script Script Properties.'
+        : 'Google Drive could not read the latest backup.'));
+    }
+    if (!result.backup) return null;
     const backup = result.backup;
     if (typeof backup.shopId !== 'string' || typeof backup.shopPartition !== 'string') return null;
     if (backup.shopId !== shopId) throw new Error('Restore refused: Google backup belongs to a different shop.');
@@ -917,8 +931,10 @@ export async function fetchLatestGoogleBackup(timeoutMs = 30000): Promise<Latest
         partUrl.searchParams.set('apiKey', BACKUP_API_KEY);
         partUrl.searchParams.set('backupId', manifest.backupId);
         partUrl.searchParams.set('partName', manifest.partNames[index]);
-        const part = await getJsonp<{ ok?: boolean; chunk?: unknown }>(partUrl, 30000);
-        if (!part?.ok || typeof part.chunk !== 'string') throw new Error(`Missing backup part ${index + 1}.`);
+        const part = await getJsonp<{ ok?: boolean; chunk?: unknown; message?: string }>(partUrl, 30000);
+        if (!part || part.ok !== true || typeof part.chunk !== 'string') {
+          throw new Error(part?.message || `Could not read backup part ${index + 1}. Verify the Shop Backup ID, Recovery Key and Apps Script deployment.`);
+        }
         chunks.push(part.chunk);
       }
       rawPayload = chunks.join('');
