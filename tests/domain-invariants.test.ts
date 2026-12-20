@@ -928,6 +928,19 @@ test('verified Drive snapshot comparison ignores only local authentication and b
   assert.equal(areCloudSnapshotStatesEquivalent(local, { ...drive, settings: { shopName: 'Other shop' } }), false);
 });
 
+test('unmapped Drive backups are linked only after an exact shop-name match and compare-and-set', () => {
+  const cloudSource = readFileSync(new URL('../src/lib/cloudSync.ts', import.meta.url), 'utf8');
+  const start = cloudSource.indexOf('async function ensureCloudDriveBackupShopMapping(');
+  const end = cloudSource.indexOf('export interface CloudDriveSnapshotRecoveryResult', start);
+  const mapping = cloudSource.slice(start, end);
+  assert.ok(start >= 0 && end > start);
+  assert.ok(mapping.includes('normalizeName(currentShop.name) !== backupShopName'));
+  assert.ok(mapping.includes('No mapping or snapshot was created'));
+  assert.ok(mapping.includes(".eq('settings', currentShop.settings)"));
+  assert.ok(mapping.includes('A different Drive backup mapping appeared during recovery'));
+  assert.ok(mapping.includes('drive_backup_shop_id: driveShopId'));
+});
+
 test('Drive snapshot recovery requires exact shop mapping, active Admin/device proof and an absent snapshot', () => {
   const cloudSource = readFileSync(new URL('../src/lib/cloudSync.ts', import.meta.url), 'utf8');
   const start = cloudSource.indexOf('export async function seedCloudSnapshotFromVerifiedDriveBackup(');
@@ -944,7 +957,7 @@ test('Drive snapshot recovery requires exact shop mapping, active Admin/device p
   assert.ok(!recovery.includes('idbAcknowledgeQueue'));
   assert.ok(!recovery.includes('idbEnqueue'));
   const settingsSource = readFileSync(new URL('../src/pages/Settings.tsx', import.meta.url), 'utf8');
-  assert.ok(settingsSource.includes('confirmSensitiveAdmin(\'Create the first Cloud snapshot from the verified Google Drive backup\')'));
+  assert.ok(settingsSource.includes('confirmSensitiveAdmin(\'Link the verified Google Drive backup to this Cloud shop and create the first Cloud snapshot\')'));
 });
 
 test('Cloud password sign-in succeeds independently when verified shop binding recovery is pending', () => {
