@@ -33,7 +33,7 @@ import {
 } from '../src/lib/supplierPayments.ts';
 import { getExpectedBranchQtyForStockAdjustment, validateBranchStockEdit } from '../src/lib/branchStockEditor.ts';
 import { isCloudBranchStockScoped, resolvePosAvailableStock } from '../src/lib/posStockScope.ts';
-import { evaluateCloudShopBindingRecovery } from '../src/lib/cloudShopBindingRecovery.ts';
+import { areCloudSnapshotStatesEquivalent, evaluateCloudShopBindingRecovery } from '../src/lib/cloudShopBindingRecovery.ts';
 import {
   applyBranchStockDeltas,
   cacheBranchStock,
@@ -908,6 +908,43 @@ test('private updater authorization resolves one active Admin membership without
   assert.ok(updaterSignIn.includes('verifyCloudSessionPersistence'));
   assert.ok(!updaterSignIn.includes('ensureCloudShop('));
   assert.ok(!updaterSignIn.includes('setCloudShopId('));
+});
+
+test('verified Drive snapshot comparison ignores only local authentication and branch-only fields', () => {
+  const local = {
+    products: [], customers: [], sales: [], purchases: [], expenses: [], exchanges: [],
+    users: [{ id: 'local-admin' }], sessions: [{ id: 'local-session' }],
+    settings: { shopName: 'Nexfix', branchId: 'local-branch', adminPinHash: 'local-hash', phone: '0110000000' },
+    permissions: { admin: true },
+  };
+  const drive = {
+    ...local,
+    users: [],
+    sessions: [],
+    settings: { ...local.settings, branchId: 'backup-branch', adminPinHash: '' },
+  };
+  assert.equal(areCloudSnapshotStatesEquivalent(local, drive), true);
+  assert.equal(areCloudSnapshotStatesEquivalent(local, { ...drive, sales: [{ id: 'different-sale' }] }), false);
+  assert.equal(areCloudSnapshotStatesEquivalent(local, { ...drive, settings: { shopName: 'Other shop' } }), false);
+});
+
+test('Drive snapshot recovery requires exact shop mapping, active Admin/device proof and an absent snapshot', () => {
+  const cloudSource = readFileSync(new URL('../src/lib/cloudSync.ts', import.meta.url), 'utf8');
+  const start = cloudSource.indexOf('export async function seedCloudSnapshotFromVerifiedDriveBackup(');
+  const end = cloudSource.indexOf('export async function syncCloudShopMetadata(', start);
+  const recovery = cloudSource.slice(start, end);
+  assert.ok(start >= 0 && end > start);
+  assert.ok(recovery.includes("from('shop_memberships')"));
+  assert.ok(recovery.includes("from('pos_devices')"));
+  assert.ok(recovery.includes("from('pos_state_snapshots')"));
+  assert.ok(recovery.includes('getCloudDriveBackupShopId(shopId)'));
+  assert.ok(recovery.includes('areCloudSnapshotStatesEquivalent'));
+  assert.ok(recovery.includes('expectedRevision: 0'));
+  assert.ok(recovery.includes('A Cloud snapshot already exists'));
+  assert.ok(!recovery.includes('idbAcknowledgeQueue'));
+  assert.ok(!recovery.includes('idbEnqueue'));
+  const settingsSource = readFileSync(new URL('../src/pages/Settings.tsx', import.meta.url), 'utf8');
+  assert.ok(settingsSource.includes('confirmSensitiveAdmin(\'Create the first Cloud snapshot from the verified Google Drive backup\')'));
 });
 
 test('Cloud password sign-in succeeds independently when verified shop binding recovery is pending', () => {
