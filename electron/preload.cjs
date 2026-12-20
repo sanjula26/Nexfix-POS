@@ -12,7 +12,7 @@ contextBridge.exposeInMainWorld('nexfixDesktop', {
   copyText: (text) => ipcRenderer.invoke('app:copy-text', text),
   openExternal: (url) => ipcRenderer.invoke('app:open-external', url),
   exitApp: () => ipcRenderer.invoke('app:exit'),
-  exitBackupReady: () => ipcRenderer.invoke('app:exit-ready'),
+  exitBackupReady: (backupConfirmed) => ipcRenderer.invoke('app:exit-ready', backupConfirmed === true),
   onExitRequest: (listener) => {
     const handler = () => listener();
     ipcRenderer.on('app:exit-request', handler);
