@@ -327,7 +327,10 @@ async function verifyRecentGoogleBackup(shopId: string, body: Record<string, unk
     const closeEnough = Number.isFinite(latestAt) && Number.isFinite(attemptAt)
       && latestAt >= attemptAt - DRIVE_ARTIFACT_CONFIRMATION_WINDOW_MS
       && latestAt <= attemptAt + DRIVE_ARTIFACT_CONFIRMATION_WINDOW_MS;
-    if (sameDay && ((attemptBackupId && latestBackupId === attemptBackupId) || closeEnough)) return true;
+    // Automatic backup IDs are intentionally stable for the whole shop/day.
+    // Matching that ID alone could mistake yesterday's earlier same-day file
+    // for this upload when an older Apps Script status endpoint is unavailable.
+    if (sameDay && closeEnough && (!attemptBackupId || latestBackupId === attemptBackupId)) return true;
   }
   return false;
 }
