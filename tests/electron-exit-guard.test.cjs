@@ -88,3 +88,16 @@ test('duplicate startup process can quit without a POS backup handshake', () => 
   assert.equal(guard.isBackupPending(), false);
   assert.deepEqual(win.sent, []);
 });
+
+test('cancelled or failed renderer confirmation clears the pending handshake but keeps quit blocked', () => {
+  const guard = createExitGuard();
+  const win = makeWindow();
+
+  assert.equal(guard.request(() => win), true);
+  assert.equal(guard.cancel(), true);
+  assert.equal(guard.isBackupPending(), false);
+  assert.equal(guard.shouldPreventQuit(), true);
+  assert.equal(guard.isQuitAllowed(), false);
+  assert.equal(guard.cancel(), false);
+  assert.equal(guard.request(() => win), true);
+});
