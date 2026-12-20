@@ -414,19 +414,20 @@ export async function seedCloudSnapshotFromVerifiedDriveBackup(
   // Re-check all identity and no-overwrite evidence immediately before the
   // expected-revision-zero RPC. The SQL advisory lock makes the first write
   // atomic; a concurrent snapshot causes a conflict, never an overwrite.
-  const [latestLocal, latestMembership, latestDevices, latestSnapshot, latestMapping] = await Promise.all([
+  const [latestLocal, latestMemberships, latestDevices, latestSnapshot, latestMapping] = await Promise.all([
     idbLoadState(),
-    supabase.from('shop_memberships').select('shop_id,role,active').eq('shop_id', shopId).eq('user_id', userId).eq('active', true).maybeSingle(),
+    supabase.from('shop_memberships').select('shop_id,role,active').eq('user_id', userId).eq('active', true).limit(2),
     supabase.from('pos_devices').select('shop_id,user_id,device_id,revoked_at').eq('device_id', currentDeviceId).eq('user_id', userId).is('revoked_at', null).limit(2),
     supabase.from('pos_state_snapshots').select('revision').eq('shop_id', shopId).maybeSingle(),
     getCloudDriveBackupShopId(shopId),
   ]);
-  if (latestMembership.error || latestDevices.error || latestSnapshot.error || !latestMapping.ok) {
+  if (latestMemberships.error || latestDevices.error || latestSnapshot.error || !latestMapping.ok) {
     return { ok: false, error: 'The final Cloud membership, device, snapshot, or Drive mapping check failed. No snapshot was created.' };
   }
   if (latestSnapshot.data) return { ok: false, error: 'A Cloud snapshot appeared during recovery. No existing snapshot was overwritten.' };
-  if (!latestMembership.data || latestMembership.data.role !== 'admin' || latestMembership.data.shop_id !== shopId) {
-    return { ok: false, error: 'The Cloud Admin membership changed during recovery. No snapshot was created.' };
+  if (!latestMemberships.data || latestMemberships.data.length !== 1
+    || latestMemberships.data[0].role !== 'admin' || latestMemberships.data[0].shop_id !== shopId) {
+    return { ok: false, error: 'The Cloud Admin membership changed or became ambiguous during recovery. No snapshot was created.' };
   }
   if (!latestDevices.data || latestDevices.data.length !== 1 || latestDevices.data[0].shop_id !== shopId
     || latestDevices.data[0].user_id !== userId || latestDevices.data[0].device_id !== currentDeviceId || latestDevices.data[0].revoked_at !== null) {
