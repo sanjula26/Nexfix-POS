@@ -109,7 +109,7 @@ function Clock() {
 }
 
 function Sidebar({ onNavigate, id }: { onNavigate?: () => void; id?: string }) {
-  const { user, viewingAs, can, switchRole, signOut, state, ready, setAdminPrompt } = usePOS();
+  const { user, viewingAs, can, switchRole, signOut, state, ready, flushLocalPersistence, setAdminPrompt } = usePOS();
   const navigate = useNavigate();
   const location = useLocation();
   const [collapsedGroups, setCollapsedGroups] = useState<string[]>(() => NAV_GROUPS.filter(name => name !== 'Overview' && name !== 'Billing').slice());
@@ -658,6 +658,7 @@ export default function AppLayout() {
         let failure = 'POS exit was cancelled because backup could not be confirmed.';
         try {
           if (!ready) throw new Error('POS data is still loading from local storage. Wait until the POS is ready, then retry Exit.');
+          if (!(await flushLocalPersistence())) throw new Error('The latest POS data could not be confirmed in IndexedDB on this PC. POS is still open; do not close it until local storage is healthy.');
           if (typeof navigator === 'undefined' || !navigator.onLine) {
             throw new Error('Internet connection is required to confirm both Cloud sync and Google Drive backup. POS is still open; local data remains on this PC.');
           }
