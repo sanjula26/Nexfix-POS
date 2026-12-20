@@ -709,7 +709,11 @@ export default function AppLayout() {
         } finally {
           try {
             const accepted = await desktop.exitBackupReady?.(backupConfirmed);
-            if (accepted === false) throw new Error('The main process did not accept the POS exit confirmation.');
+            if (accepted === false) {
+              backupConfirmed = false;
+              failure = 'The main process did not accept the POS exit confirmation. Keep the POS open and retry Exit.';
+              try { await desktop.cancelExitBackup?.(); } catch { /* main process may already be unavailable */ }
+            }
           } catch (error) {
             backupConfirmed = false;
             failure = error instanceof Error
