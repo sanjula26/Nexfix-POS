@@ -447,7 +447,9 @@ export async function seedCloudSnapshotFromVerifiedDriveBackup(
       ok: false,
       error: snapshotResult.status === 'conflict'
         ? 'A Cloud snapshot was created by another process. This recovery did not overwrite it; refresh Settings and verify the shop.'
-        : snapshotResult.message || 'The initial Cloud snapshot could not be created.',
+        : snapshotResult.status === 'error'
+          ? snapshotResult.message
+          : 'The initial Cloud snapshot could not be created.',
     };
   }
 
