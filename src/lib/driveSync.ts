@@ -680,9 +680,13 @@ export async function backupStateToGoogle(state: unknown, kind: 'manual' | 'auto
     const sha256 = await sha256Hex(serialized);
     const partition = (await sha256Hex(shopId)).slice(0, 24);
     const partNames: string[] = [];
+    // Isolate each upload attempt: two PCs backing up the same shop/day must
+    // never overwrite each other's in-flight multipart chunks. The final
+    // manifest still uses the stable daily backupId and is committed last.
+    const uploadId = makeRequestId();
 
     for (let index = 0; index < totalParts; index += 1) {
-      const partName = `NEXFIX_${partition}_${dayKey}.part${String(index + 1).padStart(3, '0')}`;
+      const partName = `NEXFIX_${partition}_${dayKey}.upload-${uploadId}.part${String(index + 1).padStart(3, '0')}`;
       partNames.push(partName);
       const chunk = chunks[index];
       const ok = await postGoogleBackup({
