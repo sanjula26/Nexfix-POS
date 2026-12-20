@@ -375,7 +375,7 @@ if (supabase) {
   });
 }
 
-export async function signInToCloud(email: string, password: string): Promise<{ ok: boolean; error?: string }> {
+export async function signInToCloud(email: string, password: string): Promise<{ ok: boolean; error?: string; bindingPending?: boolean }> {
   if (!supabaseConfigured || !supabase) return { ok: false, error: 'Cloud authentication is not configured' };
   if (typeof navigator !== 'undefined' && !navigator.onLine) return { ok: false, error: 'offline' };
   const normalizedEmail = email.trim().toLowerCase();
@@ -412,16 +412,37 @@ export async function signInToCloud(email: string, password: string): Promise<{ 
   const recovery = await saveCloudUpdaterRecovery(verifiedData.session);
   if (!recovery.ok) return { ok: false, error: recovery.error || 'Cloud restart recovery could not be saved.' };
 
-  const membership = await ensureCloudShop();
-  if (!membership.ok || !membership.shopId) {
-    const detail = membership.error || '';
-    if (/membership is not provisioned|no active.*membership|shop membership/i.test(detail)) {
-      return { ok: false, error: 'Cloud sign-in succeeded, but this user has no active shop membership. Ask the shop owner to add this user to shop_memberships.' };
-    }
-    return { ok: false, error: detail || 'Could not resolve the Cloud shop membership.' };
+  const binding = await ensureCloudShop();
+  if (binding.ok && binding.shopId) {
+    setCloudShopId(binding.shopId);
+    return { ok: true };
   }
-  setCloudShopId(membership.shopId);
-  return { ok: true };
+
+  // Authentication and POS data binding are separate permissions. A valid,
+  // durably stored Auth session must remain usable for the independent Google
+  // Drive disaster-recovery flow even when the old shop has no Cloud snapshot
+  // or this PC still has pending offline records. Never set a shop binding here.
+  const { data: memberships, error: membershipError } = await supabase
+    .from('shop_memberships')
+    .select('shop_id,role')
+    .eq('user_id', verifiedData.session.user.id)
+    .eq('active', true)
+    .limit(2);
+  if (membershipError) {
+    return { ok: false, error: `Cloud sign-in succeeded, but active shop membership could not be verified: ${membershipError.message}` };
+  }
+  if (!memberships?.length) {
+    return { ok: false, error: 'Cloud sign-in succeeded, but this user has no active shop membership. Ask the shop owner to add this account to shop_memberships.' };
+  }
+
+  const detail = binding.error || 'The original Cloud shop binding is not verified on this PC.';
+  return {
+    ok: true,
+    bindingPending: true,
+    error: memberships.length > 1
+      ? `Cloud account signed in, but this account has multiple active shop memberships. No shop was selected or bound. ${detail}`
+      : `Cloud account signed in and session saved. POS Cloud Sync remains blocked until the original shop is safely recovered. ${detail}`,
+  };
 }
 
 /**
