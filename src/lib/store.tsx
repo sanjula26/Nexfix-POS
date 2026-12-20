@@ -322,11 +322,11 @@ function loadState(): POSState {
 }
 
 /** Persist to both IndexedDB (primary) and localStorage (fast secondary cache) */
-async function persistState(state: POSState): Promise<boolean> {
+async function persistState(state: POSState, strictDurability = false): Promise<boolean> {
   // IndexedDB is the authoritative full-state store. Do not mirror the full
   // POS dataset into localStorage where it is easier to inspect/tamper with.
   if (idbAvailable()) {
-    const saved = await idbSaveState(state);
+    const saved = await idbSaveState(state, strictDurability ? 'strict' : 'default');
     // Never enqueue an offline state sync from a stale IndexedDB snapshot when
     // this authoritative write failed. Keep the cloud-sale marker so a later
     // successful persist can safely reconcile the sale instead of risking a
@@ -4248,7 +4248,7 @@ const deletePurchase = useCallback((id: string) => {
     if (!ready || !idbAvailable()) return false;
     if (persistTimer.current) clearTimeout(persistTimer.current);
     persistTimer.current = null;
-    try { return await persistState(stateRef.current); } catch { return false; }
+    try { return await persistState(stateRef.current, true); } catch { return false; }
   }, [ready]);
 
   const value: StoreCtx = {
