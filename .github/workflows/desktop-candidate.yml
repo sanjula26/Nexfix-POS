@@ -192,5 +192,20 @@ jobs:
           $head = aws s3api head-object --bucket $env:R2_BUCKET --key $env:INSTALLER_KEY --endpoint-url $endpoint --region auto --output json | ConvertFrom-Json
           if ($LASTEXITCODE -ne 0 -or [int64]$head.ContentLength -ne [int64]$env:INSTALLER_SIZE) { throw 'Candidate R2 object size verification failed.' }
           $metadataHead = aws s3api head-object --bucket $env:R2_BUCKET --key "$prefix/metadata.json" --endpoint-url $endpoint --region auto --output json | ConvertFrom-Json
-          if ($LASTEXITCODE -ne 0 -or [int64]$metadataHead.ContentLength -le 0) { throw 'Candidate metadata object verification failed.' }
-          Write-Host "Private candidate stored at $prefix. No desktop_releases write, latest key, retention, tag, or public release was used."
+          if ($LASTEXITCODE -ne 0 -or [int64]$metadataHead.ContentLength -le 0 -or [int64]$metadataHead.ContentLength -gt 16384) { throw 'Candidate metadata object size verification failed.' }
+          $verifyInstaller = Join-Path $env:RUNNER_TEMP 'nexfix-candidate-r2-verify.exe'
+          $verifyMetadata = Join-Path $env:RUNNER_TEMP 'nexfix-candidate-r2-metadata.json'
+          Remove-Item $verifyInstaller,$verifyMetadata -Force -ErrorAction SilentlyContinue
+          aws s3 cp "s3://$env:R2_BUCKET/$env:INSTALLER_KEY" $verifyInstaller --endpoint-url $endpoint --region auto --only-show-errors
+          if ($LASTEXITCODE -ne 0) { throw 'Candidate installer download-back verification failed.' }
+          aws s3 cp "s3://$env:R2_BUCKET/$prefix/metadata.json" $verifyMetadata --endpoint-url $endpoint --region auto --only-show-errors
+          if ($LASTEXITCODE -ne 0) { throw 'Candidate metadata download-back verification failed.' }
+          $sourceHash = (Get-FileHash -Algorithm SHA512 -Path $installer.FullName).Hash
+          $servedHash = (Get-FileHash -Algorithm SHA512 -Path $verifyInstaller).Hash
+          if ($sourceHash -ne $servedHash) { throw 'Candidate R2 download-back SHA-512 verification failed.' }
+          $savedMetadata = Get-Content $verifyMetadata -Raw | ConvertFrom-Json
+          if ($savedMetadata.sourceSha -ne '${{ github.sha }}' -or $savedMetadata.installerKey -ne $env:INSTALLER_KEY -or [int64]$savedMetadata.installerSize -ne [int64]$installer.Length -or $savedMetadata.installerSha512 -ne [Convert]::ToBase64String([Convert]::FromHexString($sourceHash))) {
+            throw 'Candidate metadata download-back content did not match the built installer.'
+          }
+          Remove-Item $verifyInstaller,$verifyMetadata -Force -ErrorAction SilentlyContinue
+          Write-Host "Private candidate stored and byte-verified at $prefix. No desktop_releases write, latest key, retention, tag, or public release was used."
