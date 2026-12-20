@@ -17,7 +17,7 @@ import { withCloudActivity } from './cloudActivity';
 const URL_KEY = 'nexfix_google_script_url_v2';
 const ENABLED_KEY = 'nexfix_google_sync_enabled';
 const BUILT_IN_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbxnw_0ADWQEKVFN5JF1nwu2ly11mgP2tOiyP0A0EGKvIhNLZfblm_AoPAOpT8Se9RvB/exec';
-const EXPECTED_GOOGLE_SCRIPT_VERSION = '3.3.4';
+const EXPECTED_GOOGLE_SCRIPT_VERSION = '3.3.5';
 let cachedGoogleHealth: { checkedAt: number; health: GoogleScriptHealth | null } | null = null;
 // This is a transport credential, not a frontend secret. Any value compiled
 // into an Electron/Vite bundle can be extracted; Apps Script still rejects
