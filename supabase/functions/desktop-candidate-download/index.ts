@@ -1,4 +1,4 @@
-/* Candidate-only private installer lookup. This endpoint never reads desktop_releases or falls back to latest. */
+/* Candidate-only private installer lookup. This endpoint never reads active release metadata or falls back to latest. */
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { S3Client, GetObjectCommand } from "npm:@aws-sdk/client-s3@3.901.0";
