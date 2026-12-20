@@ -633,6 +633,9 @@ ipcMain.handle('crystal:export', async(event, payload)=>{
 });
 function createWindow(){
   const win=new BrowserWindow({width:1440,height:900,minWidth:1100,minHeight:700,backgroundColor:'#f5f6fb',icon:path.join(__dirname,'..','build','icon.ico'),show:false,frame:false,fullscreen:true,kiosk:true,autoHideMenuBar:true,webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true,webSecurity:true}});
+  // Intercept the native window close before Chromium destroys the renderer;
+  // the renderer must confirm both Cloud sync and the daily Drive snapshot.
+  win.on('close',(event)=>{if(!allowQuit){event.preventDefault();requestExitWithBackup();}});
   win.webContents.setWindowOpenHandler(({url})=>{
     if(isAllowedNavigation(url)) return {action:'allow'};
     try{
