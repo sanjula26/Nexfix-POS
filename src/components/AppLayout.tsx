@@ -109,7 +109,7 @@ function Clock() {
 }
 
 function Sidebar({ onNavigate, id }: { onNavigate?: () => void; id?: string }) {
-  const { user, viewingAs, can, switchRole, signOut, state, setAdminPrompt } = usePOS();
+  const { user, viewingAs, can, switchRole, signOut, state, ready, setAdminPrompt } = usePOS();
   const navigate = useNavigate();
   const location = useLocation();
   const [collapsedGroups, setCollapsedGroups] = useState<string[]>(() => NAV_GROUPS.filter(name => name !== 'Overview' && name !== 'Billing').slice());
@@ -657,6 +657,7 @@ export default function AppLayout() {
         let backupConfirmed = false;
         let failure = 'POS exit was cancelled because backup could not be confirmed.';
         try {
+          if (!ready) throw new Error('POS data is still loading from local storage. Wait until the POS is ready, then retry Exit.');
           if (typeof navigator === 'undefined' || !navigator.onLine) {
             throw new Error('Internet connection is required to confirm both Cloud sync and Google Drive backup. POS is still open; local data remains on this PC.');
           }
@@ -673,13 +674,15 @@ export default function AppLayout() {
           if (!isGoogleSyncEnabled() || !getGoogleScriptUrl() || !shopId || !hasRecoveryKey(shopId)) {
             throw new Error('Google Drive backup is not configured or the shop Recovery Key is unavailable. POS is still open; resolve Backup settings first.');
           }
+          const backupStartedAt = Date.now();
           const drive = await downloadBackup(state, 'auto', { download: false, cloud: true });
           if (!drive.cloud) {
             throw new Error(drive.error || 'Google Drive did not confirm the encrypted backup. POS is still open; retry Backup.');
           }
           const meta = await idbGetMeta();
-          if (!meta.lastAutoBackupAt) {
-            throw new Error('Google Drive upload returned, but local backup confirmation was not saved. POS is still open.');
+          const confirmedAt = Date.parse(meta.lastAutoBackupAt || '');
+          if (!Number.isFinite(confirmedAt) || confirmedAt < backupStartedAt - 5000) {
+            throw new Error('Google Drive upload returned, but its local success marker was not updated. POS is still open.');
           }
           backupConfirmed = true;
         } catch (error) {
