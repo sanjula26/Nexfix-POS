@@ -109,7 +109,7 @@ function Clock() {
 }
 
 function Sidebar({ onNavigate, id }: { onNavigate?: () => void; id?: string }) {
-  const { user, viewingAs, can, switchRole, signOut, state, ready, flushLocalPersistence, setAdminPrompt } = usePOS();
+  const { user, viewingAs, can, switchRole, signOut, state, ready, setAdminPrompt } = usePOS();
   const navigate = useNavigate();
   const location = useLocation();
   const [collapsedGroups, setCollapsedGroups] = useState<string[]>(() => NAV_GROUPS.filter(name => name !== 'Overview' && name !== 'Billing').slice());
@@ -497,7 +497,7 @@ function AdminUnlockModal() {
 }
 
 export default function AppLayout() {
-  const { user, viewingAs, state, toggleTheme, dark, adminPrompt, connectivity, ready, refreshPOS, unlockSession, sensitiveAdminPrompt, resolveSensitiveAdmin, cancelSensitiveAdmin } = usePOS();
+  const { user, viewingAs, state, toggleTheme, dark, adminPrompt, connectivity, ready, flushLocalPersistence, refreshPOS, unlockSession, sensitiveAdminPrompt, resolveSensitiveAdmin, cancelSensitiveAdmin } = usePOS();
   const location = useLocation();
   const navigate = useNavigate();
   const [mobileOpen, setMobileOpen] = useState(false);
