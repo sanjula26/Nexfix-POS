@@ -22,6 +22,7 @@ import { getCloudShopId } from '../lib/cloudSync';
 import { flushCloudSyncForExit } from '../lib/cloudSyncBridge';
 import { supabase } from '../lib/supabase';
 import { idbGetMeta } from '../lib/db';
+import { syncStableExitSnapshot } from '../lib/exitSnapshot';
 
 interface NavDef {
   to: string; label: string; icon: React.ElementType; perm?: string; group: string; adminOnly?: boolean; badge?: boolean;
@@ -659,8 +660,6 @@ export default function AppLayout() {
         let failure = 'POS exit was cancelled because backup could not be confirmed.';
         try {
           if (!ready) throw new Error('POS data is still loading from local storage. Wait until the POS is ready, then retry Exit.');
-          let exitSnapshot = await flushLocalPersistence();
-          if (!exitSnapshot) throw new Error('The latest POS data could not be confirmed in IndexedDB on this PC. POS is still open; do not close it until local storage is healthy.');
           if (typeof navigator === 'undefined' || !navigator.onLine) {
             throw new Error('Internet connection is required to confirm both Cloud sync and Google Drive backup. POS is still open; local data remains on this PC.');
           }
@@ -670,25 +669,12 @@ export default function AppLayout() {
             throw new Error('Cloud sign-in or shop binding is not ready. POS is still open; sign in and retry Exit.');
           }
 
-          // Cloud sync can take time. Re-read and durably persist the state after
-          // each pass; if the user changed POS data during sync, sync the newer
-          // immutable snapshot instead of backing up the stale event-listener state.
-          let cloudConfirmed = false;
-          for (let pass = 0; pass < 2; pass += 1) {
-            const cloud = await flushCloudSyncForExit(exitSnapshot);
-            if (cloud.status !== 'synced' || cloud.pending !== 0) {
-              throw new Error(cloud.lastError || 'Cloud sync is not fully confirmed. POS is still open; retry Sync and Exit.');
-            }
-            const latestSnapshot = await flushLocalPersistence();
-            if (!latestSnapshot) throw new Error('The latest POS data could not be confirmed in IndexedDB after Cloud sync. POS is still open.');
-            if (latestSnapshot === exitSnapshot) {
-              cloudConfirmed = true;
-              break;
-            }
-            if (pass === 1) throw new Error('POS data changed repeatedly while Cloud sync was running. Keep the POS open and retry Exit after changes stop.');
-            exitSnapshot = latestSnapshot;
-          }
-          if (!cloudConfirmed) throw new Error('POS data changed during Cloud sync. Keep the POS open and retry Exit.');
+          // Do not trust the React state captured when this listener was
+          // registered. Sync a durable snapshot and retry if it changes mid-sync.
+          const exitSnapshot = await syncStableExitSnapshot(
+            flushLocalPersistence,
+            flushCloudSyncForExit,
+          );
 
           const shopId = getLocalShopId();
           if (!isGoogleSyncEnabled() || !getGoogleScriptUrl() || !shopId || !hasRecoveryKey(shopId)) {
@@ -720,7 +706,7 @@ export default function AppLayout() {
         }
       })();
     });
-  }, [state, ready, flushLocalPersistence]);
+  }, [ready, flushLocalPersistence]);
 
   useEffect(() => {
     lastActivityRef.current = Date.now();
