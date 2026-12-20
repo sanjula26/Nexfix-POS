@@ -1,7 +1,7 @@
 /* Candidate-only private installer lookup. This endpoint never reads active release metadata or falls back to latest. */
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { S3Client, GetObjectCommand } from "npm:@aws-sdk/client-s3@3.901.0";
+import { S3Client, GetObjectCommand, HeadObjectCommand } from "npm:@aws-sdk/client-s3@3.901.0";
 import { getSignedUrl } from "npm:@aws-sdk/s3-request-presigner@3.901.0";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
@@ -103,7 +103,10 @@ Deno.serve(async (req) => {
     const metadataKey = `${prefix}metadata.json`;
     const metadataObject = await r2.send(new GetObjectCommand({ Bucket: R2_BUCKET, Key: metadataKey }));
     if (!metadataObject.Body) return json({ ok: false, error: "No private candidate exists for this commit SHA" }, 404);
-    if (Number(metadataObject.ContentLength || 0) > 16 * 1024) return json({ ok: false, error: "Candidate metadata exceeds the size limit" }, 502);
+    const metadataSize = Number(metadataObject.ContentLength || 0);
+    if (!Number.isSafeInteger(metadataSize) || metadataSize <= 0 || metadataSize > 16 * 1024) {
+      return json({ ok: false, error: "Candidate metadata size is invalid" }, 502);
+    }
     const metadataText = await metadataObject.Body.transformToString();
     let metadata: Record<string, unknown>;
     try {
@@ -128,6 +131,11 @@ Deno.serve(async (req) => {
       typeof metadata.version !== "string" || !/^\d+\.\d+\.\d+$/.test(metadata.version)
     ) {
       return json({ ok: false, error: "Candidate metadata failed its SHA, path, version, size or checksum validation" }, 502);
+    }
+
+    const installerHead = await r2.send(new HeadObjectCommand({ Bucket: R2_BUCKET, Key: key }));
+    if (Number(installerHead.ContentLength || 0) !== size) {
+      return json({ ok: false, error: "Candidate installer object size does not match its signed metadata" }, 502);
     }
 
     const signedUrl = await getSignedUrl(r2, new GetObjectCommand({
