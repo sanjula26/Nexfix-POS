@@ -192,6 +192,75 @@ async function downloadDirectPrivateUpdate() {
   return { version: String(manifest.version || ''), installerPath, installerName: safeName };
 }
 
+async function downloadPrivateCandidate(commitSha){
+  if(!/^[a-f0-9]{40}$/i.test(String(commitSha||''))) throw new Error('Enter a full 40-character Git commit SHA.');
+  if(!updateAuthToken||!updateDeviceId) throw new Error('Windows updater authorization is not ready.');
+  const endpoint='https://ocmzgamnehwbkuwkjdrr.supabase.co/functions/v1/desktop-candidate-download?sha='+encodeURIComponent(commitSha.toLowerCase());
+  const authHeaders=buildUpdaterRequestHeaders(updateAuthToken,updateDeviceId,updateAuthMode);
+  const manifestResponse=await fetch(endpoint,{headers:authHeaders});
+  const manifestText=await manifestResponse.text();
+  let manifest;
+  try{manifest=JSON.parse(manifestText);}catch{manifest=null;}
+  if(!manifestResponse.ok||!manifest?.ok||manifest.sourceSha!==commitSha.toLowerCase()||typeof manifest.url!=='string'||!manifest.url){
+    throw new Error(manifest?.error||'Private candidate could not be authorized for this commit.');
+  }
+  const expectedSize=Number(manifest.size);
+  const expectedHash=String(manifest.sha512||'').trim();
+  if(!Number.isSafeInteger(expectedSize)||expectedSize<=0)throw new Error('Candidate installer size is invalid.');
+  if(!/^[a-f0-9]{128}$/i.test(expectedHash)&&!/^[A-Za-z0-9+/]{86}==$/.test(expectedHash))throw new Error('Candidate SHA-512 metadata is invalid.');
+  const safeName=path.basename(String(manifest.name||'Nexfix-POS-candidate.exe')).replace(/[^A-Za-z0-9._-]/g,'_');
+  const win=getMainWindow();
+  const chosen=await dialog.showSaveDialog(win||undefined,{title:'Save private Nexfix candidate installer',defaultPath:safeName,buttonLabel:'Save candidate EXE',filters:[{name:'Windows installer',extensions:['exe']}]});
+  if(chosen.canceled||!chosen.filePath)return {ok:false,canceled:true};
+  const targetPath=path.resolve(chosen.filePath);
+  const tempPath=targetPath+'.partial-'+process.pid+'-'+crypto.randomUUID();
+  const backupPath=targetPath+'.previous-'+process.pid+'-'+crypto.randomUUID();
+  const response=await fetch(manifest.url);
+  if(!response.ok||!response.body)throw new Error('Private candidate download failed (HTTP '+response.status+').');
+  const contentLength=Number(response.headers.get('content-length')||0);
+  if(contentLength&&contentLength!==expectedSize)throw new Error('Candidate Content-Length mismatch.');
+  const handle=await fs.promises.open(tempPath,'wx');
+  const hash=crypto.createHash('sha512');
+  const reader=response.body.getReader();
+  let total=0;
+  try{
+    while(true){
+      const {done,value}=await reader.read();
+      if(done)break;
+      const buffer=Buffer.from(value);
+      if(!buffer.length)continue;
+      await writeBufferFully(handle,buffer,total);
+      hash.update(buffer);
+      total+=buffer.length;
+    }
+    await handle.sync();
+  }catch(error){
+    try{await handle.close();}catch{}
+    try{await fs.promises.rm(tempPath,{force:true});}catch{}
+    try{reader.releaseLock();}catch{}
+    throw error;
+  }
+  try{reader.releaseLock();}catch{}
+  await handle.close();
+  const digest=hash.digest();
+  if(total!==expectedSize){await fs.promises.rm(tempPath,{force:true});throw new Error('Candidate size verification failed. Expected '+expectedSize+' bytes, received '+total+'.');}
+  if(digest.toString('hex').toLowerCase()!==expectedHash.toLowerCase()&&digest.toString('base64')!==expectedHash){
+    await fs.promises.rm(tempPath,{force:true});
+    throw new Error('Candidate SHA-512 verification failed. The EXE was not saved as a verified candidate.');
+  }
+  let movedExisting=false;
+  try{
+    if(fs.existsSync(targetPath)){await fs.promises.rename(targetPath,backupPath);movedExisting=true;}
+    await fs.promises.rename(tempPath,targetPath);
+    if(movedExisting)await fs.promises.rm(backupPath,{force:true});
+  }catch(error){
+    try{if(movedExisting&&!fs.existsSync(targetPath))await fs.promises.rename(backupPath,targetPath);}catch{}
+    try{await fs.promises.rm(tempPath,{force:true});}catch{}
+    throw new Error('Verified candidate could not be saved to the selected folder: '+(error?.message||String(error)));
+  }
+  return {ok:true,path:targetPath,name:safeName,version:String(manifest.version||''),sourceSha:commitSha.toLowerCase(),size:total,sha512:digest.toString('hex')};
+}
+
 function setupAutoUpdater(){
   if(!app.isPackaged || process.platform!=='win32') return;
   try{
@@ -421,6 +490,13 @@ function setupAutoUpdater(){
         sendUpdateEvent('error',{message});
         return{supported:true,available:false,error:message};
       }
+    });
+    ipcMain.handle('update:downloadCandidate',async(event,commitSha)=>{
+      if(!isTrustedRenderer(event))return{ok:false,error:'Untrusted renderer'};
+      if(!app.isPackaged||process.platform!=='win32')return{ok:false,error:'Private candidate download is available only in the installed Windows POS.'};
+      if(!configureUpdaterCredentials())return{ok:false,error:'Windows updater authorization is not ready.'};
+      try{return await downloadPrivateCandidate(commitSha);}
+      catch(error){return{ok:false,error:error?.message||'Private candidate download failed.'};}
     });
     ipcMain.handle('update:downloadAndInstall',async(event)=>{
       if(!isTrustedRenderer(event)) return{supported:true,started:false,error:'Untrusted renderer'};
