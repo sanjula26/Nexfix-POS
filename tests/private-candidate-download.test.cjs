@@ -1,0 +1,82 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const test = require('node:test');
+
+const root = path.resolve(__dirname, '..');
+const read = (name) => fs.readFileSync(path.join(root, name), 'utf8');
+
+test('candidate download endpoint authenticates one registered, active shop-admin device', () => {
+  const source = read('supabase/functions/desktop-candidate-download/index.ts');
+  assert.match(source, /\^\[a-f0-9\]\{40\}\$/i);
+  assert.match(source, /x-nexfix-update-token/);
+  assert.match(source, /updater_token_hash/);
+  assert.match(source, /admin\.auth\.getUser\(accessToken\)/);
+  assert.match(source, /\.eq\("user_id", authData\.user\.id\)/);
+  assert.match(source, /revoked_at/);
+  assert.match(source, /\.eq\("active", true\)/);
+  assert.match(source, /Only the active shop admin/);
+  assert.match(source, /15 \* 60/);
+  assert.match(source, /metadata\.sourceSha/);
+  assert.match(source, /key !== `\$\{prefix\}\$\{name\}`/);
+  assert.match(source, /installerSha512/);
+  assert.match(source, /HeadObjectCommand/);
+  assert.match(source, /installerHead\.ContentLength/);
+  assert.doesNotMatch(source, /desktop_releases/);
+  assert.doesNotMatch(source, /channel.*latest|win32\/latest/);
+});
+
+test('candidate workflow is manual, confirmed, non-main, and writes only immutable candidate objects', () => {
+  const workflow = read('.github/workflows/desktop-candidate.yml');
+  assert.match(workflow, /workflow_dispatch:/);
+  assert.match(workflow, /confirm_candidate_upload/);
+  assert.match(workflow, /refs\/heads\/main/);
+  assert.match(workflow, /SOURCE_SHA.*\[a-f0-9\]\{40\}/s);
+  assert.match(workflow, /candidates\/\$\{\{ github\.sha \}\}/);
+  assert.match(workflow, /metadata\.json/);
+  assert.match(workflow, /installerSha512/);
+  assert.match(workflow, /head-object/);
+  assert.match(workflow, /refusing to overwrite an immutable candidate/i);
+  assert.doesNotMatch(workflow, /SUPABASE_SERVICE_ROLE_KEY/);
+  assert.doesNotMatch(workflow, /publish_desktop_release|desktop_releases/);
+  assert.doesNotMatch(workflow, /win32\/latest|retain-private-r2-installers|git tag|gh release/);
+  assert.doesNotMatch(workflow, /upload-artifact/);
+});
+
+test('Electron candidate handoff saves to a user-selected path and verifies size plus SHA-512 without installing', () => {
+  const main = read('electron/main.cjs');
+  const preload = read('electron/preload.cjs');
+  const start = main.indexOf('async function downloadPrivateCandidate(commitSha)');
+  const end = main.indexOf('function setupAutoUpdater()', start);
+  assert.ok(start >= 0 && end > start, 'candidate downloader function must exist');
+  const candidate = main.slice(start, end);
+  assert.match(candidate, /dialog\.showSaveDialog/);
+  assert.match(candidate, /writeBufferFully/);
+  assert.match(candidate, /\\.r2\\.cloudflarestorage\\.com/);
+  assert.match(candidate, /redirect:'error'/);
+  assert.match(candidate, /createHash\('sha512'\)/);
+  assert.match(candidate, /total!==expectedSize/);
+  assert.match(candidate, /digest\.toString\('hex'\)/);
+  assert.match(candidate, /digest\.toString\('base64'\)/);
+  assert.match(candidate, /fs\.promises\.rename/);
+  assert.doesNotMatch(candidate, /spawn\(|app\.quit\(|handoffDownloadedInstaller/);
+  assert.match(main, /update:downloadCandidate/);
+  assert.match(preload, /downloadPrivateCandidate:.*update:downloadCandidate/);
+});
+
+test('Settings limits candidate download to Admin and explains that it is not installed', () => {
+  const settings = read('src/pages/Settings.tsx');
+  assert.match(settings, /user\?\.role !== 'admin'/);
+  assert.match(settings, /\^\[a-f0-9\]\{40\}\$/);
+  assert.match(settings, /confirmSensitiveAdmin\('download a private Windows candidate installer'\)/);
+  assert.match(settings, /downloadPrivateCandidate\?\./);
+  assert.match(settings, /It is never installed/);
+  assert.match(settings, /It was NOT installed/);
+});
+
+test('Supabase candidate function explicitly uses custom device-token authentication', () => {
+  const config = read('supabase/config.toml');
+  assert.match(config, /\[functions\.desktop-candidate-download\]\s+verify_jwt = false/);
+});

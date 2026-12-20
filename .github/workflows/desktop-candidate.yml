@@ -1,0 +1,211 @@
+name: Windows Desktop Candidate (Private R2 Only)
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_candidate_upload:
+        description: "Confirm uploading this exact non-main commit to private R2 candidate storage only"
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nexfix-private-candidate-${{ github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  candidate:
+    runs-on: windows-latest
+    timeout-minutes: 35
+    steps:
+      - name: Checkout exact selected commit
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 1
+
+      - name: Validate candidate-only guard
+        shell: pwsh
+        env:
+          REF_NAME: ${{ github.ref_name }}
+          REF: ${{ github.ref }}
+          SOURCE_SHA: ${{ github.sha }}
+          CONFIRMED: ${{ inputs.confirm_candidate_upload }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:REF -eq 'refs/heads/main' -or $env:REF_NAME -eq 'main') {
+            throw 'Candidate workflow refuses main. Use the production workflow only after a separate owner decision.'
+          }
+          if ($env:CONFIRMED -ne 'true' -and $env:CONFIRMED -ne 'True') {
+            throw 'Candidate upload was not explicitly confirmed.'
+          }
+          if ($env:SOURCE_SHA -notmatch '^[a-f0-9]{40}$') { throw 'GitHub did not provide a full 40-character source commit SHA.' }
+          if ((git rev-parse HEAD).Trim() -ne $env:SOURCE_SHA) { throw 'Checked-out commit does not match the workflow source SHA.' }
+          Write-Host "Candidate-only guard passed for $env:SOURCE_SHA. Production latest is not a target."
+
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Build Crystal bridge
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          dotnet build crystal-helper/Nexfix.CrystalBridge.csproj -c Release --output crystal-helper/out/
+          if ($LASTEXITCODE -ne 0) { throw 'Crystal bridge build failed.' }
+          if (-not (Test-Path 'crystal-helper/out/Nexfix.CrystalBridge.exe')) { throw 'Crystal bridge executable was not produced.' }
+
+      - name: Generate Windows icon assets
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if (-not (Get-Command magick -ErrorAction SilentlyContinue)) { throw 'ImageMagick is required on windows-latest.' }
+          $source = 'assets/nexfix-pos-icon.svg'
+          if (-not (Test-Path $source)) { throw "Missing logo source: $source" }
+          New-Item -ItemType Directory -Force -Path build | Out-Null
+          $svgText = Get-Content $source -Raw
+          $match = [regex]::Match($svgText, 'data:image/(?<type>jpeg|jpg|png);base64,(?<data>[^"]+)')
+          if (-not $match.Success) { throw 'Logo SVG does not contain embedded PNG/JPEG artwork.' }
+          $extension = if ($match.Groups['type'].Value -eq 'png') { 'png' } else { 'jpg' }
+          $embedded = "build/icon-source.$extension"
+          [IO.File]::WriteAllBytes($embedded, [Convert]::FromBase64String($match.Groups['data'].Value))
+          magick $embedded -auto-orient -background white -alpha remove -alpha off -resize '1024x1024' -gravity center -extent 1024x1024 build/icon.png
+          magick build/icon.png -define icon:auto-resize=16,24,32,48,64,128,256 build/icon.ico
+          if ($LASTEXITCODE -ne 0 -or -not (Test-Path build/icon.ico)) { throw 'Windows icon generation failed.' }
+
+      - name: Typecheck and lint
+        shell: pwsh
+        run: |
+          npm run typecheck
+          if ($LASTEXITCODE -ne 0) { throw 'TypeScript check failed.' }
+          npm run lint
+          if ($LASTEXITCODE -ne 0) { throw 'ESLint failed.' }
+
+      - name: Build renderer
+        shell: pwsh
+        env:
+          VITE_GOOGLE_BACKUP_API_KEY: ${{ secrets.VITE_GOOGLE_BACKUP_API_KEY }}
+          VITE_SUPABASE_URL: https://ocmzgamnehwbkuwkjdrr.supabase.co
+          VITE_SUPABASE_ANON_KEY: sb_publishable_9DYtQ1kfcKClSb47Ghh-cQ_FRDz2tK-
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ([string]::IsNullOrWhiteSpace($env:VITE_GOOGLE_BACKUP_API_KEY)) { throw 'VITE_GOOGLE_BACKUP_API_KEY secret is empty.' }
+          $base = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $parts = $base.Split('.')
+          $env:VITE_APP_VERSION = "$($parts[0]).$($parts[1]).${{ github.run_number }}"
+          $env:VITE_PUBLIC_APP_URL = 'https://sanjula26.github.io/Nexfix-POS/'
+          npm run build
+          if ($LASTEXITCODE -ne 0) { throw 'Renderer build failed.' }
+
+      - name: Build Windows installer and portable app
+        shell: pwsh
+        env:
+          EP_GH_IGNORE_TIME: 'true'
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $package = Get-Content package.json -Raw | ConvertFrom-Json
+          $base = $package.version
+          $parts = $base.Split('.')
+          if ($parts.Count -lt 3) { throw 'package.json version must be MAJOR.MINOR.PATCH.' }
+          $env:BUILD_VERSION = "$($parts[0]).$($parts[1]).${{ github.run_number }}"
+          $package.version = $env:BUILD_VERSION
+          $package | ConvertTo-Json -Depth 100 | Set-Content package.json -Encoding utf8
+          npx electron-builder --win --publish never
+          if ($LASTEXITCODE -ne 0) { throw 'Windows packaging failed.' }
+          "BUILD_VERSION=$env:BUILD_VERSION" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8
+
+      - name: Verify installer and calculate immutable candidate metadata
+        id: metadata
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $installer = Get-ChildItem release -Filter '*-installer.exe' -File | Select-Object -First 1
+          if (-not $installer -or $installer.Length -le 0) { throw 'Windows installer artifact is missing or empty.' }
+          $sha512 = [Convert]::ToBase64String([Convert]::FromHexString((Get-FileHash -Algorithm SHA512 -Path $installer.FullName).Hash))
+          $sourceSha = '${{ github.sha }}'
+          $prefix = "candidates/$sourceSha"
+          $objectKey = "$prefix/$($installer.Name)"
+          $metadata = @{
+            schemaVersion = 1
+            sourceSha = $sourceSha
+            version = $env:BUILD_VERSION
+            installerName = $installer.Name
+            installerKey = $objectKey
+            installerSize = [int64]$installer.Length
+            installerSha512 = $sha512
+            createdAt = [DateTime]::UtcNow.ToString('o')
+          } | ConvertTo-Json -Compress
+          $metadata | Set-Content -Path release/candidate-metadata.json -Encoding utf8
+          "INSTALLER_NAME=$($installer.Name)" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8
+          "INSTALLER_SIZE=$($installer.Length)" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8
+          "INSTALLER_KEY=$objectKey" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8
+          Write-Host "Candidate source SHA: $sourceSha"
+          Write-Host "Candidate installer: $($installer.Name), $($installer.Length) bytes"
+
+      - name: Prepare AWS CLI
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if (-not (Get-Command aws -ErrorAction SilentlyContinue)) {
+            choco install awscli -y --no-progress
+            if ($LASTEXITCODE -ne 0) { throw 'AWS CLI installation failed.' }
+            $awsExe = 'C:\Program Files\Amazon\AWSCLIV2\aws.exe'
+            if (Test-Path $awsExe) { $directory = Split-Path $awsExe -Parent; $env:PATH = "$directory;$env:PATH"; Add-Content $env:GITHUB_PATH $directory }
+          }
+          aws --version
+          if ($LASTEXITCODE -ne 0) { throw 'AWS CLI is unavailable.' }
+
+      - name: Upload candidate to private R2 (candidate prefix only)
+        shell: pwsh
+        env:
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: nexfix-desktop-updates
+        run: |
+          $ErrorActionPreference = 'Stop'
+          foreach ($name in @('R2_ACCOUNT_ID','R2_ACCESS_KEY_ID','R2_SECRET_ACCESS_KEY','R2_BUCKET')) {
+            if ([string]::IsNullOrWhiteSpace((Get-Item "Env:$name").Value)) { throw "$name secret is empty." }
+          }
+          $env:AWS_ACCESS_KEY_ID = $env:R2_ACCESS_KEY_ID
+          $env:AWS_SECRET_ACCESS_KEY = $env:R2_SECRET_ACCESS_KEY
+          $env:AWS_DEFAULT_REGION = 'auto'
+          $endpoint = "https://$env:R2_ACCOUNT_ID.r2.cloudflarestorage.com"
+          $prefix = "candidates/${{ github.sha }}"
+          # Refuse an existing candidate prefix: a source SHA is immutable and may not be silently replaced.
+          aws s3api head-object --bucket $env:R2_BUCKET --key "$prefix/metadata.json" --endpoint-url $endpoint --region auto --no-cli-pager 2>$null
+          if ($LASTEXITCODE -eq 0) { throw "Candidate metadata already exists for this SHA; refusing to overwrite an immutable candidate." }
+          $installer = Get-ChildItem release -Filter '*-installer.exe' -File | Select-Object -First 1
+          if (-not $installer) { throw 'Installer artifact is missing.' }
+          aws s3api put-object --bucket $env:R2_BUCKET --key $env:INSTALLER_KEY --body $installer.FullName --endpoint-url $endpoint --region auto --content-type application/octet-stream --cache-control no-store --content-disposition "attachment; filename=$($installer.Name)" --no-cli-pager
+          if ($LASTEXITCODE -ne 0) { throw 'Candidate installer upload failed.' }
+          aws s3api put-object --bucket $env:R2_BUCKET --key "$prefix/metadata.json" --body release/candidate-metadata.json --endpoint-url $endpoint --region auto --content-type application/json --cache-control no-store --no-cli-pager
+          if ($LASTEXITCODE -ne 0) { throw 'Candidate metadata upload failed.' }
+          $head = aws s3api head-object --bucket $env:R2_BUCKET --key $env:INSTALLER_KEY --endpoint-url $endpoint --region auto --output json | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or [int64]$head.ContentLength -ne [int64]$env:INSTALLER_SIZE) { throw 'Candidate R2 object size verification failed.' }
+          $metadataHead = aws s3api head-object --bucket $env:R2_BUCKET --key "$prefix/metadata.json" --endpoint-url $endpoint --region auto --output json | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or [int64]$metadataHead.ContentLength -le 0 -or [int64]$metadataHead.ContentLength -gt 16384) { throw 'Candidate metadata object size verification failed.' }
+          $verifyInstaller = Join-Path $env:RUNNER_TEMP 'nexfix-candidate-r2-verify.exe'
+          $verifyMetadata = Join-Path $env:RUNNER_TEMP 'nexfix-candidate-r2-metadata.json'
+          Remove-Item $verifyInstaller,$verifyMetadata -Force -ErrorAction SilentlyContinue
+          aws s3 cp "s3://$env:R2_BUCKET/$env:INSTALLER_KEY" $verifyInstaller --endpoint-url $endpoint --region auto --only-show-errors
+          if ($LASTEXITCODE -ne 0) { throw 'Candidate installer download-back verification failed.' }
+          aws s3 cp "s3://$env:R2_BUCKET/$prefix/metadata.json" $verifyMetadata --endpoint-url $endpoint --region auto --only-show-errors
+          if ($LASTEXITCODE -ne 0) { throw 'Candidate metadata download-back verification failed.' }
+          $sourceHash = (Get-FileHash -Algorithm SHA512 -Path $installer.FullName).Hash
+          $servedHash = (Get-FileHash -Algorithm SHA512 -Path $verifyInstaller).Hash
+          if ($sourceHash -ne $servedHash) { throw 'Candidate R2 download-back SHA-512 verification failed.' }
+          $savedMetadata = Get-Content $verifyMetadata -Raw | ConvertFrom-Json
+          if ($savedMetadata.sourceSha -ne '${{ github.sha }}' -or $savedMetadata.installerKey -ne $env:INSTALLER_KEY -or [int64]$savedMetadata.installerSize -ne [int64]$installer.Length -or $savedMetadata.installerSha512 -ne [Convert]::ToBase64String([Convert]::FromHexString($sourceHash))) {
+            throw 'Candidate metadata download-back content did not match the built installer.'
+          }
+          Remove-Item $verifyInstaller,$verifyMetadata -Force -ErrorAction SilentlyContinue
+          Write-Host "Private candidate stored and byte-verified at $prefix. No active-release metadata write, latest key, retention, tag, or public release was used."
