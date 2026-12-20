@@ -828,7 +828,8 @@ function assertDailyBackupIsFresh(backupFolder, shopId, dayKey, incomingExported
   if (!incomingMillis) throw new Error('Valid backup exportedAt is required');
   var latest = getLatestDailyBackupInfo(backupFolder, shopId, dayKey);
   if (!latest) return;
-  if (latest.backupId && String(latest.backupId) === String(incomingBackupId || '')) return;
+  // A daily auto-backup intentionally reuses one logical backupId. Do not let
+  // an older concurrent retry replace a newer committed manifest/file.
   if (latest.exportedAtMillis > incomingMillis) {
     throw new Error('Stale backup rejected: a newer backup already exists for this shop/day.');
   }
