@@ -1,8 +1,10 @@
 'use strict';
 
-function createExitGuard() {
+function createExitGuard(options = {}) {
   let backupPending = false;
-  let quitAllowed = false;
+  // A duplicate Electron process has no POS window/state to back up. Its
+  // startup app.quit() must bypass the normal renderer backup handshake.
+  let quitAllowed = options.initialQuitAllowed === true;
 
   function request(getWindow) {
     if (quitAllowed || backupPending) return false;
