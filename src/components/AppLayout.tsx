@@ -20,6 +20,7 @@ import { deriveCloudSyncPresentation } from '../lib/cloudSyncPresentation';
 import { getSyncManagerState, subscribeSyncManager, runSyncNow } from '../lib/syncManager';
 import { getCloudShopId } from '../lib/cloudSync';
 import { supabase } from '../lib/supabase';
+import { idbGetMeta } from '../lib/db';
 
 interface NavDef {
   to: string; label: string; icon: React.ElementType; perm?: string; group: string; adminOnly?: boolean; badge?: boolean;
@@ -653,21 +654,39 @@ export default function AppLayout() {
     if (!desktop?.onExitRequest || !desktop.exitBackupReady) return;
     return desktop.onExitRequest(() => {
       void (async () => {
+        let backupConfirmed = false;
+        let failure = 'POS exit was cancelled because backup could not be confirmed.';
         try {
-          const shopId = getLocalShopId();
-          const canAttempt = typeof navigator !== 'undefined'
-            && navigator.onLine
-            && isGoogleSyncEnabled()
-            && !!getGoogleScriptUrl()
-            && !!shopId
-            && hasRecoveryKey(shopId);
-          if (canAttempt) {
-            await downloadBackup(state, 'auto', { download: false, cloud: true });
+          if (typeof navigator === 'undefined' || !navigator.onLine) {
+            throw new Error('Internet connection is required to confirm both Cloud sync and Google Drive backup. POS is still open; local data remains on this PC.');
           }
-        } catch {
-          // Exit must never be blocked by a failed cloud backup.
+          if (!supabase) throw new Error('Cloud service is not configured. POS is still open.');
+          const auth = await supabase.auth.getSession();
+          if (auth.error || !auth.data.session || !getCloudShopId()) {
+            throw new Error('Cloud sign-in or shop binding is not ready. POS is still open; sign in and retry Exit.');
+          }
+          const cloud = await runSyncNow();
+          if (cloud.status !== 'synced' || cloud.pending !== 0) {
+            throw new Error(cloud.lastError || 'Cloud sync is not fully confirmed. POS is still open; retry Sync and Exit.');
+          }
+          const shopId = getLocalShopId();
+          if (!isGoogleSyncEnabled() || !getGoogleScriptUrl() || !shopId || !hasRecoveryKey(shopId)) {
+            throw new Error('Google Drive backup is not configured or the shop Recovery Key is unavailable. POS is still open; resolve Backup settings first.');
+          }
+          const drive = await downloadBackup(state, 'auto', { download: false, cloud: true });
+          if (!drive.cloud) {
+            throw new Error(drive.error || 'Google Drive did not confirm the encrypted backup. POS is still open; retry Backup.');
+          }
+          const meta = await idbGetMeta();
+          if (!meta.lastAutoBackupAt) {
+            throw new Error('Google Drive upload returned, but local backup confirmation was not saved. POS is still open.');
+          }
+          backupConfirmed = true;
+        } catch (error) {
+          failure = error instanceof Error ? error.message : failure;
         } finally {
-          await desktop.exitBackupReady?.();
+          await desktop.exitBackupReady?.(backupConfirmed);
+          if (!backupConfirmed) window.alert(failure);
         }
       })();
     });
