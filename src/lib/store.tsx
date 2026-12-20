@@ -182,7 +182,7 @@ interface StoreCtx {
   setAutoBackupHours: (hours: number) => Promise<void>;
   flushOfflineQueue: () => Promise<number>;
   /** Force the latest in-memory POS state to durable IndexedDB before shutdown. */
-  flushLocalPersistence: () => Promise<boolean>;
+  flushLocalPersistence: () => Promise<POSState | null>;
   pendingQueueCount: number;
   // Phase 3 — units & repairs
   saveUnit: (u: InventoryUnit) => Promise<boolean>;
@@ -4244,11 +4244,15 @@ const deletePurchase = useCallback((id: string) => {
     return flushed;
   }, [pushAudit]);
 
-  const flushLocalPersistence = useCallback(async (): Promise<boolean> => {
-    if (!ready || !idbAvailable()) return false;
+  const flushLocalPersistence = useCallback(async (): Promise<POSState | null> => {
+    if (!ready || !idbAvailable()) return null;
     if (persistTimer.current) clearTimeout(persistTimer.current);
     persistTimer.current = null;
-    try { return await persistState(stateRef.current, true); } catch { return false; }
+    // Return the exact immutable snapshot that was durably committed. Exit
+    // orchestration rechecks this reference after Cloud/Drive work so a state
+    // change during a long upload cannot be mistaken for a backed-up snapshot.
+    const snapshot = stateRef.current;
+    try { return await persistState(snapshot, true) ? snapshot : null; } catch { return null; }
   }, [ready]);
 
   const value: StoreCtx = {
