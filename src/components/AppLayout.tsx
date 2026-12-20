@@ -694,7 +694,7 @@ export default function AppLayout() {
         }
       })();
     });
-  }, [state]);
+  }, [state, ready, flushLocalPersistence]);
 
   useEffect(() => {
     lastActivityRef.current = Date.now();
