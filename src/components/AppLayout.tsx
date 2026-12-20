@@ -651,6 +651,7 @@ export default function AppLayout() {
       nexfixDesktop?: {
         onExitRequest?: (listener: () => void) => () => void;
         exitBackupReady?: (backupConfirmed: boolean) => Promise<unknown>;
+        cancelExitBackup?: () => Promise<unknown>;
       };
     }).nexfixDesktop;
     if (!desktop?.onExitRequest || !desktop.exitBackupReady) return;
@@ -701,7 +702,16 @@ export default function AppLayout() {
         } catch (error) {
           failure = error instanceof Error ? error.message : failure;
         } finally {
-          await desktop.exitBackupReady?.(backupConfirmed);
+          try {
+            const accepted = await desktop.exitBackupReady?.(backupConfirmed);
+            if (accepted === false) throw new Error('The main process did not accept the POS exit confirmation.');
+          } catch (error) {
+            backupConfirmed = false;
+            failure = error instanceof Error
+              ? `POS exit confirmation failed: ${error.message}. Keep the POS open and retry Exit.`
+              : 'POS exit confirmation failed. Keep the POS open and retry Exit.';
+            try { await desktop.cancelExitBackup?.(); } catch { /* main process may already be unavailable */ }
+          }
           if (!backupConfirmed) window.alert(failure);
         }
       })();
