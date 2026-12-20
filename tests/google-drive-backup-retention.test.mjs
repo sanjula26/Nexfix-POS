@@ -63,3 +63,12 @@ test('legacy Drive confirmation requires a fresh timestamp even when daily backu
   assert.match(body, /if \(sameDay && closeEnough && \(!attemptBackupId \|\| latestBackupId === attemptBackupId\)\) return true/);
   assert.doesNotMatch(body, /if \(sameDay && \(\(attemptBackupId && latestBackupId === attemptBackupId\) \|\| closeEnough\)\) return true/);
 });
+
+test('exact Apps Script part verification accepts attempt-isolated multipart filenames', () => {
+  const start = script.indexOf('function findCommittedBackupArtifact(');
+  const end = script.indexOf('function findRecentCommittedBackupArtifact(', start);
+  assert.ok(start >= 0 && end > start);
+  const body = script.slice(start, end);
+  assert.match(body, /\.upload-\[A-Za-z0-9\._:-\]\{1,100\}\\\.part\\d\{3\}/);
+  assert.match(client, /\.upload-\$\{uploadId\}\.part/);
+});
