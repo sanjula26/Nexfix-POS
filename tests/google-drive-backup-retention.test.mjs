@@ -69,6 +69,6 @@ test('exact Apps Script part verification accepts attempt-isolated multipart fil
   const end = script.indexOf('function findRecentCommittedBackupArtifact(', start);
   assert.ok(start >= 0 && end > start);
   const body = script.slice(start, end);
-  assert.match(body, /\.upload-\[A-Za-z0-9\._:-\]\{1,100\}\\\.part\\d\{3\}/);
+  assert.ok(body.includes("&& !/^\\.upload-[A-Za-z0-9._:-]{1,100}\\.part\\d{3}$/.test(partSuffix)"));
   assert.match(client, /\.upload-\$\{uploadId\}\.part/);
 });
