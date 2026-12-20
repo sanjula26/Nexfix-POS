@@ -26,8 +26,8 @@ test('candidate download endpoint authenticates one registered, active shop-admi
   assert.match(source, /installerHead\.ContentLength/);
   assert.doesNotMatch(source, /desktop_releases/);
   assert.doesNotMatch(source, /channel.*latest|win32\/latest/);
-  assert.match(source, /renderCandidateDownloadPage/);
-  assert.match(source, /Content-Security-Policy/);
+  assert.match(source, /Response\.redirect\("https:\/\/sanjula26\.github\.io\/Nexfix-POS-Public\/candidate-download\/", 302\)/);
+  assert.doesNotMatch(source, /renderCandidateDownloadPage/);
   assert.match(source, /Access-Control-Allow-Origin": "https:\/\/sanjula26\.github\.io/);
   assert.doesNotMatch(source, /Access-Control-Allow-Origin": "\*"/);
 });
