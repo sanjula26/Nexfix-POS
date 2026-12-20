@@ -342,6 +342,9 @@ export default function Settings() {
   const [importMsg, setImportMsg] = useState('');
   const [appVersion, setAppVersion] = useState(() => String(import.meta.env.VITE_APP_VERSION || ''));
   const [updateState, setUpdateState] = useState<{status:'idle'|'checking'|'available'|'downloading'|'downloaded'|'not-available'|'error';version?:string;percent?:number;message?:string}>({status:'idle'});
+  const [candidateSha, setCandidateSha] = useState('');
+  const [candidateDownloadBusy, setCandidateDownloadBusy] = useState(false);
+  const [candidateDownloadMsg, setCandidateDownloadMsg] = useState('');
   const [cloudSetupEmail, setCloudSetupEmail] = useState(() => {
     try { return localStorage.getItem('nexfix_cloud_updater_email')?.trim() || ''; } catch { return ''; }
   });
@@ -353,7 +356,7 @@ export default function Settings() {
   const [cloudSessionStatus, setCloudSessionStatus] = useState<{ loading: boolean; email?: string; error?: string; shopName?: string }>({ loading: true });
   const [legacyOtpBusy, setLegacyOtpBusy] = useState(false);
   const [legacyOtpMsg, setLegacyOtpMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  const desktopApi=(window as Window & {nexfixDesktop?:{isPackaged?:boolean;isPortable?:boolean;getUpdateStatus?:()=>Promise<{supported?:boolean;authorized?:boolean;available?:boolean;version?:string|null;downloading?:boolean}>;getVersion?:()=>Promise<string>;copyText?:(text:string)=>Promise<boolean>;openExternal?:(url:string)=>Promise<boolean>;checkForUpdates?:()=>Promise<{supported?:boolean;available?:boolean;version?:string|null;error?:string}>;downloadAndInstallUpdate?:()=>Promise<{supported?:boolean;started?:boolean;error?:string}>;clearUpdateCredentials?:()=>Promise<unknown>;clearCloudUpdaterDeviceToken?:()=>Promise<{ok?:boolean;error?:string}>;onUpdateEvent?:(listener:(event:{type:string;version?:string;percent?:number;message?:string})=>void)=>(()=>void);onAuthCallback?:(listener:(event:{code:string;flowId?:string})=>void)=>(()=>void)}}).nexfixDesktop;
+  const desktopApi=(window as Window & {nexfixDesktop?:{isPackaged?:boolean;isPortable?:boolean;getUpdateStatus?:()=>Promise<{supported?:boolean;authorized?:boolean;available?:boolean;version?:string|null;downloading?:boolean}>;getVersion?:()=>Promise<string>;copyText?:(text:string)=>Promise<boolean>;openExternal?:(url:string)=>Promise<boolean>;checkForUpdates?:()=>Promise<{supported?:boolean;available?:boolean;version?:string|null;error?:string}>;downloadAndInstallUpdate?:()=>Promise<{supported?:boolean;started?:boolean;error?:string}>;downloadPrivateCandidate?:(commitSha:string)=>Promise<{ok?:boolean;canceled?:boolean;path?:string;name?:string;version?:string;sourceSha?:string;size?:number;error?:string}>;clearUpdateCredentials?:()=>Promise<unknown>;clearCloudUpdaterDeviceToken?:()=>Promise<{ok?:boolean;error?:string}>;onUpdateEvent?:(listener:(event:{type:string;version?:string;percent?:number;message?:string})=>void)=>(()=>void);onAuthCallback?:(listener:(event:{code:string;flowId?:string})=>void)=>(()=>void)}}).nexfixDesktop;
 
   const refreshCloudSessionStatus = useCallback(async () => {
     if (!supabaseConfigured || !supabase) {
@@ -544,6 +547,34 @@ export default function Settings() {
     }
   };
   const updateNow=async()=>{if(desktopApi?.isPortable){setUpdateState({status:'error',message:'Portable edition updates require the installed Setup edition.'});return;}const authorized=await ensureUpdaterReady();if(!authorized){setUpdateState({status:'error',message:'Cloud update authorization is not ready. Keep the POS online and sign in with the provisioned Admin account, then try again.'});return;}setUpdateState({status:'downloading',percent:0});let result=await desktopApi?.downloadAndInstallUpdate?.();if(result?.error&&isUpdaterAuthorizationError(result.error)){const recovered=await reauthorizeUpdater();if(recovered){setUpdateState({status:'downloading',percent:0});result=await desktopApi?.downloadAndInstallUpdate?.();}}if(result?.error)setUpdateState({status:'error',message:result.error});};
+  const downloadCandidate = async () => {
+    const sha = candidateSha.trim().toLowerCase();
+    if (!/^[a-f0-9]{40}$/.test(sha)) { setCandidateDownloadMsg('Enter the full 40-character Git commit SHA.'); return; }
+    if (user?.role !== 'admin') { setCandidateDownloadMsg('Private candidate download requires local Admin access.'); return; }
+    if (!desktopApi?.isPackaged || desktopApi.isPortable) { setCandidateDownloadMsg('Candidate download is available only in the installed Windows Setup edition.'); return; }
+    if (!(await confirmSensitiveAdmin('download a private Windows candidate installer'))) { setCandidateDownloadMsg('Administrator confirmation cancelled.'); return; }
+    setCandidateDownloadBusy(true);
+    setCandidateDownloadMsg('Checking the private candidate authorization…');
+    try {
+      let result = await desktopApi.downloadPrivateCandidate?.(sha);
+      if (result?.error && isUpdaterAuthorizationError(result.error)) {
+        const recovered = await reauthorizeUpdater();
+        if (recovered) result = await desktopApi.downloadPrivateCandidate?.(sha);
+      }
+      if (result?.canceled) {
+        setCandidateDownloadMsg('Save cancelled. No installer was saved.');
+      } else if (result?.error || !result?.ok) {
+        setCandidateDownloadMsg(result?.error || 'Candidate download could not be completed.');
+      } else {
+        const sizeMb = (Number(result.size || 0) / (1024 * 1024)).toFixed(1);
+        setCandidateDownloadMsg('Verified candidate ' + (result.version || '') + ' saved: ' + (result.path || result.name || 'selected folder') + ' (' + sizeMb + ' MB). It was NOT installed.');
+      }
+    } catch (error) {
+      setCandidateDownloadMsg(error instanceof Error ? error.message : 'Private candidate download failed.');
+    } finally {
+      setCandidateDownloadBusy(false);
+    }
+  };
   const securityAccounts = state.users.filter(u => u.role === securityRole && u.active);
   useEffect(() => {
     const accounts = state.users.filter(u => u.role === securityRole && u.active);
@@ -1022,6 +1053,15 @@ export default function Settings() {
           {updateState.status==='idle'&&updateState.message&&<p className="text-[12px] font-semibold text-emerald-600 dark:text-emerald-400 mt-3">{updateState.message}</p>}
           {updateState.status==='not-available'&&<p className="text-[12px] font-medium text-emerald-600 dark:text-emerald-400 mt-3">You are already using the latest version.</p>}
           <div className="flex flex-wrap gap-2 mt-4"><button type="button" className="btn btn-soft" onClick={()=>void checkForAppUpdates()} disabled={updateState.status==='checking'||updateState.status==='downloading'}><CheckCircle2 size={15} /> {updateState.status==='checking'?'Checking…':'Check for updates'}</button>{updateState.status==='available'&&<button type="button" className="btn btn-primary" onClick={()=>void updateNow()} disabled={Boolean(desktopApi?.isPortable)}><Download size={15} /> Update now</button>}</div>
+          {desktopApi?.isPackaged && !desktopApi.isPortable && <div className="mt-4 rounded-xl border border-amber-500/25 bg-amber-500/[0.04] p-4">
+            <p className="text-sm font-bold text-ink">Private candidate EXE download (Admin only)</p>
+            <p className="mt-1 text-[11px] text-faint">Enter the full Git commit SHA for a private test build. The EXE is saved to a folder you choose and SHA-512 checked. It is never installed and does not change the active updater release.</p>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <input className="input min-w-0 flex-1 font-mono text-xs" value={candidateSha} onChange={event => { setCandidateSha(event.target.value.trim()); setCandidateDownloadMsg(''); }} placeholder="40-character commit SHA" maxLength={40} spellCheck={false} />
+              <button type="button" className="btn btn-primary" onClick={() => void downloadCandidate()} disabled={candidateDownloadBusy || !candidateSha.trim()}><Download size={14} /> {candidateDownloadBusy ? 'Verifying / downloading…' : 'Download candidate EXE'}</button>
+            </div>
+            {candidateDownloadMsg && <p className={`mt-2 text-[11px] font-semibold ${/saved:/.test(candidateDownloadMsg) ? 'text-emerald-600 dark:text-emerald-400' : /cancelled/.test(candidateDownloadMsg) ? 'text-sub' : 'text-rose-500'}`}>{candidateDownloadMsg}</p>}
+          </div>}
           <div className="mt-3 flex flex-wrap items-center gap-2"><button type="button" className="btn btn-danger-soft" onClick={() => void revokeCurrentUpdaterDevice()} disabled={!desktopApi?.isPackaged}><Lock size={14} /> Revoke this PC's update access</button><span className="text-[10px] text-faint">Does not sign out POS or affect Google Drive backup.</span></div>
           {desktopApi?.isPackaged && <div className="mt-3 rounded-xl border border-line bg-raised/40 px-3.5 py-3 text-[11px] text-faint"><span className="font-bold text-ink">Registered updater device:</span> <span className="font-mono">{phoneSalesMachine.id}</span><span className="mx-2 text-line">·</span>Server-side revocation removes the persistent updater token without affecting POS login or Google Drive backup.</div>}
           {updateState.status==='available'&&<p className="mt-3 text-[11px] font-semibold text-sub">Version {updateState.version} is ready. Update now downloads it securely, closes the POS, installs it silently, and reopens the updated POS automatically.</p>}
