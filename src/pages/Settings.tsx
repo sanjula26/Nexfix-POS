@@ -958,7 +958,7 @@ export default function Settings() {
       if (latest.encrypted !== true) {
         throw new Error('Cloud snapshot recovery requires the original encrypted Google Drive backup and Recovery Key. This backup is not encrypted.');
       }
-      if (!(await confirmSensitiveAdmin('Create the first Cloud snapshot from the verified Google Drive backup'))) {
+      if (!(await confirmSensitiveAdmin('Link the verified Google Drive backup to this Cloud shop and create the first Cloud snapshot'))) {
         setCloudRecoveryMsg('Administrator confirmation cancelled. No Cloud snapshot was created.');
         return;
       }
