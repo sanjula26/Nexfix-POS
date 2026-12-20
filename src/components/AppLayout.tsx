@@ -19,6 +19,7 @@ import { getCloudActivityState, getCloudActivityScope, subscribeCloudActivity, s
 import { deriveCloudSyncPresentation } from '../lib/cloudSyncPresentation';
 import { getSyncManagerState, subscribeSyncManager, runSyncNow } from '../lib/syncManager';
 import { getCloudShopId } from '../lib/cloudSync';
+import { flushCloudSyncForExit } from '../lib/cloudSyncBridge';
 import { supabase } from '../lib/supabase';
 import { idbGetMeta } from '../lib/db';
 
@@ -667,7 +668,7 @@ export default function AppLayout() {
           if (auth.error || !auth.data.session || !getCloudShopId()) {
             throw new Error('Cloud sign-in or shop binding is not ready. POS is still open; sign in and retry Exit.');
           }
-          const cloud = await runSyncNow();
+          const cloud = await flushCloudSyncForExit(state);
           if (cloud.status !== 'synced' || cloud.pending !== 0) {
             throw new Error(cloud.lastError || 'Cloud sync is not fully confirmed. POS is still open; retry Sync and Exit.');
           }
