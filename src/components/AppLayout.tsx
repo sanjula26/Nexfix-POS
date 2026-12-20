@@ -648,7 +648,7 @@ export default function AppLayout() {
     const desktop = (window as Window & {
       nexfixDesktop?: {
         onExitRequest?: (listener: () => void) => () => void;
-        exitBackupReady?: () => Promise<unknown>;
+        exitBackupReady?: (backupConfirmed: boolean) => Promise<unknown>;
       };
     }).nexfixDesktop;
     if (!desktop?.onExitRequest || !desktop.exitBackupReady) return;
