@@ -906,9 +906,13 @@ export async function fetchLatestGoogleBackup(timeoutMs = 30000): Promise<Latest
       throw new Error(`Google Backup API is outdated (live version ${result.version}; expected ${EXPECTED_GOOGLE_SCRIPT_VERSION}). Redeploy the current google-apps-script/Code.gs before restoring.`);
     }
     if (result.ok !== true) {
-      throw new Error(result.message || (result.status === 'unauthorized'
-        ? 'Google Drive rejected this Shop Backup ID or Recovery Key. Verify the original recovery file and Apps Script Script Properties.'
-        : 'Google Drive could not read the latest backup.'));
+      const serverMessage = String(result.message || '');
+      if (result.status === 'unauthorized') {
+        throw new Error(/api key mismatch/i.test(serverMessage)
+          ? 'Google Backup API key mismatch: the production Windows build and Apps Script NEXFIX_BACKUP_API_KEY do not match.'
+          : 'Google Drive rejected the Shop Backup ID or Recovery Key. Re-import the original RECOVERY_KEY.txt; do not generate a new key.');
+      }
+      throw new Error(serverMessage || 'Google Drive could not read the latest backup.');
     }
     if (!result.backup) return null;
     const backup = result.backup;
@@ -933,7 +937,10 @@ export async function fetchLatestGoogleBackup(timeoutMs = 30000): Promise<Latest
         partUrl.searchParams.set('partName', manifest.partNames[index]);
         const part = await getJsonp<{ ok?: boolean; chunk?: unknown; message?: string }>(partUrl, 30000);
         if (!part || part.ok !== true || typeof part.chunk !== 'string') {
-          throw new Error(part?.message || `Could not read backup part ${index + 1}. Verify the Shop Backup ID, Recovery Key and Apps Script deployment.`);
+          const partMessage = String(part?.message || '');
+          throw new Error(part?.status === 'unauthorized'
+            ? 'Google Drive refused access to a backup part. Verify the original Shop Backup ID and Recovery Key.'
+            : partMessage || `Could not read backup part ${index + 1}. Verify the Apps Script deployment.`);
         }
         chunks.push(part.chunk);
       }
