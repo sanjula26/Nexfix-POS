@@ -304,8 +304,8 @@ export async function getCloudDriveBackupShopId(expectedCloudShopId: string): Pr
   if (!supabaseConfigured || !supabase || !expectedCloudShopId) {
     return { ok: false, error: 'Authenticated Cloud shop mapping is unavailable.' };
   }
-  // Caller has just resolved this Cloud ID through ensureCloudShop(). RLS
-  // independently limits this read to a member of the requested shop.
+  // Callers must verify the active Cloud membership before using this
+  // mapping. RLS independently limits the read to a member of this shop.
   const { data, error } = await supabase.from('shops').select('settings').eq('id', expectedCloudShopId).maybeSingle();
   if (error) return { ok: false, error: `Could not verify Cloud-to-Drive shop mapping: ${error.message}` };
   if (!data) return { ok: false, error: 'Cloud shop mapping row was not visible to the active shop member.' };
