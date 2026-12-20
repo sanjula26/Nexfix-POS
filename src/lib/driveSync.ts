@@ -17,7 +17,7 @@ import { withCloudActivity } from './cloudActivity';
 const URL_KEY = 'nexfix_google_script_url_v2';
 const ENABLED_KEY = 'nexfix_google_sync_enabled';
 const BUILT_IN_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbxnw_0ADWQEKVFN5JF1nwu2ly11mgP2tOiyP0A0EGKvIhNLZfblm_AoPAOpT8Se9RvB/exec';
-const EXPECTED_GOOGLE_SCRIPT_VERSION = '3.3.4';
+const EXPECTED_GOOGLE_SCRIPT_VERSION = '3.3.5';
 let cachedGoogleHealth: { checkedAt: number; health: GoogleScriptHealth | null } | null = null;
 // This is a transport credential, not a frontend secret. Any value compiled
 // into an Electron/Vite bundle can be extracted; Apps Script still rejects
@@ -864,12 +864,14 @@ function getJsonp<T>(url: URL, timeoutMs = 30000): Promise<T | null> {
 
 export async function fetchLatestGoogleBackup(timeoutMs = 30000): Promise<LatestGoogleBackup | null> {
   if (!isGoogleSyncEnabled() || !getGoogleScriptUrl()) return null;
-  let shopId = '';
-  try {
-    shopId = await resolveAuthorizedBackupShopId();
-  } catch {
-    return null;
+  // Check the live deployment version before reading a recovery artifact.
+  // A known-old deployment must not be mistaken for an empty Drive folder.
+  const health = await getGoogleScriptHealth(true);
+  if (health?.version && health.version !== EXPECTED_GOOGLE_SCRIPT_VERSION) {
+    throw new Error(`Google Backup API is outdated (live version ${health.version}; expected ${EXPECTED_GOOGLE_SCRIPT_VERSION}). Redeploy the current google-apps-script/Code.gs before restoring.`);
   }
+
+  const shopId = await resolveAuthorizedBackupShopId();
   if (!shopId) return null;
 
   try {
@@ -895,8 +897,24 @@ export async function fetchLatestGoogleBackup(timeoutMs = 30000): Promise<Latest
         multipart?: unknown;
         manifest?: LatestGoogleBackup['manifest'];
       };
+      status?: string;
+      message?: string;
+      version?: string;
     }>(url, timeoutMs);
-    if (!result?.ok || !result.backup) return null;
+    if (!result) throw new Error('Google Drive did not return a response. Check the internet connection and Apps Script deployment.');
+    if (result.version && result.version !== EXPECTED_GOOGLE_SCRIPT_VERSION) {
+      throw new Error(`Google Backup API is outdated (live version ${result.version}; expected ${EXPECTED_GOOGLE_SCRIPT_VERSION}). Redeploy the current google-apps-script/Code.gs before restoring.`);
+    }
+    if (result.ok !== true) {
+      const serverMessage = String(result.message || '');
+      if (result.status === 'unauthorized') {
+        throw new Error(/api key mismatch/i.test(serverMessage)
+          ? 'Google Backup API key mismatch: the production Windows build and Apps Script NEXFIX_BACKUP_API_KEY do not match.'
+          : 'Google Drive rejected the Shop Backup ID or Recovery Key. Re-import the original RECOVERY_KEY.txt; do not generate a new key.');
+      }
+      throw new Error(serverMessage || 'Google Drive could not read the latest backup.');
+    }
+    if (!result.backup) return null;
     const backup = result.backup;
     if (typeof backup.shopId !== 'string' || typeof backup.shopPartition !== 'string') return null;
     if (backup.shopId !== shopId) throw new Error('Restore refused: Google backup belongs to a different shop.');
@@ -917,8 +935,13 @@ export async function fetchLatestGoogleBackup(timeoutMs = 30000): Promise<Latest
         partUrl.searchParams.set('apiKey', BACKUP_API_KEY);
         partUrl.searchParams.set('backupId', manifest.backupId);
         partUrl.searchParams.set('partName', manifest.partNames[index]);
-        const part = await getJsonp<{ ok?: boolean; chunk?: unknown }>(partUrl, 30000);
-        if (!part?.ok || typeof part.chunk !== 'string') throw new Error(`Missing backup part ${index + 1}.`);
+        const part = await getJsonp<{ ok?: boolean; status?: string; chunk?: unknown; message?: string }>(partUrl, 30000);
+        if (!part || part.ok !== true || typeof part.chunk !== 'string') {
+          const partMessage = String(part?.message || '');
+          throw new Error(part?.status === 'unauthorized'
+            ? 'Google Drive refused access to a backup part. Verify the original Shop Backup ID and Recovery Key.'
+            : partMessage || `Could not read backup part ${index + 1}. Verify the Apps Script deployment.`);
+        }
         chunks.push(part.chunk);
       }
       rawPayload = chunks.join('');

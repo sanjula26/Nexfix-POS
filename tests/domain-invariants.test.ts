@@ -33,7 +33,7 @@ import {
 } from '../src/lib/supplierPayments.ts';
 import { getExpectedBranchQtyForStockAdjustment, validateBranchStockEdit } from '../src/lib/branchStockEditor.ts';
 import { isCloudBranchStockScoped, resolvePosAvailableStock } from '../src/lib/posStockScope.ts';
-import { evaluateCloudShopBindingRecovery } from '../src/lib/cloudShopBindingRecovery.ts';
+import { areCloudSnapshotStatesEquivalent, evaluateCloudShopBindingRecovery } from '../src/lib/cloudShopBindingRecovery.ts';
 import {
   applyBranchStockDeltas,
   cacheBranchStock,
@@ -58,6 +58,10 @@ test('Cloud queue preflight blocks malformed or unscoped Sale/GRN before any flu
     payload: JSON.stringify({ purchaseId: 'purchase-1', cloudScope: scope, input: { deviceId: 'device-1', purchase: {} } }),
   };
   assert.equal(findUnsafeCloudRecordQueueEntry([validSale, validGrn], scope), null);
+  assert.deepEqual(
+    findUnsafeCloudRecordQueueEntry([validSale], null),
+    { opId: 'sale:valid', recordType: 'sale', reason: 'cloud_scope_unresolved' },
+  );
   assert.deepEqual(
     findUnsafeCloudRecordQueueEntry([
       validSale,
@@ -176,8 +180,10 @@ test('offline flush runs whole-queue safety preflight before loading state or ca
   const loop = source.indexOf('for(const op of ops)', source.indexOf('export function flushSyncQueue'));
   assert.ok(preflight >= 0 && stateLoad > preflight && loop > preflight,
     'the full queue must be checked before state processing or the first queue operation');
-  assert.ok(source.includes('A pending Cloud operation is malformed, missing its original Cloud identity, or belongs to a different Cloud account/shop'),
-    'blocked queue must explain that records remain local and are not replayed');
+  assert.ok(source.includes('The original Cloud shop binding is not verified on this PC yet'),
+    'an unresolved Cloud binding must not be mislabeled as a malformed or cross-shop queue');
+  assert.ok(source.includes('A pending Cloud operation belongs to a different Cloud account/shop'),
+    'a verified but different Cloud scope must still be blocked explicitly');
 });
 
 test('credit balance excludes allocations for other invoices', () => {
@@ -902,6 +908,83 @@ test('private updater authorization resolves one active Admin membership without
   assert.ok(updaterSignIn.includes('verifyCloudSessionPersistence'));
   assert.ok(!updaterSignIn.includes('ensureCloudShop('));
   assert.ok(!updaterSignIn.includes('setCloudShopId('));
+});
+
+test('verified Drive snapshot comparison ignores only local authentication and branch-only fields', () => {
+  const local = {
+    products: [], customers: [], sales: [], purchases: [], expenses: [], exchanges: [],
+    users: [{ id: 'local-admin' }], sessions: [{ id: 'local-session' }],
+    settings: { shopName: 'Nexfix', branchId: 'local-branch', adminPinHash: 'local-hash', phone: '0110000000' },
+    permissions: { admin: true },
+  };
+  const drive = {
+    ...local,
+    users: [],
+    sessions: [],
+    settings: { ...local.settings, branchId: 'backup-branch', adminPinHash: '' },
+  };
+  assert.equal(areCloudSnapshotStatesEquivalent(local, drive), true);
+  assert.equal(areCloudSnapshotStatesEquivalent(local, { ...drive, sales: [{ id: 'different-sale' }] }), false);
+  assert.equal(areCloudSnapshotStatesEquivalent(local, { ...drive, settings: { shopName: 'Other shop' } }), false);
+});
+
+test('unmapped Drive backups are linked only after an exact shop-name match and compare-and-set', () => {
+  const cloudSource = readFileSync(new URL('../src/lib/cloudSync.ts', import.meta.url), 'utf8');
+  const start = cloudSource.indexOf('async function ensureCloudDriveBackupShopMapping(');
+  const end = cloudSource.indexOf('export interface CloudDriveSnapshotRecoveryResult', start);
+  const mapping = cloudSource.slice(start, end);
+  assert.ok(start >= 0 && end > start);
+  assert.ok(mapping.includes('normalizeName(currentShop.name) !== backupShopName'));
+  assert.ok(mapping.includes('No mapping or snapshot was created'));
+  assert.ok(mapping.includes(".eq('settings', currentShop.settings)"));
+  assert.ok(mapping.includes('A different Drive backup mapping appeared during recovery'));
+  assert.ok(mapping.includes('drive_backup_shop_id: driveShopId'));
+});
+
+test('Drive snapshot recovery requires exact shop mapping, active Admin/device proof and an absent snapshot', () => {
+  const cloudSource = readFileSync(new URL('../src/lib/cloudSync.ts', import.meta.url), 'utf8');
+  const start = cloudSource.indexOf('export async function seedCloudSnapshotFromVerifiedDriveBackup(');
+  const end = cloudSource.indexOf('export async function syncCloudShopMetadata(', start);
+  const recovery = cloudSource.slice(start, end);
+  assert.ok(start >= 0 && end > start);
+  assert.ok(recovery.includes("from('shop_memberships')"));
+  assert.ok(recovery.includes("from('pos_devices')"));
+  assert.ok(recovery.includes("from('pos_state_snapshots')"));
+  assert.ok(recovery.includes('getCloudDriveBackupShopId(shopId)'));
+  assert.ok(recovery.includes('areCloudSnapshotStatesEquivalent'));
+  assert.ok(recovery.includes('expectedRevision: 0'));
+  assert.ok(recovery.includes('A Cloud snapshot already exists'));
+  assert.ok(!recovery.includes('idbAcknowledgeQueue'));
+  assert.ok(!recovery.includes('idbEnqueue'));
+  const settingsSource = readFileSync(new URL('../src/pages/Settings.tsx', import.meta.url), 'utf8');
+  assert.ok(settingsSource.includes('confirmSensitiveAdmin(\'Link the verified Google Drive backup to this Cloud shop and create the first Cloud snapshot\')'));
+});
+
+test('Cloud password sign-in succeeds independently when verified shop binding recovery is pending', () => {
+  const authSource = readFileSync(new URL('../src/lib/cloudAuth.ts', import.meta.url), 'utf8');
+  const start = authSource.indexOf('export async function signInToCloud(');
+  const end = authSource.indexOf('/**', start);
+  const signIn = authSource.slice(start, end < 0 ? undefined : end);
+  assert.ok(signIn.includes('verifyCloudSessionPersistence'));
+  assert.ok(signIn.includes("from('shop_memberships')"));
+  assert.ok(signIn.includes('bindingPending: true'));
+  assert.ok(signIn.includes('POS Cloud Sync remains blocked until the original shop is safely recovered'));
+  const settingsSource = readFileSync(new URL('../src/pages/Settings.tsx', import.meta.url), 'utf8');
+  assert.ok(settingsSource.includes('if (result.bindingPending)'));
+  assert.ok(settingsSource.includes('Google Drive restore remains available'));
+});
+
+test('Google Drive restore surfaces deployment and authorization failures instead of reporting no backup', () => {
+  const driveSource = readFileSync(new URL('../src/lib/driveSync.ts', import.meta.url), 'utf8');
+  const start = driveSource.indexOf('export async function fetchLatestGoogleBackup(');
+  const end = driveSource.indexOf('export async function getGoogleBackupSecurityStatus', start);
+  const restore = driveSource.slice(start, end);
+  assert.ok(restore.includes('getGoogleScriptHealth(true)'));
+  assert.ok(restore.includes('EXPECTED_GOOGLE_SCRIPT_VERSION'));
+  assert.ok(restore.includes('resolveAuthorizedBackupShopId()'));
+  assert.ok(restore.includes('if (result.ok !== true)'));
+  assert.ok(restore.includes('result.message'));
+  assert.ok(restore.includes('Could not read backup part'));
 });
 
 test('installed POS checks for updates once after device authorization is ready', () => {

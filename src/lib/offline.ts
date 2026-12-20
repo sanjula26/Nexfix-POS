@@ -127,7 +127,13 @@ export function flushSyncQueue():Promise<{flushed:number;pending:number;synced:b
     const preflightIssue = findUnsafeCloudRecordQueueEntry(ops, getCloudActivityScope());
     if (preflightIssue) {
       if (typeof window !== 'undefined') window.setTimeout(() => window.alert(
-        'Nexfix POS: A pending Cloud operation is malformed, missing its original Cloud identity, or belongs to a different Cloud account/shop. The entire sync queue was kept on this PC and no Cloud records or snapshot were uploaded. Sign in to the original Cloud account/shop or contact support to review the pending record.'
+        preflightIssue.reason === 'cloud_scope_unresolved'
+          ? 'Nexfix POS: The original Cloud shop binding is not verified on this PC yet. Pending operations were kept locally; no Cloud records or snapshot were uploaded. Finish the verified original-shop recovery before syncing.'
+          : preflightIssue.reason === 'missing_cloud_scope'
+            ? 'Nexfix POS: A pending Cloud operation has no saved original Cloud identity. The entire sync queue was kept on this PC; no Cloud records or snapshot were uploaded. This record needs a safe recovery review before syncing.'
+            : preflightIssue.reason === 'malformed_payload'
+              ? 'Nexfix POS: A pending Cloud operation has damaged or incomplete data. The entire sync queue was kept on this PC; no Cloud records or snapshot were uploaded. This record needs a safe recovery review before syncing.'
+              : 'Nexfix POS: A pending Cloud operation belongs to a different Cloud account/shop. The entire sync queue was kept on this PC; no Cloud records or snapshot were uploaded. Sign in to the original Cloud account/shop before syncing.'
       ), 0);
       return { flushed: 0, pending: ops.length, synced: false, conflict: true };
     }

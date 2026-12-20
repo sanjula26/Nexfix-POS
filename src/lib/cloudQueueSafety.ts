@@ -1,7 +1,7 @@
 export type CloudRecordQueuePreflightIssue = {
   opId: string;
   recordType: string;
-  reason: 'malformed_payload' | 'missing_cloud_scope' | 'cloud_scope_mismatch';
+  reason: 'malformed_payload' | 'missing_cloud_scope' | 'cloud_scope_mismatch' | 'cloud_scope_unresolved';
 };
 
 type QueueRecordForPreflight = {
@@ -62,7 +62,10 @@ export function findUnsafeCloudRecordQueueEntry(
     if (!hasScope) {
       return { opId: op.id, recordType: recordType(op.type), reason: 'missing_cloud_scope' };
     }
-    if (!expectedScope || scope?.shopId !== expectedScope.shopId || scope?.userId !== expectedScope.userId) {
+    if (!expectedScope) {
+      return { opId: op.id, recordType: recordType(op.type), reason: 'cloud_scope_unresolved' };
+    }
+    if (scope?.shopId !== expectedScope.shopId || scope?.userId !== expectedScope.userId) {
       return { opId: op.id, recordType: recordType(op.type), reason: 'cloud_scope_mismatch' };
     }
   }

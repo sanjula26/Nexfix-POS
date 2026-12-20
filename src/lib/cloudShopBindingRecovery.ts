@@ -56,6 +56,13 @@ function comparableSnapshot(value: unknown): string | null {
   });
 }
 
+/** Compare a restored Drive snapshot with local POS data without comparing local-only credentials. */
+export function areCloudSnapshotStatesEquivalent(left: unknown, right: unknown): boolean {
+  const leftSnapshot = comparableSnapshot(left);
+  const rightSnapshot = comparableSnapshot(right);
+  return Boolean(leftSnapshot && rightSnapshot && leftSnapshot === rightSnapshot);
+}
+
 /**
  * A missing local shop binding may be recovered only from the server-side
  * registration for this exact Windows device and signed-in user. Even then,

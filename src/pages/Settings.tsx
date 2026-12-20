@@ -13,7 +13,7 @@ import { clearRecoveryKey, decryptBackupEnvelope, getBackupSecurityMessage, getR
 import { applyBackupRestore } from '../lib/restore';
 import { downloadBackup } from '../lib/backup';
 import { queueWrite } from '../lib/offline';
-import { ensureCloudShop, getCloudShopId, registerDesktopUpdaterDevice } from '../lib/cloudSync';
+import { ensureCloudShop, getCloudShopId, registerDesktopUpdaterDevice, seedCloudSnapshotFromVerifiedDriveBackup } from '../lib/cloudSync';
 import { cacheBranchStock, cacheDefaultBranchId } from '../lib/branchStock';
 import { provisionCloudUpdaterAccount, refreshDesktopUpdaterCredentials, signInToCloud, signOutFromCloud } from '../lib/cloudAuth';
 import { authorizeLegacyCloudPassword, completeLegacyCloudEmailMagicLink } from '../lib/cloudLegacyAuth';
@@ -348,6 +348,8 @@ export default function Settings() {
   const [cloudSetupPassword, setCloudSetupPassword] = useState('');
   const [cloudSetupBusy, setCloudSetupBusy] = useState(false);
   const [cloudSetupMsg, setCloudSetupMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [cloudRecoveryBusy, setCloudRecoveryBusy] = useState(false);
+  const [cloudRecoveryMsg, setCloudRecoveryMsg] = useState('');
   const [cloudSessionStatus, setCloudSessionStatus] = useState<{ loading: boolean; email?: string; error?: string; shopName?: string }>({ loading: true });
   const [legacyOtpBusy, setLegacyOtpBusy] = useState(false);
   const [legacyOtpMsg, setLegacyOtpMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -934,6 +936,46 @@ export default function Settings() {
     }
   };
 
+  const recoverCloudSnapshotFromDrive = async () => {
+    if (!user || user.role !== 'admin') { setCloudRecoveryMsg('Cloud snapshot recovery requires local Admin access.'); return; }
+    if (!cloudSessionStatus.email) { setCloudRecoveryMsg('Sign in to the original Cloud account first.'); return; }
+    if (!gEnabled || !recoveryScopeReady || connectivity !== 'online') {
+      setCloudRecoveryMsg('Google Drive recovery is not ready. Check the backup configuration, imported Shop Backup ID / Recovery Key, and internet connection.');
+      return;
+    }
+    if (!hasRecoveryKey(recoveryScope)) { setCloudRecoveryMsg('Import the original RECOVERY_KEY.txt before recovering the Cloud snapshot.'); return; }
+
+    setCloudRecoveryBusy(true);
+    setCloudRecoveryMsg('Verifying the latest encrypted Google Drive backup and original Cloud shop identity…');
+    try {
+      const latest = await fetchLatestGoogleBackup();
+      if (!latest || !latest.shopId || !latest.shopPartition) {
+        throw new Error('No verified Google Drive backup was found for this Shop Backup ID.');
+      }
+      if (latest.shopId !== getLocalShopId()) {
+        throw new Error('The latest Drive backup belongs to a different Shop Backup ID. No Cloud snapshot was created.');
+      }
+      if (latest.encrypted !== true) {
+        throw new Error('Cloud snapshot recovery requires the original encrypted Google Drive backup and Recovery Key. This backup is not encrypted.');
+      }
+      if (!(await confirmSensitiveAdmin('Link the verified Google Drive backup to this Cloud shop and create the first Cloud snapshot'))) {
+        setCloudRecoveryMsg('Administrator confirmation cancelled. No Cloud snapshot was created.');
+        return;
+      }
+
+      const result = await seedCloudSnapshotFromVerifiedDriveBackup(latest.shopId, latest.state);
+      if (!result.ok) throw new Error(result.error || 'The initial Cloud snapshot could not be recovered.');
+      setCloudRecoveryMsg(
+        `Cloud snapshot created safely for the verified shop (revision ${result.revision}). ${result.pendingOperations || 0} pending local operation(s) were kept unchanged. Reloading the POS…`,
+      );
+      window.setTimeout(() => window.location.reload(), 700);
+    } catch (error) {
+      setCloudRecoveryMsg(error instanceof Error ? error.message : 'Cloud snapshot recovery failed. No pending local operations were removed.');
+    } finally {
+      setCloudRecoveryBusy(false);
+    }
+  };
+
   const confirmGoogleRestoreNow = async () => {
     if (!user || user.role !== 'admin') {
       setGMsg('Cloud restore requires admin access');
@@ -1010,6 +1052,13 @@ export default function Settings() {
                 }
                 setCloudSetupPassword('');
                 await refreshCloudSessionStatus();
+                if (result.bindingPending) {
+                  setCloudSetupMsg({
+                    ok: true,
+                    text: `${result.error || 'Cloud account signed in; original shop binding is still pending.'} Google Drive restore remains available using the imported Shop Backup ID and Recovery Key.`,
+                  });
+                  return;
+                }
                 setBranchCloudAuthNeeded(false);
                 setBranchMsg('Cloud sign-in successful. Loading branches…');
                 setBranchReloadKey(value => value + 1);
@@ -1333,7 +1382,7 @@ export default function Settings() {
 
           {user?.role === 'admin' && <div className="card p-6 border border-rose-500/25"><h3 className="font-bold text-rose-600 dark:text-rose-400 flex items-center gap-2 mb-2"><span className="w-8 h-8 rounded-lg bg-rose-500/10 text-rose-500 flex items-center justify-center"><RotateCcw size={15} /></span>Danger Zone</h3><p className="text-xs text-faint mb-4">Clear the current local dataset and restore the demo dataset. This action replaces local POS records and cannot be undone.</p><button className="btn btn-danger-soft" onClick={() => setConfirmReset(true)}><RotateCcw size={15} /> Clear Demo Data</button></div>}
 
-          <div className="card p-6"><h3 className="font-bold text-ink flex items-center gap-2 mb-2"><span className="w-8 h-8 rounded-lg bg-emerald-500/10 text-emerald-600 flex items-center justify-center"><Cloud size={15} /></span>Google Drive Backup</h3><p className="text-xs text-faint mb-3">Automatic Google Drive backup is centrally managed. The POS sends each shop's backup to its own isolated folder; shop users do not need to configure a Google URL.</p><div className={`flex items-center gap-2 text-[12px] font-semibold mb-3 ${autoHours > 0 ? 'text-emerald-600' : 'text-slate-500 dark:text-slate-400'}`}>{autoHours > 0 ? <><CheckCircle2 size={15} /> Automatic backup is enabled</> : <>Automatic backup is disabled</>}</div>{!recoveryKeyReady && <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-3 text-[12px] font-semibold text-amber-700 dark:text-amber-300 mb-3">The first encrypted Google backup will generate the Recovery Key automatically. On a replacement PC, paste the saved Recovery Key before restoring.</div>}<div className="flex flex-wrap gap-2 mt-3">{user?.role === 'admin' && <><button type="button" className="btn btn-primary" disabled={!gEnabled || !recoveryScopeReady || connectivity !== 'online' || gRestoreBusy} onClick={runGoogleBackupNow}><Cloud size={15} /> {gRestoreBusy ? 'Uploading / confirming…' : 'Backup now to Google Drive'}</button><button type="button" className="btn btn-soft" disabled={!gEnabled || !recoveryScopeReady || connectivity !== 'online' || gRestoreBusy} onClick={requestGoogleRestore}><RotateCcw size={15} /> {gRestoreBusy ? 'Working…' : 'Restore latest Google backup'}</button></>}</div>{gMsg && <p className={`text-[13px] font-medium mt-3 ${/failed|unauthorized|outdated|invalid|missing|requires|could not|timed out|error|mismatch|not configured|not found|access|retry/i.test(gMsg) ? 'text-rose-500' : 'text-emerald-500'}`}>{gMsg}</p>}<p className="text-[11px] text-faint mt-3">If Windows is damaged or this POS is moved to a new PC, first use the existing Shop Backup ID above to reconnect to the same shop, then paste the Recovery Key from RECOVERY_KEY.txt and restore the latest encrypted backup.</p></div>
+          <div className="card p-6"><h3 className="font-bold text-ink flex items-center gap-2 mb-2"><span className="w-8 h-8 rounded-lg bg-emerald-500/10 text-emerald-600 flex items-center justify-center"><Cloud size={15} /></span>Google Drive Backup</h3><p className="text-xs text-faint mb-3">Automatic Google Drive backup is centrally managed. The POS sends each shop's backup to its own isolated folder; shop users do not need to configure a Google URL.</p><div className={`flex items-center gap-2 text-[12px] font-semibold mb-3 ${autoHours > 0 ? 'text-emerald-600' : 'text-slate-500 dark:text-slate-400'}`}>{autoHours > 0 ? <><CheckCircle2 size={15} /> Automatic backup is enabled</> : <>Automatic backup is disabled</>}</div>{!recoveryKeyReady && <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-3 text-[12px] font-semibold text-amber-700 dark:text-amber-300 mb-3">The first encrypted Google backup will generate the Recovery Key automatically. On a replacement PC, paste the saved Recovery Key before restoring.</div>}<div className="flex flex-wrap gap-2 mt-3">{user?.role === 'admin' && <><button type="button" className="btn btn-primary" disabled={!gEnabled || !recoveryScopeReady || connectivity !== 'online' || gRestoreBusy} onClick={runGoogleBackupNow}><Cloud size={15} /> {gRestoreBusy ? 'Uploading / confirming…' : 'Backup now to Google Drive'}</button><button type="button" className="btn btn-soft" disabled={!gEnabled || !recoveryScopeReady || connectivity !== 'online' || gRestoreBusy} onClick={requestGoogleRestore}><RotateCcw size={15} /> {gRestoreBusy ? 'Working…' : 'Restore latest Google backup'}</button></>}{user?.role === 'admin' && cloudSessionStatus.email && !phoneSalesShopId && <button type="button" className="btn btn-soft" disabled={!gEnabled || !recoveryScopeReady || !recoveryKeyReady || connectivity !== 'online' || cloudRecoveryBusy} onClick={recoverCloudSnapshotFromDrive}><Cloud size={15} /> {cloudRecoveryBusy ? 'Verifying recovery…' : 'Recover Cloud from restored Drive backup'}</button>}</div>{!gEnabled && user?.role === 'admin' && <p className="text-[12px] text-rose-500 mt-3">Google Drive restore is disabled in this installed build because its Google Backup API configuration is missing. Install a Windows build created with the production Google backup configuration; do not clear local data.</p>}{cloudRecoveryMsg && <p className={`text-[13px] font-medium mt-3 ${/failed|could not|different|requires|missing|not ready|not encrypted|cancelled|error|no verified/i.test(cloudRecoveryMsg) ? 'text-rose-500' : 'text-emerald-500'}`}>{cloudRecoveryMsg}</p>}{gMsg && <p className={`text-[13px] font-medium mt-3 ${/failed|unauthorized|outdated|invalid|missing|requires|could not|timed out|error|mismatch|not configured|not found|access|retry/i.test(gMsg) ? 'text-rose-500' : 'text-emerald-500'}`}>{gMsg}</p>}<p className="text-[11px] text-faint mt-3">If Windows is damaged or this POS is moved to a new PC, first use the existing Shop Backup ID above to reconnect to the same shop, then paste the Recovery Key from RECOVERY_KEY.txt and restore the latest encrypted backup.</p></div>
           <div className="card p-6"><h3 className="font-bold text-ink flex items-center gap-2 mb-3"><span className="w-8 h-8 rounded-lg bg-amber-500/10 text-amber-500 flex items-center justify-center"><ReceiptText size={15} /></span>Receipt Identity</h3><div className="flex flex-wrap gap-2"><Badge tone="violet">{form.shopName}</Badge><Badge tone="slate">{form.phone}</Badge><Badge tone="slate">{form.email}</Badge><Badge tone="amber">{form.exchangeDays}-day exchange policy</Badge></div><p className="text-xs text-faint mt-3">These print on every bill and price tag sheet.</p></div>
       </div>
 
