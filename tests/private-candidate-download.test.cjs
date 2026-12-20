@@ -13,6 +13,8 @@ test('candidate download endpoint authenticates one registered, active shop-admi
   assert.match(source, /\^\[a-f0-9\]\{40\}\$/i);
   assert.match(source, /x-nexfix-update-token/);
   assert.match(source, /updater_token_hash/);
+  assert.match(source, /admin\.auth\.getUser\(accessToken\)/);
+  assert.match(source, /\.eq\("user_id", authData\.user\.id\)/);
   assert.match(source, /revoked_at/);
   assert.match(source, /\.eq\("active", true\)/);
   assert.match(source, /Only the active shop admin/);
