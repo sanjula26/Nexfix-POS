@@ -77,3 +77,14 @@ test('a renderer IPC send race resets pending state so the handshake can be retr
   assert.equal(guard.shouldPreventQuit(), true);
   assert.equal(guard.request(() => win), true);
 });
+
+test('duplicate startup process can quit without a POS backup handshake', () => {
+  const guard = createExitGuard({ initialQuitAllowed: true });
+  const win = makeWindow();
+
+  assert.equal(guard.isQuitAllowed(), true);
+  assert.equal(guard.shouldPreventQuit(), false);
+  assert.equal(guard.request(() => win), false);
+  assert.equal(guard.isBackupPending(), false);
+  assert.deepEqual(win.sent, []);
+});
