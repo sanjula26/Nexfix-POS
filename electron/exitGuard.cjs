@@ -23,6 +23,12 @@ function createExitGuard(options = {}) {
     }
   }
 
+  function cancel() {
+    if (!backupPending) return false;
+    backupPending = false;
+    return true;
+  }
+
   function confirm(backupConfirmed) {
     if (!backupPending) return { accepted: false, quit: false };
     backupPending = false;
@@ -34,6 +40,7 @@ function createExitGuard(options = {}) {
   return {
     request,
     confirm,
+    cancel,
     shouldPreventQuit: () => !quitAllowed,
     isBackupPending: () => backupPending,
     isQuitAllowed: () => quitAllowed,
