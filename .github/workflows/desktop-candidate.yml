@@ -208,4 +208,4 @@ jobs:
             throw 'Candidate metadata download-back content did not match the built installer.'
           }
           Remove-Item $verifyInstaller,$verifyMetadata -Force -ErrorAction SilentlyContinue
-          Write-Host "Private candidate stored and byte-verified at $prefix. No desktop_releases write, latest key, retention, tag, or public release was used."
+          Write-Host "Private candidate stored and byte-verified at $prefix. No active-release metadata write, latest key, retention, tag, or public release was used."
