@@ -47,9 +47,9 @@ test('concurrent same-day multipart uploads use unique per-attempt chunk filenam
 });
 
 test('daily artifact commits are serialized and older same-day retries cannot overwrite newer backups', () => {
-  assert.match(script, /function upsertFreshDailyBackupFile\(/);
-  assert.match(script, /LockService\.getScriptLock\(\)/);
-  assert.match(script, /assertDailyBackupIsFresh\(folder, shopId, dayKey, exportedAt, backupId\)/);
+  assert.match(script, /function doPost\(e\)[\s\S]*?lock\.waitLock\(30000\)[\s\S]*?backupStateToDrive\(contents, shopId\)/);
+  assert.match(script, /assertDailyBackupIsFresh\(backupFolder, shopId, dayKey, manifest\.exportedAt, manifest\.backupId\)/);
+  assert.match(script, /upsertDailyFile\(backupFolder, manifestName, manifestText\)/);
   assert.match(script, /latest\.exportedAtMillis > incomingMillis/);
   assert.doesNotMatch(script, /latest\.backupId && String\(latest\.backupId\) === String\(incomingBackupId \|\| ''\)\) return/);
 });
