@@ -59,6 +59,10 @@ test('Cloud queue preflight blocks malformed or unscoped Sale/GRN before any flu
   };
   assert.equal(findUnsafeCloudRecordQueueEntry([validSale, validGrn], scope), null);
   assert.deepEqual(
+    findUnsafeCloudRecordQueueEntry([validSale], null),
+    { opId: 'sale:valid', recordType: 'sale', reason: 'cloud_scope_unresolved' },
+  );
+  assert.deepEqual(
     findUnsafeCloudRecordQueueEntry([
       validSale,
       { id: 'sale:legacy', type: 'sale_create', payload: JSON.stringify({ saleId: 'sale-old', input: { lines: [] } }) },
@@ -176,8 +180,10 @@ test('offline flush runs whole-queue safety preflight before loading state or ca
   const loop = source.indexOf('for(const op of ops)', source.indexOf('export function flushSyncQueue'));
   assert.ok(preflight >= 0 && stateLoad > preflight && loop > preflight,
     'the full queue must be checked before state processing or the first queue operation');
-  assert.ok(source.includes('A pending Cloud operation is malformed, missing its original Cloud identity, or belongs to a different Cloud account/shop'),
-    'blocked queue must explain that records remain local and are not replayed');
+  assert.ok(source.includes('The original Cloud shop binding is not verified on this PC yet'),
+    'an unresolved Cloud binding must not be mislabeled as a malformed or cross-shop queue');
+  assert.ok(source.includes('A pending Cloud operation belongs to a different Cloud account/shop'),
+    'a verified but different Cloud scope must still be blocked explicitly');
 });
 
 test('credit balance excludes allocations for other invoices', () => {
