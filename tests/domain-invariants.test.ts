@@ -910,6 +910,33 @@ test('private updater authorization resolves one active Admin membership without
   assert.ok(!updaterSignIn.includes('setCloudShopId('));
 });
 
+test('Cloud password sign-in succeeds independently when verified shop binding recovery is pending', () => {
+  const authSource = readFileSync(new URL('../src/lib/cloudAuth.ts', import.meta.url), 'utf8');
+  const start = authSource.indexOf('export async function signInToCloud(');
+  const end = authSource.indexOf('/**', start);
+  const signIn = authSource.slice(start, end < 0 ? undefined : end);
+  assert.ok(signIn.includes('verifyCloudSessionPersistence'));
+  assert.ok(signIn.includes("from('shop_memberships')"));
+  assert.ok(signIn.includes('bindingPending: true'));
+  assert.ok(signIn.includes('POS Cloud Sync remains blocked until the original shop is safely recovered'));
+  const settingsSource = readFileSync(new URL('../src/pages/Settings.tsx', import.meta.url), 'utf8');
+  assert.ok(settingsSource.includes('if (result.bindingPending)'));
+  assert.ok(settingsSource.includes('Google Drive restore remains available'));
+});
+
+test('Google Drive restore surfaces deployment and authorization failures instead of reporting no backup', () => {
+  const driveSource = readFileSync(new URL('../src/lib/driveSync.ts', import.meta.url), 'utf8');
+  const start = driveSource.indexOf('export async function fetchLatestGoogleBackup(');
+  const end = driveSource.indexOf('export async function getGoogleBackupSecurityStatus', start);
+  const restore = driveSource.slice(start, end);
+  assert.ok(restore.includes('getGoogleScriptHealth(true)'));
+  assert.ok(restore.includes('EXPECTED_GOOGLE_SCRIPT_VERSION'));
+  assert.ok(restore.includes('resolveAuthorizedBackupShopId()'));
+  assert.ok(restore.includes('if (result.ok !== true)'));
+  assert.ok(restore.includes('result.message'));
+  assert.ok(restore.includes('Could not read backup part'));
+});
+
 test('installed POS checks for updates once after device authorization is ready', () => {
   const appSource = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8');
   assert.ok(appSource.includes('const autoCheckStarted = useRef(false);'));
