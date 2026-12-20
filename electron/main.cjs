@@ -677,6 +677,7 @@ function createWindow(){
   }
 }
 ipcMain.handle('app:version',()=>app.getVersion());
+ipcMain.handle('app:exit-cancel',(event)=>{ if(!isTrustedRenderer(event)) return false; return exitGuard.cancel(); });
 ipcMain.handle('app:copy-text',(event,text)=>{if(!isTrustedRenderer(event))return false;if(typeof text!=='string'||!text.trim()||text.length>10000)return false;try{clipboard.writeText(text);return true;}catch{return false;}});
 ipcMain.handle('app:open-external',async(event,url)=>{if(!isTrustedRenderer(event))return false;try{const parsed=new URL(url);if(parsed.protocol!=='https:')return false;await shell.openExternal(parsed.toString());return true;}catch{return false;}});
 const requestExitWithBackup=()=>exitGuard.request(()=>BrowserWindow.getAllWindows()[0]);
