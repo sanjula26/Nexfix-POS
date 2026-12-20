@@ -22,6 +22,8 @@ test('candidate download endpoint authenticates one registered, active shop-admi
   assert.match(source, /metadata\.sourceSha/);
   assert.match(source, /key !== `\$\{prefix\}\$\{name\}`/);
   assert.match(source, /installerSha512/);
+  assert.match(source, /HeadObjectCommand/);
+  assert.match(source, /installerHead\.ContentLength/);
   assert.doesNotMatch(source, /desktop_releases/);
   assert.doesNotMatch(source, /channel.*latest|win32\/latest/);
 });
