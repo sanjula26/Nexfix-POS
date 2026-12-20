@@ -109,7 +109,7 @@ function Clock() {
 }
 
 function Sidebar({ onNavigate, id }: { onNavigate?: () => void; id?: string }) {
-  const { user, viewingAs, can, switchRole, signOut, state, ready, setAdminPrompt } = usePOS();
+  const { user, viewingAs, can, switchRole, signOut, state, setAdminPrompt } = usePOS();
   const navigate = useNavigate();
   const location = useLocation();
   const [collapsedGroups, setCollapsedGroups] = useState<string[]>(() => NAV_GROUPS.filter(name => name !== 'Overview' && name !== 'Billing').slice());
