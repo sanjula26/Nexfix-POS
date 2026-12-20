@@ -21,7 +21,8 @@ const r2 = R2_ACCOUNT_ID && R2_ACCESS_KEY_ID && R2_SECRET_ACCESS_KEY && R2_BUCKE
     })
   : null;
 const headers = {
-  "Access-Control-Allow-Origin": "https://ocmzgamnehwbkuwkjdrr.supabase.co",
+  "Access-Control-Allow-Origin": "https://sanjula26.github.io",
+  "Vary": "Origin",
   "Access-Control-Allow-Headers": "authorization,apikey,content-type,x-nexfix-device,x-nexfix-update-token",
   "Access-Control-Allow-Methods": "GET,OPTIONS",
 };
