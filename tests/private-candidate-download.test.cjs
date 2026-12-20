@@ -50,6 +50,8 @@ test('Electron candidate handoff saves to a user-selected path and verifies size
   const candidate = main.slice(start, end);
   assert.match(candidate, /dialog\.showSaveDialog/);
   assert.match(candidate, /writeBufferFully/);
+  assert.match(candidate, /r2\\.cloudflarestorage\\.com/);
+  assert.match(candidate, /redirect:'error'/);
   assert.match(candidate, /createHash\('sha512'\)/);
   assert.match(candidate, /total!==expectedSize/);
   assert.match(candidate, /digest\.toString\('hex'\)/);
