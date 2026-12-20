@@ -791,19 +791,6 @@ function parseExportedAtMillis(value) {
   return isNaN(millis) ? 0 : millis;
 }
 
-// Serialize the freshness check and final artifact write. Without a script lock,
-// two PCs could both pass the check and race to replace the same daily manifest.
-function upsertFreshDailyBackupFile(folder, shopId, dayKey, exportedAt, backupId, fileName, content) {
-  var lock = LockService.getScriptLock();
-  if (!lock.tryLock(30000)) throw new Error('Another Google Drive backup is being committed. Please retry shortly.');
-  try {
-    assertDailyBackupIsFresh(folder, shopId, dayKey, exportedAt, backupId);
-    return upsertDailyFile(folder, fileName, content);
-  } finally {
-    lock.releaseLock();
-  }
-}
-
 function getLatestDailyBackupInfo(backupFolder, shopId, dayKey) {
   var prefix = getBackupFilePrefix(shopId, dayKey);
   var files = backupFolder.getFiles();
@@ -960,7 +947,9 @@ function backupStateToDrive(contents, shopId) {
       payload: JSON.parse(contents.state)
     };
     var serialized = JSON.stringify(envelope);
-    var file = upsertFreshDailyBackupFile(backupFolder, shopId, dayKey, envelope._meta.exportedAt, envelope._meta.backupId, fileName, serialized);
+    // doPost holds the script lock for the complete backup request, so this freshness check and upsert are serialized.
+    assertDailyBackupIsFresh(backupFolder, shopId, dayKey, envelope._meta.exportedAt, envelope._meta.backupId);
+    var file = upsertDailyFile(backupFolder, fileName, serialized);
     if (shopFolder.getName() !== 'Shop_' + partition + ' - ' + sanitizeDriveName(shopName)) {
       try { shopFolder.setName('Shop_' + partition + ' - ' + sanitizeDriveName(shopName)); } catch (ignore) {}
     }
@@ -1015,7 +1004,9 @@ function backupStateToDrive(contents, shopId) {
       kind: contents.kind === 'auto' ? 'auto' : 'manual'
     };
     var manifestText = JSON.stringify(manifest);
-    var manifestFile = upsertFreshDailyBackupFile(backupFolder, shopId, dayKey, manifest.exportedAt, manifest.backupId, manifestName, manifestText);
+    // doPost holds the script lock for the complete backup request, so this freshness check and upsert are serialized.
+    assertDailyBackupIsFresh(backupFolder, shopId, dayKey, manifest.exportedAt, manifest.backupId);
+    var manifestFile = upsertDailyFile(backupFolder, manifestName, manifestText);
     if (shopFolder.getName() !== 'Shop_' + partition + ' - ' + sanitizeDriveName(shopName)) {
       try { shopFolder.setName('Shop_' + partition + ' - ' + sanitizeDriveName(shopName)); } catch (ignore) {}
     }
@@ -1034,7 +1025,9 @@ function backupStateToDrive(contents, shopId) {
     state: state
   };
   var legacySerialized = JSON.stringify(legacyEnvelope);
-  var legacyFile = upsertFreshDailyBackupFile(backupFolder, shopId, dayKey, legacyEnvelope._meta.exportedAt, legacyEnvelope._meta.backupId, legacyName, legacySerialized);
+  // doPost holds the script lock for the complete backup request, so this freshness check and upsert are serialized.
+  assertDailyBackupIsFresh(backupFolder, shopId, dayKey, legacyEnvelope._meta.exportedAt, legacyEnvelope._meta.backupId);
+  var legacyFile = upsertDailyFile(backupFolder, legacyName, legacySerialized);
   if (shopFolder.getName() !== 'Shop_' + partition + ' - ' + sanitizeDriveName(shopName)) {
     try { shopFolder.setName('Shop_' + partition + ' - ' + sanitizeDriveName(shopName)); } catch (ignore) {}
   }
