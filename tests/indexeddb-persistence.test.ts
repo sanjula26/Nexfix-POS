@@ -332,6 +332,12 @@ test('restore checkpoint can recover the previous IndexedDB state after a failed
   assert.equal(await idbLoadRestoreCheckpoint(), null);
 });
 
+test('critical exit save accepts strict IndexedDB durability and can be read back', async () => {
+  const critical = { counters: { bill: 901 } } as unknown as POSState;
+  assert.equal(await idbSaveState(critical, 'strict'), true);
+  assert.equal((await idbLoadState())?.counters.bill, 901);
+});
+
 test('committed queue entries survive a fresh IndexedDB module connection', async () => {
   const operationId = 'test-reopen-queue-operation';
   assert.equal(await idbEnqueue({
