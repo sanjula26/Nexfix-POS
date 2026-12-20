@@ -53,3 +53,13 @@ test('daily artifact commits are serialized and older same-day retries cannot ov
   assert.match(script, /latest\.exportedAtMillis > incomingMillis/);
   assert.doesNotMatch(script, /latest\.backupId && String\(latest\.backupId\) === String\(incomingBackupId \|\| ''\)\) return/);
 });
+
+test('legacy Drive confirmation requires a fresh timestamp even when daily backup IDs are stable', () => {
+  const start = client.indexOf('async function verifyRecentGoogleBackup(');
+  const end = client.indexOf('async function confirmDriveArtifact(', start);
+  assert.ok(start >= 0 && end > start);
+  const body = client.slice(start, end);
+  assert.match(body, /const closeEnough = Number\.isFinite\(latestAt\)[\s\S]*?latestAt <= attemptAt \+ DRIVE_ARTIFACT_CONFIRMATION_WINDOW_MS/);
+  assert.match(body, /if \(sameDay && closeEnough && \(!attemptBackupId \|\| latestBackupId === attemptBackupId\)\) return true/);
+  assert.doesNotMatch(body, /if \(sameDay && \(\(attemptBackupId && latestBackupId === attemptBackupId\) \|\| closeEnough\)\) return true/);
+});
