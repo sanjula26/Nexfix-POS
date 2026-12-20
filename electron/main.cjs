@@ -210,7 +210,7 @@ async function downloadPrivateCandidate(commitSha){
   if(!/^[a-f0-9]{128}$/i.test(expectedHash)&&!/^[A-Za-z0-9+/]{86}==$/.test(expectedHash))throw new Error('Candidate SHA-512 metadata is invalid.');
   let downloadUrl;
   try{downloadUrl=new URL(manifest.url);}catch{throw new Error('Private candidate download URL is invalid.');}
-  if(downloadUrl.protocol!=='https:'||!/^[a-f0-9]{32}\\.r2\\.cloudflarestorage\\.com$/i.test(downloadUrl.hostname)||downloadUrl.username||downloadUrl.password){
+  if(downloadUrl.protocol!=='https:'||!/^[a-f0-9]{32}\.r2\.cloudflarestorage\.com$/i.test(downloadUrl.hostname)||downloadUrl.username||downloadUrl.password){
     throw new Error('Private candidate download URL is not an approved Cloudflare R2 address.');
   }
   const safeName=path.basename(String(manifest.name||'Nexfix-POS-candidate.exe')).replace(/[^A-Za-z0-9._-]/g,'_');
