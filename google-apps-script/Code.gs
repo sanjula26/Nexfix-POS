@@ -1207,7 +1207,13 @@ function findCommittedBackupArtifact(shopId, backupId, exportedAt, dayKey, partN
   if (!backupFolder) return null;
 
   if (safePartName) {
-    if (safePartName.indexOf(expectedPrefix + '.part') !== 0) return null;
+    var partSuffix = safePartName.slice(expectedPrefix.length);
+    // Accept both legacy part names and attempt-isolated multipart names.
+    // The upload ID is generated per request to prevent concurrent PCs from
+    // overwriting chunks, while the final manifest still references exact names.
+    if (safePartName.indexOf(expectedPrefix) !== 0
+        || (!/^\.part\d{3}$/.test(partSuffix)
+          && !/^\.upload-[A-Za-z0-9._:-]{1,100}\.part\d{3}$/.test(partSuffix))) return null;
     var part = findMultipartPart(backupFolder, safePartName, safeBackupId);
     return part ? { fileId: part.getId(), fileName: part.getName(), backupId: safeBackupId, shopId: normalizedShopId, shopPartition: partition, multipartPart: true } : null;
   }
