@@ -38,3 +38,37 @@ test('a successful backup does not delete earlier same-day restore points', () =
   const body = script.slice(start, end);
   assert.ok(!body.includes('trashDailyBackupSet('));
 });
+
+test('concurrent same-day multipart uploads use unique per-attempt chunk filenames', () => {
+  assert.match(client, /const uploadId = makeRequestId\(\)/);
+  assert.match(client, /\.upload-\$\{uploadId\}\.part/);
+  assert.match(script, /function upsertMultipartPart\(/);
+  assert.match(script, /findMultipartPart\(backupFolder, partNames\[i\], contents\.backupId\)/);
+});
+
+test('daily artifact commits are serialized and older same-day retries cannot overwrite newer backups', () => {
+  assert.match(script, /function doPost\(e\)[\s\S]*?lock\.waitLock\(30000\)[\s\S]*?backupStateToDrive\(contents, shopId\)/);
+  assert.match(script, /assertDailyBackupIsFresh\(backupFolder, shopId, dayKey, manifest\.exportedAt, manifest\.backupId\)/);
+  assert.match(script, /upsertDailyFile\(backupFolder, manifestName, manifestText\)/);
+  assert.match(script, /latest\.exportedAtMillis > incomingMillis/);
+  assert.doesNotMatch(script, /latest\.backupId && String\(latest\.backupId\) === String\(incomingBackupId \|\| ''\)\) return/);
+});
+
+test('legacy Drive confirmation requires a fresh timestamp even when daily backup IDs are stable', () => {
+  const start = client.indexOf('async function verifyRecentGoogleBackup(');
+  const end = client.indexOf('async function confirmDriveArtifact(', start);
+  assert.ok(start >= 0 && end > start);
+  const body = client.slice(start, end);
+  assert.match(body, /const closeEnough = Number\.isFinite\(latestAt\)[\s\S]*?latestAt <= attemptAt \+ DRIVE_ARTIFACT_CONFIRMATION_WINDOW_MS/);
+  assert.match(body, /if \(sameDay && closeEnough && \(!attemptBackupId \|\| latestBackupId === attemptBackupId\)\) return true/);
+  assert.doesNotMatch(body, /if \(sameDay && \(\(attemptBackupId && latestBackupId === attemptBackupId\) \|\| closeEnough\)\) return true/);
+});
+
+test('exact Apps Script part verification accepts attempt-isolated multipart filenames', () => {
+  const start = script.indexOf('function findCommittedBackupArtifact(');
+  const end = script.indexOf('function findRecentCommittedBackupArtifact(', start);
+  assert.ok(start >= 0 && end > start);
+  const body = script.slice(start, end);
+  assert.ok(body.includes("&& !/^\\.upload-[A-Za-z0-9._:-]{1,100}\\.part\\d{3}$/.test(partSuffix)"));
+  assert.match(client, /\.upload-\$\{uploadId\}\.part/);
+});

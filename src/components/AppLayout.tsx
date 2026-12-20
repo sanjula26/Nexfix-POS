@@ -19,7 +19,10 @@ import { getCloudActivityState, getCloudActivityScope, subscribeCloudActivity, s
 import { deriveCloudSyncPresentation } from '../lib/cloudSyncPresentation';
 import { getSyncManagerState, subscribeSyncManager, runSyncNow } from '../lib/syncManager';
 import { getCloudShopId } from '../lib/cloudSync';
+import { flushCloudSyncForExit } from '../lib/cloudSyncBridge';
 import { supabase } from '../lib/supabase';
+import { idbGetMeta } from '../lib/db';
+import { syncStableExitSnapshot } from '../lib/exitSnapshot';
 
 interface NavDef {
   to: string; label: string; icon: React.ElementType; perm?: string; group: string; adminOnly?: boolean; badge?: boolean;
@@ -496,7 +499,7 @@ function AdminUnlockModal() {
 }
 
 export default function AppLayout() {
-  const { user, viewingAs, state, toggleTheme, dark, adminPrompt, connectivity, ready, refreshPOS, unlockSession, sensitiveAdminPrompt, resolveSensitiveAdmin, cancelSensitiveAdmin } = usePOS();
+  const { user, viewingAs, state, toggleTheme, dark, adminPrompt, connectivity, ready, flushLocalPersistence, refreshPOS, unlockSession, sensitiveAdminPrompt, resolveSensitiveAdmin, cancelSensitiveAdmin } = usePOS();
   const location = useLocation();
   const navigate = useNavigate();
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -647,31 +650,83 @@ export default function AppLayout() {
     const desktop = (window as Window & {
       nexfixDesktop?: {
         onExitRequest?: (listener: () => void) => () => void;
-        exitBackupReady?: () => Promise<unknown>;
+        exitBackupReady?: (backupConfirmed: boolean) => Promise<unknown>;
+        cancelExitBackup?: () => Promise<unknown>;
       };
     }).nexfixDesktop;
     if (!desktop?.onExitRequest || !desktop.exitBackupReady) return;
     return desktop.onExitRequest(() => {
       void (async () => {
+        let backupConfirmed = false;
+        let exitInputLocked = false;
+        let failure = 'POS exit was cancelled because backup could not be confirmed.';
         try {
-          const shopId = getLocalShopId();
-          const canAttempt = typeof navigator !== 'undefined'
-            && navigator.onLine
-            && isGoogleSyncEnabled()
-            && !!getGoogleScriptUrl()
-            && !!shopId
-            && hasRecoveryKey(shopId);
-          if (canAttempt) {
-            await downloadBackup(state, 'auto', { download: false, cloud: true });
+          if (!ready) throw new Error('POS data is still loading from local storage. Wait until the POS is ready, then retry Exit.');
+          if (typeof navigator === 'undefined' || !navigator.onLine) {
+            throw new Error('Internet connection is required to confirm both Cloud sync and Google Drive backup. POS is still open; local data remains on this PC.');
           }
-        } catch {
-          // Exit must never be blocked by a failed cloud backup.
+          if (!supabase) throw new Error('Cloud service is not configured. POS is still open.');
+          const auth = await supabase.auth.getSession();
+          if (auth.error || !auth.data.session || !getCloudShopId()) {
+            throw new Error('Cloud sign-in or shop binding is not ready. POS is still open; sign in and retry Exit.');
+          }
+
+          // Do not trust the React state captured when this listener was
+          // registered. Sync a durable snapshot and retry if it changes mid-sync.
+          const exitSnapshot = await syncStableExitSnapshot(
+            flushLocalPersistence,
+            flushCloudSyncForExit,
+          );
+
+          const shopId = getLocalShopId();
+          if (!isGoogleSyncEnabled() || !getGoogleScriptUrl() || !shopId || !hasRecoveryKey(shopId)) {
+            throw new Error('Google Drive backup is not configured or the shop Recovery Key is unavailable. POS is still open; resolve Backup settings first.');
+          }
+          const backupStartedAt = Date.now();
+          const drive = await downloadBackup(exitSnapshot, 'auto', { download: false, cloud: true });
+          if (!drive.cloud) {
+            throw new Error(drive.error || 'Google Drive did not confirm the encrypted backup. POS is still open; retry Backup.');
+          }
+          const meta = await idbGetMeta();
+          const confirmedAt = Date.parse(meta.lastAutoBackupAt || '');
+          if (!Number.isFinite(confirmedAt) || confirmedAt < backupStartedAt - 5000) {
+            throw new Error('Google Drive upload returned, but its local success marker was not updated. POS is still open.');
+          }
+          // A write during the Drive upload means the uploaded point-in-time
+          // artifact is no longer the latest local state. Do not close; the next
+          // Exit retry will update the same daily artifact with the newer state.
+          // Freeze the final handoff window so a new click cannot land after
+          // the last snapshot check but before Electron accepts the quit.
+          document.documentElement.inert = true;
+          exitInputLocked = true;
+          const afterDriveSnapshot = await flushLocalPersistence();
+          if (!afterDriveSnapshot || afterDriveSnapshot !== exitSnapshot) {
+            throw new Error('POS data changed while Google Drive backup was running. The POS is still open; retry Exit to back up the latest changes.');
+          }
+          backupConfirmed = true;
+        } catch (error) {
+          failure = error instanceof Error ? error.message : failure;
         } finally {
-          await desktop.exitBackupReady?.();
+          try {
+            const accepted = await desktop.exitBackupReady?.(backupConfirmed);
+            if (accepted === false) {
+              backupConfirmed = false;
+              failure = 'The main process did not accept the POS exit confirmation. Keep the POS open and retry Exit.';
+              try { await desktop.cancelExitBackup?.(); } catch { /* main process may already be unavailable */ }
+            }
+          } catch (error) {
+            backupConfirmed = false;
+            failure = error instanceof Error
+              ? `POS exit confirmation failed: ${error.message}. Keep the POS open and retry Exit.`
+              : 'POS exit confirmation failed. Keep the POS open and retry Exit.';
+            try { await desktop.cancelExitBackup?.(); } catch { /* main process may already be unavailable */ }
+          }
+          if (exitInputLocked && !backupConfirmed) document.documentElement.inert = false;
+          if (!backupConfirmed) window.alert(failure);
         }
       })();
     });
-  }, [state]);
+  }, [ready, flushLocalPersistence]);
 
   useEffect(() => {
     lastActivityRef.current = Date.now();

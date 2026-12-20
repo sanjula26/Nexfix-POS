@@ -9,6 +9,7 @@ import { getPendingBusinessQueueOperations } from './backupQueueGuard';
 import { downloadFile, dkey } from './utils';
 import { backupStateToGoogle, getGoogleScriptUrl, isGoogleSyncEnabled } from './driveSync';
 import type { BackupEnvelope } from './backupValidation';
+import { isAutomaticBackupDue } from './backupSchedule';
 export { parseBackup, validateBackup, validateBackupForRestore, type BackupEnvelope } from './backupValidation';
 
 export function buildBackupFilename(prefix = 'nexfix-backup'): string {
@@ -166,8 +167,7 @@ export function startAutoBackup(getState: () => POSState, onBackup?: (at: string
       const cloudRequired = isGoogleSyncEnabled() && !!getGoogleScriptUrl();
       if (!cloudRequired) return;
 
-      const last = meta.lastAutoBackupAt ? new Date(meta.lastAutoBackupAt).getTime() : 0;
-      const due = now - last >= intervalHours * 60 * 60 * 1000;
+      const due = isAutomaticBackupDue(meta.lastAutoBackupAt, now, intervalHours);
       const pending = Boolean(meta.pendingAutoBackupAt);
       const retryAt = meta.nextAutoBackupRetryAt ? new Date(meta.nextAutoBackupRetryAt).getTime() : 0;
       if (!force && !due && !pending) return;

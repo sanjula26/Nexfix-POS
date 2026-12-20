@@ -181,6 +181,8 @@ interface StoreCtx {
   refreshBackupMeta: () => Promise<void>;
   setAutoBackupHours: (hours: number) => Promise<void>;
   flushOfflineQueue: () => Promise<number>;
+  /** Force the latest in-memory POS state to durable IndexedDB before shutdown. */
+  flushLocalPersistence: () => Promise<POSState | null>;
   pendingQueueCount: number;
   // Phase 3 — units & repairs
   saveUnit: (u: InventoryUnit) => Promise<boolean>;
@@ -320,11 +322,11 @@ function loadState(): POSState {
 }
 
 /** Persist to both IndexedDB (primary) and localStorage (fast secondary cache) */
-async function persistState(state: POSState): Promise<void> {
+async function persistState(state: POSState, strictDurability = false): Promise<boolean> {
   // IndexedDB is the authoritative full-state store. Do not mirror the full
   // POS dataset into localStorage where it is easier to inspect/tamper with.
   if (idbAvailable()) {
-    const saved = await idbSaveState(state);
+    const saved = await idbSaveState(state, strictDurability ? 'strict' : 'default');
     // Never enqueue an offline state sync from a stale IndexedDB snapshot when
     // this authoritative write failed. Keep the cloud-sale marker so a later
     // successful persist can safely reconcile the sale instead of risking a
@@ -338,7 +340,7 @@ async function persistState(state: POSState): Promise<void> {
           detail: { message: 'Local POS storage failed. A recent change or sale may not be saved on this PC. Verify the sale in Sales History/cloud before retrying; do not bill it again until its status is confirmed.' },
         }));
       }
-      return;
+      return false;
     }
     // Keep the cloud-sale idempotency marker until the authoritative sale is
     // durably persisted locally. This closes the crash window between the
@@ -361,12 +363,13 @@ async function persistState(state: POSState): Promise<void> {
         detail: { message: 'IndexedDB is unavailable on this PC. POS changes cannot be safely saved locally. Do not retry a sale until its status is checked in Sales History/cloud.' },
       }));
     }
-    return;
+    return false;
   }
   // Track write for offline queue (future cloud sync)
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
     await queueWrite('state_write_offline', { enqueueSnapshot: false });
   }
+  return true;
 }
 
 function loadSession(): Session | null {
@@ -388,7 +391,7 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
   const sensitiveAdminResolverRef = useRef<((ok: boolean) => void) | null>(null);
   const [ready, setReady] = useState(!idbAvailable()); // true immediately if no IDB
   const [connectivity, setConnectivity] = useState<Connectivity>(() => getConnectivity());
-  const [backupMeta, setBackupMeta] = useState<BackupMeta>({ autoBackupHours: 6, backupCount: 0 });
+  const [backupMeta, setBackupMeta] = useState<BackupMeta>({ autoBackupHours: 24, backupCount: 0 });
   const [pendingQueueCount, setPendingQueueCount] = useState(0);
   const stateRef = useRef(state);
   stateRef.current = state;
@@ -4241,6 +4244,17 @@ const deletePurchase = useCallback((id: string) => {
     return flushed;
   }, [pushAudit]);
 
+  const flushLocalPersistence = useCallback(async (): Promise<POSState | null> => {
+    if (!ready || !idbAvailable()) return null;
+    if (persistTimer.current) clearTimeout(persistTimer.current);
+    persistTimer.current = null;
+    // Return the exact immutable snapshot that was durably committed. Exit
+    // orchestration rechecks this reference after Cloud/Drive work so a state
+    // change during a long upload cannot be mistaken for a backed-up snapshot.
+    const snapshot = stateRef.current;
+    try { return await persistState(snapshot, true) ? snapshot : null; } catch { return null; }
+  }, [ready]);
+
   const value: StoreCtx = {
     state, user, viewingAs, dark, toggleTheme, can,
     adminPrompt, setAdminPrompt, sensitiveAdminPrompt, resolveSensitiveAdmin, cancelSensitiveAdmin,
@@ -4255,7 +4269,7 @@ const deletePurchase = useCallback((id: string) => {
     setPermission, updateSettings, closeSession, closeDay, logAudit, clearAudit,
     exportData, importData, resetData, refreshPOS,
     connectivity, ready, backupMeta, runManualBackup, refreshBackupMeta, setAutoBackupHours,
-    flushOfflineQueue, pendingQueueCount,
+    flushOfflineQueue, flushLocalPersistence, pendingQueueCount,
     saveUnit, saveUnitsBulk, deleteUnit, findUnitByCode,
     saveRepair, updateRepairStatus, deleteRepair, saveWarrantyClaim,
     saveCategory, removeCategory, renameCategory, openSession, saveBrand, removeBrand,

@@ -327,7 +327,10 @@ async function verifyRecentGoogleBackup(shopId: string, body: Record<string, unk
     const closeEnough = Number.isFinite(latestAt) && Number.isFinite(attemptAt)
       && latestAt >= attemptAt - DRIVE_ARTIFACT_CONFIRMATION_WINDOW_MS
       && latestAt <= attemptAt + DRIVE_ARTIFACT_CONFIRMATION_WINDOW_MS;
-    if (sameDay && ((attemptBackupId && latestBackupId === attemptBackupId) || closeEnough)) return true;
+    // Automatic backup IDs are intentionally stable for the whole shop/day.
+    // Matching that ID alone could mistake yesterday's earlier same-day file
+    // for this upload when an older Apps Script status endpoint is unavailable.
+    if (sameDay && closeEnough && (!attemptBackupId || latestBackupId === attemptBackupId)) return true;
   }
   return false;
 }
@@ -625,8 +628,13 @@ export async function backupStateToGoogle(state: unknown, kind: 'manual' | 'auto
     const envelope = await encryptBackupState(safeState, shopId, kind, exportedAt);
     const serialized = JSON.stringify(envelope);
     const totalBytes = utf8Bytes(serialized);
-    const backupId = makeBackupId();
     const dayKey = getDayKey();
+    // One shop-scoped encrypted auto-backup artifact per local calendar day.
+    // Retries and repeated exits update the same Drive file instead of creating
+    // duplicate daily restore points. Manual exports remain independent.
+    const backupId = kind === 'auto'
+      ? `AUTO-${(await sha256Hex(shopId)).slice(0, 24)}-${dayKey}`
+      : makeBackupId();
     const businessRecord = safeState && typeof safeState === 'object' && !Array.isArray(safeState) ? safeState as Record<string, unknown> : {};
     const settings = businessRecord.settings && typeof businessRecord.settings === 'object' && !Array.isArray(businessRecord.settings)
       ? businessRecord.settings as Record<string, unknown>
@@ -675,9 +683,13 @@ export async function backupStateToGoogle(state: unknown, kind: 'manual' | 'auto
     const sha256 = await sha256Hex(serialized);
     const partition = (await sha256Hex(shopId)).slice(0, 24);
     const partNames: string[] = [];
+    // Isolate each upload attempt: two PCs backing up the same shop/day must
+    // never overwrite each other's in-flight multipart chunks. The final
+    // manifest still uses the stable daily backupId and is committed last.
+    const uploadId = makeRequestId();
 
     for (let index = 0; index < totalParts; index += 1) {
-      const partName = `NEXFIX_${partition}_${dayKey}.part${String(index + 1).padStart(3, '0')}`;
+      const partName = `NEXFIX_${partition}_${dayKey}.upload-${uploadId}.part${String(index + 1).padStart(3, '0')}`;
       partNames.push(partName);
       const chunk = chunks[index];
       const ok = await postGoogleBackup({

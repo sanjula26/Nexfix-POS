@@ -31,7 +31,7 @@ export default function Settings() {
     connectivity, backupMeta, runManualBackup, refreshBackupMeta, setAutoBackupHours, flushOfflineQueue, pendingQueueCount,
   } = usePOS();
   const [backupMsg, setBackupMsg] = useState('');
-  const [autoHours, setAutoHours] = useState(backupMeta.autoBackupHours ?? 6);
+  const [autoHours, setAutoHours] = useState(backupMeta.autoBackupHours ?? 24);
   const gEnabled = isGoogleSyncEnabled();
   const [recoveryScope, setRecoveryScope] = useState(() => getDriveShopId() || getCloudShopId() || '');
   const [recoveryScopeReady, setRecoveryScopeReady] = useState(false);
@@ -397,7 +397,7 @@ export default function Settings() {
     return () => data.subscription.unsubscribe();
   }, [refreshCloudSessionStatus]);
 
-  useEffect(() => { setAutoHours(backupMeta.autoBackupHours ?? 6); }, [backupMeta.autoBackupHours]);
+  useEffect(() => { setAutoHours(backupMeta.autoBackupHours ?? 24); }, [backupMeta.autoBackupHours]);
   useEffect(() => {
     if (!desktopApi) return;
     void desktopApi.getVersion?.().then(v=>{if(v)setAppVersion(v);}).catch(()=>{});
@@ -1334,7 +1334,7 @@ export default function Settings() {
             <h3 className="font-bold text-ink flex items-center gap-2 mb-2"><span className="w-8 h-8 rounded-lg bg-sky-500/10 text-sky-500 flex items-center justify-center"><Database size={15} /></span>Data &amp; Backup</h3>
             <p className="text-xs text-faint mb-3">Primary store: <b className="text-ink">IndexedDB</b> (large capacity). localStorage kept as fast cache. Works fully offline — auto-syncs when the network returns.</p>
             <div className="flex flex-wrap gap-2 mb-4 text-[11px] font-semibold"><span className={`badge ${connectivity === 'online' ? 'bg-emerald-500/15 text-emerald-600' : 'bg-rose-500/15 text-rose-500'}`}>{connectivity === 'online' ? '● ONLINE' : '● OFFLINE'}</span>{pendingQueueCount > 0 && <span className="badge bg-amber-500/15 text-amber-600">{pendingQueueCount} queued write(s)</span>}{backupMeta.lastManualBackupAt && <span className="badge bg-sky-500/10 text-sky-600">Last manual: {new Date(backupMeta.lastManualBackupAt).toLocaleString()}</span>}{backupMeta.lastAutoBackupAt && <span className="badge bg-violet-500/10 text-violet-600">Last auto: {new Date(backupMeta.lastAutoBackupAt).toLocaleString()}</span>}{backupMeta.lastCloudBackupAt && <span className="badge bg-emerald-500/10 text-emerald-600">Last cloud: {new Date(backupMeta.lastCloudBackupAt).toLocaleString()}</span>}{backupMeta.lastCloudBackupError && <span className="badge bg-rose-500/10 text-rose-600" title={backupMeta.lastCloudBackupError}>Last cloud error: {backupMeta.lastCloudBackupError}</span>}</div>
-            <div className="rounded-xl border border-line bg-raised/40 p-3.5 mb-4"><div className="text-[12px] font-bold text-ink mb-2">Auto backup interval</div><div className="flex flex-wrap items-center gap-2">{[0, 1 / 60, 5 / 60, 0.25, 0.5, 1, 3, 6, 12, 24].map(h => <button key={h} type="button" className={`btn !py-1.5 !px-3 text-[12px] ${autoHours === h ? 'btn-primary' : 'btn-soft'}`} onClick={async () => { setAutoHours(h); await setAutoBackupHours(h); setBackupMsg(h === 0 ? 'Auto-backup disabled' : `Auto-backup every ${h < 1 ? Math.round(h * 60) + 'm' : h + 'h'}`); }}>{h === 0 ? 'OFF' : h < 1 ? `${Math.round(h * 60)}m` : `${h}h`}</button>)}</div><p className="text-[11px] text-faint mt-2">When due, an encrypted backup snapshot is saved to the configured Google Drive shop backup folder automatically. A best-effort cloud backup is also attempted when closing the POS while online.</p></div>
+            <div className="rounded-xl border border-line bg-raised/40 p-3.5 mb-4"><div className="text-[12px] font-bold text-ink mb-2">Daily automatic backup</div><div className="flex flex-wrap items-center gap-2">{[0, 24].map(h => <button key={h} type="button" className={`btn !py-1.5 !px-3 text-[12px] ${autoHours === h ? 'btn-primary' : 'btn-soft'}`} onClick={async () => { setAutoHours(h); await setAutoBackupHours(h); setBackupMsg(h === 0 ? 'Auto-backup disabled' : 'Daily automatic backup enabled'); }}>{h === 0 ? 'OFF' : h === 24 ? 'Daily' : h < 1 ? `${Math.round(h * 60)}m` : `${h}h`}</button>)}</div><p className="text-[11px] text-faint mt-2">An encrypted backup is saved once per shop per calendar day. Repeated automatic runs on the same day safely update that day's existing Drive file. POS Exit is allowed only after Cloud sync and Google Drive both confirm success.</p></div>
             <div className="flex flex-wrap gap-2.5">
               {can('act:export') && (
                 <button

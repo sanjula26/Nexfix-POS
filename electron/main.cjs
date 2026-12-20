@@ -6,6 +6,7 @@ const { createNavigationGuard } = require('./navigation-security.cjs');
 const fs = require('fs');
 const crypto = require('crypto');
 const { spawn } = require('child_process');
+const { createExitGuard } = require('./exitGuard.cjs');
 
 // Supabase/Cloudflare can negotiate HTTP/3/QUIC on Windows. This POS has
 // repeatedly observed Chromium ERR_QUIC_PROTOCOL_ERROR on the updater path.
@@ -28,6 +29,7 @@ const UPDATE_FEED_URL = 'https://ocmzgamnehwbkuwkjdrr.supabase.co/functions/v1/d
 const AUTH_PROTOCOL = 'nexfix';
 let pendingAuthCallback = null;
 const singleInstanceLock = app.requestSingleInstanceLock();
+const exitGuard = createExitGuard({ initialQuitAllowed: !singleInstanceLock });
 
 function emitAuthCallback(url){
   try{
@@ -633,6 +635,9 @@ ipcMain.handle('crystal:export', async(event, payload)=>{
 });
 function createWindow(){
   const win=new BrowserWindow({width:1440,height:900,minWidth:1100,minHeight:700,backgroundColor:'#f5f6fb',icon:path.join(__dirname,'..','build','icon.ico'),show:false,frame:false,fullscreen:true,kiosk:true,autoHideMenuBar:true,webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true,webSecurity:true}});
+  // Intercept the native window close before Chromium destroys the renderer;
+  // the renderer must confirm both Cloud sync and the daily Drive snapshot.
+  win.on('close',(event)=>{if(exitGuard.shouldPreventQuit()){event.preventDefault();requestExitWithBackup();}});
   win.webContents.setWindowOpenHandler(({url})=>{
     if(isAllowedNavigation(url)) return {action:'allow'};
     try{
@@ -672,40 +677,20 @@ function createWindow(){
   }
 }
 ipcMain.handle('app:version',()=>app.getVersion());
+ipcMain.handle('app:exit-cancel',(event)=>{ if(!isTrustedRenderer(event)) return false; return exitGuard.cancel(); });
 ipcMain.handle('app:copy-text',(event,text)=>{if(!isTrustedRenderer(event))return false;if(typeof text!=='string'||!text.trim()||text.length>10000)return false;try{clipboard.writeText(text);return true;}catch{return false;}});
 ipcMain.handle('app:open-external',async(event,url)=>{if(!isTrustedRenderer(event))return false;try{const parsed=new URL(url);if(parsed.protocol!=='https:')return false;await shell.openExternal(parsed.toString());return true;}catch{return false;}});
-let exitBackupPending=false;
-let allowQuit=false;
-let exitBackupTimer=null;
-const requestExitWithBackup=()=>{
-  if(allowQuit)return;
-  const win=BrowserWindow.getAllWindows()[0];
-  if(!win){
-    allowQuit=true;
-    app.quit();
-    return;
-  }
-  if(exitBackupPending)return;
-  exitBackupPending=true;
-  win.webContents.send('app:exit-request');
-  exitBackupTimer=setTimeout(()=>{
-    exitBackupPending=false;
-    allowQuit=true;
-    app.quit();
-  },5000);
-};
+const requestExitWithBackup=()=>exitGuard.request(()=>BrowserWindow.getAllWindows()[0]);
 ipcMain.handle('app:exit',(event)=>{ if(!isTrustedRenderer(event)) return false; requestExitWithBackup(); return true; });
-ipcMain.handle('app:exit-ready',(event)=>{
+ipcMain.handle('app:exit-ready',(event,backupConfirmed)=>{
   if(!isTrustedRenderer(event)) return false;
-  if(exitBackupTimer)clearTimeout(exitBackupTimer);
-  exitBackupTimer=null;
-  exitBackupPending=false;
-  allowQuit=true;
-  app.quit();
+  const confirmation=exitGuard.confirm(backupConfirmed);
+  if(!confirmation.accepted)return false;
+  if(confirmation.quit)app.quit();
   return true;
 });
 app.on('before-quit',(event)=>{
-  if(allowQuit)return;
+  if(!exitGuard.shouldPreventQuit())return;
   event.preventDefault();
   requestExitWithBackup();
 });

@@ -828,7 +828,8 @@ function assertDailyBackupIsFresh(backupFolder, shopId, dayKey, incomingExported
   if (!incomingMillis) throw new Error('Valid backup exportedAt is required');
   var latest = getLatestDailyBackupInfo(backupFolder, shopId, dayKey);
   if (!latest) return;
-  if (latest.backupId && String(latest.backupId) === String(incomingBackupId || '')) return;
+  // A daily auto-backup intentionally reuses one logical backupId. Do not let
+  // an older concurrent retry replace a newer committed manifest/file.
   if (latest.exportedAtMillis > incomingMillis) {
     throw new Error('Stale backup rejected: a newer backup already exists for this shop/day.');
   }
@@ -946,6 +947,7 @@ function backupStateToDrive(contents, shopId) {
       payload: JSON.parse(contents.state)
     };
     var serialized = JSON.stringify(envelope);
+    // doPost holds the script lock for the complete backup request, so this freshness check and upsert are serialized.
     assertDailyBackupIsFresh(backupFolder, shopId, dayKey, envelope._meta.exportedAt, envelope._meta.backupId);
     var file = upsertDailyFile(backupFolder, fileName, serialized);
     if (shopFolder.getName() !== 'Shop_' + partition + ' - ' + sanitizeDriveName(shopName)) {
@@ -1002,6 +1004,7 @@ function backupStateToDrive(contents, shopId) {
       kind: contents.kind === 'auto' ? 'auto' : 'manual'
     };
     var manifestText = JSON.stringify(manifest);
+    // doPost holds the script lock for the complete backup request, so this freshness check and upsert are serialized.
     assertDailyBackupIsFresh(backupFolder, shopId, dayKey, manifest.exportedAt, manifest.backupId);
     var manifestFile = upsertDailyFile(backupFolder, manifestName, manifestText);
     if (shopFolder.getName() !== 'Shop_' + partition + ' - ' + sanitizeDriveName(shopName)) {
@@ -1022,6 +1025,7 @@ function backupStateToDrive(contents, shopId) {
     state: state
   };
   var legacySerialized = JSON.stringify(legacyEnvelope);
+  // doPost holds the script lock for the complete backup request, so this freshness check and upsert are serialized.
   assertDailyBackupIsFresh(backupFolder, shopId, dayKey, legacyEnvelope._meta.exportedAt, legacyEnvelope._meta.backupId);
   var legacyFile = upsertDailyFile(backupFolder, legacyName, legacySerialized);
   if (shopFolder.getName() !== 'Shop_' + partition + ' - ' + sanitizeDriveName(shopName)) {
@@ -1203,7 +1207,13 @@ function findCommittedBackupArtifact(shopId, backupId, exportedAt, dayKey, partN
   if (!backupFolder) return null;
 
   if (safePartName) {
-    if (safePartName.indexOf(expectedPrefix + '.part') !== 0) return null;
+    var partSuffix = safePartName.slice(expectedPrefix.length);
+    // Accept both legacy part names and attempt-isolated multipart names.
+    // The upload ID is generated per request to prevent concurrent PCs from
+    // overwriting chunks, while the final manifest still references exact names.
+    if (safePartName.indexOf(expectedPrefix) !== 0
+        || (!/^\.part\d{3}$/.test(partSuffix)
+          && !/^\.upload-[A-Za-z0-9._:-]{1,100}\.part\d{3}$/.test(partSuffix))) return null;
     var part = findMultipartPart(backupFolder, safePartName, safeBackupId);
     return part ? { fileId: part.getId(), fileName: part.getName(), backupId: safeBackupId, shopId: normalizedShopId, shopPartition: partition, multipartPart: true } : null;
   }
