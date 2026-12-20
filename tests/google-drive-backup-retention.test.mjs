@@ -38,3 +38,18 @@ test('a successful backup does not delete earlier same-day restore points', () =
   const body = script.slice(start, end);
   assert.ok(!body.includes('trashDailyBackupSet('));
 });
+
+test('concurrent same-day multipart uploads use unique per-attempt chunk filenames', () => {
+  assert.match(client, /const uploadId = makeRequestId\(\)/);
+  assert.match(client, /\.upload-\$\{uploadId\}\.part/);
+  assert.match(script, /function upsertMultipartPart\(/);
+  assert.match(script, /findMultipartPart\(backupFolder, partNames\[i\], contents\.backupId\)/);
+});
+
+test('daily artifact commits are serialized and older same-day retries cannot overwrite newer backups', () => {
+  assert.match(script, /function upsertFreshDailyBackupFile\(/);
+  assert.match(script, /LockService\.getScriptLock\(\)/);
+  assert.match(script, /assertDailyBackupIsFresh\(folder, shopId, dayKey, exportedAt, backupId\)/);
+  assert.match(script, /latest\.exportedAtMillis > incomingMillis/);
+  assert.doesNotMatch(script, /latest\.backupId && String\(latest\.backupId\) === String\(incomingBackupId \|\| ''\)\) return/);
+});
