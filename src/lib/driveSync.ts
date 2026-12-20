@@ -935,7 +935,7 @@ export async function fetchLatestGoogleBackup(timeoutMs = 30000): Promise<Latest
         partUrl.searchParams.set('apiKey', BACKUP_API_KEY);
         partUrl.searchParams.set('backupId', manifest.backupId);
         partUrl.searchParams.set('partName', manifest.partNames[index]);
-        const part = await getJsonp<{ ok?: boolean; chunk?: unknown; message?: string }>(partUrl, 30000);
+        const part = await getJsonp<{ ok?: boolean; status?: string; chunk?: unknown; message?: string }>(partUrl, 30000);
         if (!part || part.ok !== true || typeof part.chunk !== 'string') {
           const partMessage = String(part?.message || '');
           throw new Error(part?.status === 'unauthorized'
