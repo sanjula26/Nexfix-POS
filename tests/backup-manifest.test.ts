@@ -84,6 +84,22 @@ test('Google Apps Script diagnostics responds through the renderer JSONP callbac
 });
 
 
+test('Google Apps Script restore errors use JSONP for the renderer callback', () => {
+  const source = readFileSync(new URL('../google-apps-script/Code.gs', import.meta.url), 'utf8');
+  for (const action of ['getLatestBackup', 'getBackupPart', 'hasBackupPart', 'verifyBackup', 'verifyRecentBackup']) {
+    const start = source.indexOf(`if (p.action === '${action}')`);
+    assert.ok(start >= 0, `${action} handler must exist`);
+    const next = source.indexOf("\n  if (p.action ===", start + 1);
+    const handler = source.slice(start, next < 0 ? undefined : next);
+    assert.match(handler, /jsonpOrJson\(unauthorized\('Unauthorized: API key mismatch'\),\s*p\.callback\)/,
+      `${action} API-key errors must reach JSONP clients`);
+    if (['getLatestBackup', 'getBackupPart'].includes(action)) {
+      assert.match(handler, /jsonpOrJson\(unauthorized\('Unauthorized'\),\s*p\.callback\)/,
+        `${action} shop-proof errors must reach JSONP clients`);
+    }
+  }
+});
+
 test('Google Drive client and Apps Script deployment versions stay aligned', () => {
   const server = readFileSync(new URL('../google-apps-script/Code.gs', import.meta.url), 'utf8');
   const client = readFileSync(new URL('../src/lib/driveSync.ts', import.meta.url), 'utf8');
