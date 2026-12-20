@@ -78,6 +78,7 @@ Deno.serve(async (req) => {
     const metadataKey = `${prefix}metadata.json`;
     const metadataObject = await r2.send(new GetObjectCommand({ Bucket: R2_BUCKET, Key: metadataKey }));
     if (!metadataObject.Body) return json({ ok: false, error: "No private candidate exists for this commit SHA" }, 404);
+    if (Number(metadataObject.ContentLength || 0) > 16 * 1024) return json({ ok: false, error: "Candidate metadata exceeds the size limit" }, 502);
     const metadataText = await metadataObject.Body.transformToString();
     let metadata: Record<string, unknown>;
     try {
