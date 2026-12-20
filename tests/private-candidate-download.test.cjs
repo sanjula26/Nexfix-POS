@@ -28,6 +28,8 @@ test('candidate download endpoint authenticates one registered, active shop-admi
   assert.doesNotMatch(source, /channel.*latest|win32\/latest/);
   assert.match(source, /renderCandidateDownloadPage/);
   assert.match(source, /Content-Security-Policy/);
+  assert.match(source, /Access-Control-Allow-Origin": "https:\/\/ocmzgamnehwbkuwkjdrr\.supabase\.co/);
+  assert.doesNotMatch(source, /Access-Control-Allow-Origin": "\*"/);
 });
 
 test('OTP download page uses existing accounts and keeps bearer session in memory only', () => {
