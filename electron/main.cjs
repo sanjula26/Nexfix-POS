@@ -208,6 +208,11 @@ async function downloadPrivateCandidate(commitSha){
   const expectedHash=String(manifest.sha512||'').trim();
   if(!Number.isSafeInteger(expectedSize)||expectedSize<=0)throw new Error('Candidate installer size is invalid.');
   if(!/^[a-f0-9]{128}$/i.test(expectedHash)&&!/^[A-Za-z0-9+/]{86}==$/.test(expectedHash))throw new Error('Candidate SHA-512 metadata is invalid.');
+  let downloadUrl;
+  try{downloadUrl=new URL(manifest.url);}catch{throw new Error('Private candidate download URL is invalid.');}
+  if(downloadUrl.protocol!=='https:'||!/^[a-f0-9]{32}\\.r2\\.cloudflarestorage\\.com$/i.test(downloadUrl.hostname)||downloadUrl.username||downloadUrl.password){
+    throw new Error('Private candidate download URL is not an approved Cloudflare R2 address.');
+  }
   const safeName=path.basename(String(manifest.name||'Nexfix-POS-candidate.exe')).replace(/[^A-Za-z0-9._-]/g,'_');
   const win=getMainWindow();
   const chosen=await dialog.showSaveDialog(win||undefined,{title:'Save private Nexfix candidate installer',defaultPath:safeName,buttonLabel:'Save candidate EXE',filters:[{name:'Windows installer',extensions:['exe']}]});
@@ -215,7 +220,7 @@ async function downloadPrivateCandidate(commitSha){
   const targetPath=path.resolve(chosen.filePath);
   const tempPath=targetPath+'.partial-'+process.pid+'-'+crypto.randomUUID();
   const backupPath=targetPath+'.previous-'+process.pid+'-'+crypto.randomUUID();
-  const response=await fetch(manifest.url);
+  const response=await fetch(downloadUrl.toString(),{redirect:'error'});
   if(!response.ok||!response.body)throw new Error('Private candidate download failed (HTTP '+response.status+').');
   const contentLength=Number(response.headers.get('content-length')||0);
   if(contentLength&&contentLength!==expectedSize)throw new Error('Candidate Content-Length mismatch.');
@@ -252,7 +257,7 @@ async function downloadPrivateCandidate(commitSha){
   try{
     if(fs.existsSync(targetPath)){await fs.promises.rename(targetPath,backupPath);movedExisting=true;}
     await fs.promises.rename(tempPath,targetPath);
-    if(movedExisting)await fs.promises.rm(backupPath,{force:true});
+    if(movedExisting){try{await fs.promises.rm(backupPath,{force:true});}catch{}}
   }catch(error){
     try{if(movedExisting&&!fs.existsSync(targetPath))await fs.promises.rename(backupPath,targetPath);}catch{}
     try{await fs.promises.rm(tempPath,{force:true});}catch{}
