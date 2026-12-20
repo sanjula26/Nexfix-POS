@@ -388,7 +388,7 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
   const sensitiveAdminResolverRef = useRef<((ok: boolean) => void) | null>(null);
   const [ready, setReady] = useState(!idbAvailable()); // true immediately if no IDB
   const [connectivity, setConnectivity] = useState<Connectivity>(() => getConnectivity());
-  const [backupMeta, setBackupMeta] = useState<BackupMeta>({ autoBackupHours: 6, backupCount: 0 });
+  const [backupMeta, setBackupMeta] = useState<BackupMeta>({ autoBackupHours: 24, backupCount: 0 });
   const [pendingQueueCount, setPendingQueueCount] = useState(0);
   const stateRef = useRef(state);
   stateRef.current = state;
