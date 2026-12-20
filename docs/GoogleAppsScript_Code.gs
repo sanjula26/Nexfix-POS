@@ -1567,7 +1567,7 @@ function doGet(e) {
   }
 
   if (p.action === 'verifyBackup') {
-    try { requireBackupApiKey(p.apiKey); } catch (authError) { return json(unauthorized('Unauthorized: API key mismatch')); }
+    try { requireBackupApiKey(p.apiKey); } catch (authError) { return jsonpOrJson(unauthorized('Unauthorized: API key mismatch'), p.callback); }
     try {
       var verifyShopId = normalizeShopId(p.shopId);
       var verifyRequestId = validateRequestId(p.requestId);
@@ -1583,12 +1583,12 @@ function doGet(e) {
       }
       return json(verifyResult);
     } catch (verifyError) {
-      return json(fail(verifyError));
+      return jsonpOrJson(fail(verifyError), p.callback);
     }
   }
 
   if (p.action === 'verifyRecentBackup') {
-    try { requireBackupApiKey(p.apiKey); } catch (authError) { return json(unauthorized('Unauthorized: API key mismatch')); }
+    try { requireBackupApiKey(p.apiKey); } catch (authError) { return jsonpOrJson(unauthorized('Unauthorized: API key mismatch'), p.callback); }
     try {
       var recentShopId = normalizeShopId(p.shopId);
       var recentRequestId = validateRequestId(p.requestId);
@@ -1604,19 +1604,19 @@ function doGet(e) {
       }
       return json(recentResult);
     } catch (recentError) {
-      return json(fail(recentError));
+      return jsonpOrJson(fail(recentError), p.callback);
     }
   }
 
   if (p.action === 'getLatestBackup') {
-    try { requireBackupApiKey(p.apiKey); } catch (authError) { return json(unauthorized('Unauthorized: API key mismatch')); }
+    try { requireBackupApiKey(p.apiKey); } catch (authError) { return jsonpOrJson(unauthorized('Unauthorized: API key mismatch'), p.callback); }
     var shopId;
     try {
       shopId = normalizeShopId(p.shopId);
       validateRequestId(p.requestId);
       validateShopProof(p.shopProof);
       authorizeShopAccess(shopId, p.shopProof, false);
-    } catch (err) { return json(unauthorized('Unauthorized')); }
+    } catch (err) { return jsonpOrJson(unauthorized('Unauthorized'), p.callback); }
     var result = ok({ action: 'getLatestBackup', backup: latestBackup(null, shopId) });
     var callback = String(p.callback || '').trim();
     if (callback && /^__nexfixGoogleBackup_[0-9]+_[A-Za-z0-9]+$/.test(callback)) {
@@ -1626,14 +1626,14 @@ function doGet(e) {
   }
 
   if (p.action === 'hasBackupPart') {
-    try { requireBackupApiKey(p.apiKey); } catch (authError) { return json(unauthorized('Unauthorized: API key mismatch')); }
+    try { requireBackupApiKey(p.apiKey); } catch (authError) { return jsonpOrJson(unauthorized('Unauthorized: API key mismatch'), p.callback); }
     var existsShopId;
     try {
       existsShopId = normalizeShopId(p.shopId);
       validateRequestId(p.requestId);
       validateShopProof(p.shopProof);
       authorizeShopAccess(existsShopId, p.shopProof, false);
-    } catch (err) { return json(unauthorized('Unauthorized')); }
+    } catch (err) { return jsonpOrJson(unauthorized('Unauthorized'), p.callback); }
     var exists = hasBackupPart(existsShopId, p.backupId, p.partName);
     var existsResponse = exists
       ? ok({ action: 'hasBackupPart', exists: true, size: exists.size, backupId: exists.backupId, partName: exists.partName, shopPartition: exists.shopPartition })
@@ -1646,14 +1646,14 @@ function doGet(e) {
   }
 
   if (p.action === 'getBackupPart') {
-    try { requireBackupApiKey(p.apiKey); } catch (authError) { return json(unauthorized('Unauthorized: API key mismatch')); }
+    try { requireBackupApiKey(p.apiKey); } catch (authError) { return jsonpOrJson(unauthorized('Unauthorized: API key mismatch'), p.callback); }
     var partShopId;
     try {
       partShopId = normalizeShopId(p.shopId);
       validateRequestId(p.requestId);
       validateShopProof(p.shopProof);
       authorizeShopAccess(partShopId, p.shopProof, false);
-    } catch (err) { return json(unauthorized('Unauthorized')); }
+    } catch (err) { return jsonpOrJson(unauthorized('Unauthorized'), p.callback); }
     var partResult = getBackupPart(partShopId, p.backupId, p.partName);
     var partResponse = partResult ? ok({ action: 'getBackupPart', chunk: partResult.chunk, shopPartition: partResult.shopPartition, backupId: partResult.backupId, partName: partResult.partName }) : { ok: false, status: 'error', version: VERSION, message: 'Backup part not found' };
     var partCallback = String(p.callback || '').trim();
