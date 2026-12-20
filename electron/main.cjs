@@ -676,30 +676,20 @@ ipcMain.handle('app:copy-text',(event,text)=>{if(!isTrustedRenderer(event))retur
 ipcMain.handle('app:open-external',async(event,url)=>{if(!isTrustedRenderer(event))return false;try{const parsed=new URL(url);if(parsed.protocol!=='https:')return false;await shell.openExternal(parsed.toString());return true;}catch{return false;}});
 let exitBackupPending=false;
 let allowQuit=false;
-let exitBackupTimer=null;
 const requestExitWithBackup=()=>{
-  if(allowQuit)return;
+  if(allowQuit || exitBackupPending)return;
   const win=BrowserWindow.getAllWindows()[0];
-  if(!win){
-    allowQuit=true;
-    app.quit();
-    return;
-  }
-  if(exitBackupPending)return;
+  // Fail closed: without a live renderer there is no way to confirm Cloud
+  // and Drive backups. Never turn a missing window into an unconditional quit.
+  if(!win || win.isDestroyed())return;
   exitBackupPending=true;
   win.webContents.send('app:exit-request');
-  exitBackupTimer=setTimeout(()=>{
-    exitBackupPending=false;
-    allowQuit=true;
-    app.quit();
-  },5000);
 };
 ipcMain.handle('app:exit',(event)=>{ if(!isTrustedRenderer(event)) return false; requestExitWithBackup(); return true; });
-ipcMain.handle('app:exit-ready',(event)=>{
-  if(!isTrustedRenderer(event)) return false;
-  if(exitBackupTimer)clearTimeout(exitBackupTimer);
-  exitBackupTimer=null;
+ipcMain.handle('app:exit-ready',(event,backupConfirmed)=>{
+  if(!isTrustedRenderer(event) || !exitBackupPending) return false;
   exitBackupPending=false;
+  if(backupConfirmed !== true)return true;
   allowQuit=true;
   app.quit();
   return true;
