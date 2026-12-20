@@ -658,6 +658,7 @@ export default function AppLayout() {
     return desktop.onExitRequest(() => {
       void (async () => {
         let backupConfirmed = false;
+        let exitInputLocked = false;
         let failure = 'POS exit was cancelled because backup could not be confirmed.';
         try {
           if (!ready) throw new Error('POS data is still loading from local storage. Wait until the POS is ready, then retry Exit.');
@@ -694,6 +695,10 @@ export default function AppLayout() {
           // A write during the Drive upload means the uploaded point-in-time
           // artifact is no longer the latest local state. Do not close; the next
           // Exit retry will update the same daily artifact with the newer state.
+          // Freeze the final handoff window so a new click cannot land after
+          // the last snapshot check but before Electron accepts the quit.
+          document.documentElement.inert = true;
+          exitInputLocked = true;
           const afterDriveSnapshot = await flushLocalPersistence();
           if (!afterDriveSnapshot || afterDriveSnapshot !== exitSnapshot) {
             throw new Error('POS data changed while Google Drive backup was running. The POS is still open; retry Exit to back up the latest changes.');
@@ -712,6 +717,7 @@ export default function AppLayout() {
               : 'POS exit confirmation failed. Keep the POS open and retry Exit.';
             try { await desktop.cancelExitBackup?.(); } catch { /* main process may already be unavailable */ }
           }
+          if (exitInputLocked && !backupConfirmed) document.documentElement.inert = false;
           if (!backupConfirmed) window.alert(failure);
         }
       })();
