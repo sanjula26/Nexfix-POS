@@ -1,6 +1,5 @@
 /* Candidate-only private installer lookup. This endpoint never reads active release metadata or falls back to latest. */
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
-import { renderCandidateDownloadPage } from "./page.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { S3Client, GetObjectCommand, HeadObjectCommand } from "npm:@aws-sdk/client-s3@3.901.0";
 import { getSignedUrl } from "npm:@aws-sdk/s3-request-presigner@3.901.0";
@@ -42,16 +41,7 @@ Deno.serve(async (req) => {
   try {
     const url = new URL(req.url);
     if (!url.searchParams.has("sha")) {
-      return new Response(renderCandidateDownloadPage(), {
-        headers: {
-          "Content-Type": "text/html; charset=utf-8",
-          "Cache-Control": "no-store, no-cache, must-revalidate",
-          "Pragma": "no-cache",
-          "Referrer-Policy": "no-referrer",
-          "X-Content-Type-Options": "nosniff",
-          "Content-Security-Policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src https://ocmzgamnehwbkuwkjdrr.supabase.co; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; object-src 'none'",
-        },
-      });
+      return Response.redirect("https://sanjula26.github.io/Nexfix-POS-Public/candidate-download/", 302);
     }
     const sha = (url.searchParams.get("sha") || "").trim().toLowerCase();
     if (!isSha(sha)) return json({ ok: false, error: "A full 40-character candidate commit SHA is required" }, 400);
