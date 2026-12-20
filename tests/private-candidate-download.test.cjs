@@ -35,7 +35,7 @@ test('OTP download page uses existing accounts and keeps bearer session in memor
   assert.match(page, /create_user:false/);
   assert.match(page, /type:"email"/);
   assert.match(page, /accessToken=session\.access_token/);
-  assert.match(page, /Authorization:"Bearer "\+accessToken/);
+  assert.match(page, /"Authorization":"Bearer "\+accessToken/);
   assert.match(page, /x-nexfix-device/);
   assert.match(page, /endsWith\("\.r2\.cloudflarestorage\.com"\)/);
   assert.doesNotMatch(page, /localStorage|sessionStorage|document\.cookie/);
