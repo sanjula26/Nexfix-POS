@@ -625,8 +625,13 @@ export async function backupStateToGoogle(state: unknown, kind: 'manual' | 'auto
     const envelope = await encryptBackupState(safeState, shopId, kind, exportedAt);
     const serialized = JSON.stringify(envelope);
     const totalBytes = utf8Bytes(serialized);
-    const backupId = makeBackupId();
     const dayKey = getDayKey();
+    // One shop-scoped encrypted auto-backup artifact per local calendar day.
+    // Retries and repeated exits update the same Drive file instead of creating
+    // duplicate daily restore points. Manual exports remain independent.
+    const backupId = kind === 'auto'
+      ? `AUTO-${(await sha256Hex(shopId)).slice(0, 24)}-${dayKey}`
+      : makeBackupId();
     const businessRecord = safeState && typeof safeState === 'object' && !Array.isArray(safeState) ? safeState as Record<string, unknown> : {};
     const settings = businessRecord.settings && typeof businessRecord.settings === 'object' && !Array.isArray(businessRecord.settings)
       ? businessRecord.settings as Record<string, unknown>
