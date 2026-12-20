@@ -135,7 +135,7 @@ jobs:
           grep -q "validateRequestId(p.requestId)" "$file"
           grep -q "validateShopProof(p.shopProof)" "$file"
           grep -q "Encrypted backup uploads are required" "$file"
-          grep -q "return json(unauthorized('Unauthorized'))" "$file"
+          grep -q "return jsonpOrJson(unauthorized('Unauthorized'), p.callback)" "$file"
           if grep -q 'SUPABASE_URL_PROPERTY\|SUPABASE_ANON_KEY_PROPERTY\|authenticateUser' "$file"; then
             echo 'Direct Google backup must not depend on Supabase authentication.'
             exit 1
