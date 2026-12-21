@@ -23,7 +23,7 @@ import { getMachineIdentity } from '../lib/machine';
 import { clearUpdaterCredentialsForRecovery, isUpdaterAuthorizationError } from '../lib/updaterErrors';
 import OwnerPhonePairingPanel from '../components/OwnerPhonePairingPanel';
 import { uid } from '../lib/utils';
-import { idbGetMetaValue, idbDeleteMetaValue, idbListQueue } from '../lib/db';
+import { idbGetMetaValue, idbDeleteMetaValue, idbPutMetaValue, idbListQueue } from '../lib/db';
 import { isValidReceiptLogoDataUrl } from '../lib/receiptBranding';
 
 export default function Settings() {
@@ -843,6 +843,8 @@ export default function Settings() {
           restoreInput = validateBackup(decrypted) ? decrypted : { __nexfixCloudSafe: true, state: decrypted };
         }
 
+        const restoreHoldSaved = await idbPutMetaValue('recovery_queue_hold', true);
+        if (!restoreHoldSaved) throw new Error('Could not pause Cloud sync safely. Restore was cancelled.');
         await applyBackupRestore(state, restoreInput);
       } catch (error) {
         rollbackImportedRecoveryKey(error);
@@ -875,10 +877,22 @@ export default function Settings() {
       window.setTimeout(() => window.location.reload(), 450);
     };
 
-    void importBackupFiles().catch(error => {
+    const root = typeof document !== 'undefined' ? document.documentElement : null;
+    const wasInert = root?.inert === true;
+    if (root) root.inert = true;
+    void importBackupFiles().catch(async error => {
       const message = error instanceof Error ? error.message : 'Restore failed';
       setImportMsg(message);
+      try {
+        const [hold, queue] = await Promise.all([idbGetMetaValue('recovery_queue_hold'), idbListQueue()]);
+        setRecoveredQueueHold(hold === true);
+        setRecoveredQueueCount(queue.length);
+      } catch {
+        setRecoveredQueueHold(null);
+      }
       window.setTimeout(() => setImportMsg(''), 5000);
+    }).finally(() => {
+      if (root) root.inert = wasInert;
     });
   };
 
