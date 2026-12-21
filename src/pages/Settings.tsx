@@ -23,7 +23,7 @@ import { getMachineIdentity } from '../lib/machine';
 import { clearUpdaterCredentialsForRecovery, isUpdaterAuthorizationError } from '../lib/updaterErrors';
 import OwnerPhonePairingPanel from '../components/OwnerPhonePairingPanel';
 import { uid } from '../lib/utils';
-import { idbGetMetaValue, idbDeleteMetaValue, idbPutMetaValue, idbAcknowledgeQueue, idbListQueue, idbGetMeta, idbSetMetaStrict } from '../lib/db';
+import { idbGetMetaValue, idbDeleteMetaValue, idbPutMetaValue, idbAcknowledgeQueue, idbListQueue, idbGetMeta, idbSetMetaStrict, idbUpdateMetaStrict } from '../lib/db';
 import { isValidReceiptLogoDataUrl } from '../lib/receiptBranding';
 
 export default function Settings() {
@@ -1013,12 +1013,22 @@ export default function Settings() {
         if (getCloudShopId() !== currentCloudShopId) {
           throw new Error('The selected Cloud shop changed during Admin confirmation. No shop binding was saved.');
         }
-        await idbSetMetaStrict({
-          pendingOfflineExitSnapshot: {
-            ...pending,
-            cloudShopId: currentCloudShopId,
-            lastError: undefined,
-          },
+        await idbUpdateMetaStrict(current => {
+          const latestPending = current.pendingOfflineExitSnapshot;
+          if (!latestPending || latestPending.snapshotId !== pending.snapshotId) {
+            throw new Error('The pending offline backup changed during confirmation. Review the latest backup status and retry.');
+          }
+          if (latestPending.cloudShopId && latestPending.cloudShopId !== currentCloudShopId) {
+            throw new Error('The pending backup is already bound to a different Cloud shop. Switch to that original shop.');
+          }
+          return {
+            ...current,
+            pendingOfflineExitSnapshot: {
+              ...latestPending,
+              cloudShopId: currentCloudShopId,
+              lastError: undefined,
+            },
+          };
         });
         logAudit('SAFE_EXIT_CLOUD_SHOP_BIND', 'Backup', 'Admin confirmed the original Cloud shop identity for a pending offline-exit backup.');
         await refreshBackupMeta();
