@@ -228,8 +228,10 @@ export async function idbSetMeta(patch: Partial<BackupMeta>): Promise<BackupMeta
   }
 }
 
-/** Strict metadata write used by Safe Exit: failure must prevent closing the POS. */
-export async function idbSetMetaStrict(patch: Partial<BackupMeta>): Promise<BackupMeta> {
+/** Atomically update backup metadata inside one strict IndexedDB transaction. */
+export async function idbUpdateMetaStrict(
+  update: (current: BackupMeta) => BackupMeta,
+): Promise<BackupMeta> {
   const db = await getDB();
   const tx = idbReadWriteTransaction(db, STORE_META, 'strict');
   const complete = idbTransactionComplete(tx, 'Critical backup metadata write failed');
@@ -238,11 +240,16 @@ export async function idbSetMetaStrict(patch: Partial<BackupMeta>): Promise<Back
   let next: BackupMeta = { ...DEFAULT_META };
   request.onsuccess = () => {
     const current = { ...DEFAULT_META, ...(request.result?.value || {}) } as BackupMeta;
-    next = { ...current, ...patch };
+    next = update(current);
     store.put({ key: 'backup', value: next });
   };
   await complete;
   return next;
+}
+
+/** Strict metadata patch used by Safe Exit: failure must prevent closing the POS. */
+export async function idbSetMetaStrict(patch: Partial<BackupMeta>): Promise<BackupMeta> {
+  return idbUpdateMetaStrict(current => ({ ...current, ...patch }));
 }
 
 function cloudSyncMetaKey(shopId: string, userId: string): string | null {
