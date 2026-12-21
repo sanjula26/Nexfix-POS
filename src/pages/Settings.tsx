@@ -899,7 +899,7 @@ export default function Settings() {
 
       if (importedRecoveryKey) {
         setRecoveryKeyReady(true);
-        await idbPutMetaValue('recovery_key_exported_at', new Date().toISOString());
+        await idbPutMetaValueStrict('recovery_key_exported_at', new Date().toISOString());
       }
 
       // Bind a recovered PC to the imported shop only after the restore has
@@ -1046,7 +1046,7 @@ export default function Settings() {
         setRecoveryScopeReady(true);
       }
       setRecoveryKeyReady(true);
-      await idbPutMetaValue('recovery_key_exported_at', new Date().toISOString());
+      await idbPutMetaValueStrict('recovery_key_exported_at', new Date().toISOString());
       setRecoveryKeyMsg(
         idMatch?.[1]
           ? 'Shop Backup ID + Recovery Key imported once. Future automatic and manual Google backups will reuse them without another paste.'
@@ -1500,7 +1500,7 @@ export default function Settings() {
                     if (!result.ok) { setRecoveryKeyMsg(result.error || 'Invalid Recovery Key'); return; }
                     setRecoveryKeyInput('');
                     setRecoveryKeyReady(true);
-                    await idbPutMetaValue('recovery_key_exported_at', new Date().toISOString());
+                    await idbPutMetaValueStrict('recovery_key_exported_at', new Date().toISOString());
                     setRecoveryKeyMsg('Recovery Key saved. Automatic encryption and restore are ready.');
                   }}>Use Key</button>
                 </div>
@@ -1520,7 +1520,7 @@ export default function Settings() {
                 ].join('\n');
                 const saved = await saveVerifiedDesktopFile('RECOVERY_KEY.txt', content, 'recovery-key');
                 const markerSaved = saved.ok && saved.verified
-                  ? await idbPutMetaValue('recovery_key_exported_at', new Date().toISOString())
+                  ? await idbPutMetaValueStrict('recovery_key_exported_at', new Date().toISOString())
                   : false;
                 setRecoveryKeyMsg(saved.ok && saved.verified && markerSaved
                   ? 'RECOVERY_KEY.txt saved and verified. Store it separately from the encrypted backup.'
