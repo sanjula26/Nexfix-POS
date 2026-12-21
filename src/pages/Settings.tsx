@@ -968,6 +968,7 @@ export default function Settings() {
         if (cleared) {
           setRecoveredQueueHold(false);
           setRecoveredQueueMsg('All recovered operations were accepted by Cloud. The safety hold is cleared.');
+          window.dispatchEvent(new Event('online'));
         } else {
           setRecoveredQueueHold(true);
           setRecoveredQueueMsg('The queue is clear, but the safety hold could not be cleared. Keep POS open and ask support to check local storage.');
@@ -1610,6 +1611,11 @@ export default function Settings() {
                 {backupMeta.pendingOfflineExitSnapshot.pendingCloud && backupMeta.pendingOfflineExitSnapshot.cloudShopId
                   && getCloudShopId() !== backupMeta.pendingOfflineExitSnapshot.cloudShopId
                   && <p className="text-amber-600 dark:text-amber-400 mt-1">Cloud retry is paused because this PC is connected to a different Cloud shop. Switch back to the original shop ID {backupMeta.pendingOfflineExitSnapshot.cloudShopId}.</p>}
+                {(backupMeta.pendingOfflineExitSnapshot.pendingCloud || backupMeta.pendingOfflineExitSnapshot.pendingDrive) && user?.role === 'admin'
+                  && <button type="button" className="btn btn-soft mt-2" onClick={() => {
+                    setPendingExitMsg(navigator.onLine ? 'Pending backup retry started…' : 'Internet is offline. The verified local recovery file remains safe; retries will resume when connected.');
+                    window.dispatchEvent(new Event('online'));
+                  }}>Retry pending backups now</button>}
                 {pendingExitMsg && <p className="text-[11px] font-semibold mt-2">{pendingExitMsg}</p>}
 
                 <p className="text-faint mt-1">Pending local operations: {backupMeta.pendingOfflineExitSnapshot.pendingQueueCount}</p>
