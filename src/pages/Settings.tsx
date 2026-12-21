@@ -1029,7 +1029,6 @@ export default function Settings() {
     } catch (error) {
       setGMsg(error instanceof Error ? error.message : 'Google Drive backup failed');
     } finally {
-      if (root) root.inert = wasInert;
       setGRestoreBusy(false);
     }
   };
@@ -1134,7 +1133,15 @@ export default function Settings() {
     } catch (error) {
       setGMsg(error instanceof Error ? error.message : 'Google restore failed');
       setConfirmGoogleRestore(null);
+      try {
+        const [hold, queue] = await Promise.all([idbGetMetaValue('recovery_queue_hold'), idbListQueue()]);
+        setRecoveredQueueHold(hold === true);
+        setRecoveredQueueCount(queue.length);
+      } catch {
+        setRecoveredQueueHold(null);
+      }
     } finally {
+      if (root) root.inert = wasInert;
       setGRestoreBusy(false);
     }
   };
