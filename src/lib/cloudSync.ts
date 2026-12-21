@@ -56,7 +56,7 @@ function deviceId(): string {
 
 export function getCloudShopId(): string {
   try {
-    const id = (storage()?.getItem(SHOP_KEY) || import.meta.env?.VITE_SUPABASE_SHOP_ID || '').trim();
+    const id = (storage()?.getItem(SHOP_KEY) || import.meta.env.VITE_SUPABASE_SHOP_ID || '').trim();
     return id.length <= MAX_SHOP_ID_LENGTH ? id : '';
   } catch { return ''; }
 }
