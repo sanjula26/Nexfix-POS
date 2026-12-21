@@ -35,6 +35,8 @@ async function saveVerifiedFile({ targetPath, content }, dependencies = {}) {
     handle = null;
 
     if (fileSystem.existsSync(resolved)) {
+      const existing = await fileSystem.promises.lstat(resolved);
+      if (!existing.isFile() || existing.isSymbolicLink()) throw new Error('The selected backup destination is not a regular file.');
       await fileSystem.promises.rename(resolved, previousPath);
       movedPrevious = true;
     }
