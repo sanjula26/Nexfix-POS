@@ -124,8 +124,12 @@ function hasValidQueueOperation(value: unknown): value is QueueOp {
 function hasValidRecoveryPackage(value: unknown): value is { version: 1; queue: QueueOp[] } {
   if (!hasPlainObjectShape(value) || value.version !== 1 || !hasArray(value.queue) || value.queue.length > 10000) return false;
   const ids = new Set<string>();
+  const encoder = new TextEncoder();
+  let totalBytes = 0;
   for (const operation of value.queue) {
     if (!hasValidQueueOperation(operation) || ids.has(operation.id)) return false;
+    totalBytes += encoder.encode(JSON.stringify(operation)).byteLength;
+    if (totalBytes > 64 * 1024 * 1024) return false;
     ids.add(operation.id);
   }
   return true;
