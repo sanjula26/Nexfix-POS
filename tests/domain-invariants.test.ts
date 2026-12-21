@@ -1793,3 +1793,14 @@ test('recovered queue review exposes only operation type and ID and quarantines 
   assert.ok(offlineSource.includes('blockedUnsafeInventoryDelete'),
     'queue replay must stop before the non-atomic tracked-unit deletion RPC sequence');
 });
+
+
+test('manual Recovery Key stays scoped to the local Shop Backup ID when Cloud mapping is unavailable', () => {
+  const settingsSource = readFileSync(new URL('../src/pages/Settings.tsx', import.meta.url), 'utf8');
+  assert.ok(settingsSource.includes('const localShopId = getLocalShopId();'),
+    'manual backup must retain its local Shop Backup ID as the Recovery Key scope');
+  assert.ok(settingsSource.includes('setRecoveryScope(localShopId);'),
+    'Cloud-to-Drive lookup failure must fall back to the local manual-backup scope');
+  assert.ok(settingsSource.includes('disabled={!recoveryScope || !hasRecoveryKey(recoveryScope)}'),
+    'RECOVERY_KEY.txt export must not require Cloud-to-Drive mapping readiness');
+});
