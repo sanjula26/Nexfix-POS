@@ -2,6 +2,7 @@ import 'fake-indexeddb/auto';
 import assert from 'node:assert/strict';
 import test, { after, before } from 'node:test';
 import type { POSState } from '../src/lib/types.ts';
+import { prepareRestore, rollbackRestore } from '../src/lib/restore.ts';
 import { getCloudActivityState, setCloudActivityScope, withCloudActivity } from '../src/lib/cloudActivity.ts';
 import {
   idbAcknowledgeQueue,
@@ -334,6 +335,29 @@ test('restore checkpoint can recover the previous IndexedDB state after a failed
   assert.equal(await idbLoadRestoreCheckpoint(), null);
 });
 
+
+
+test('restore rollback returns both POS state and the original pending sync queue', async () => {
+  const original = { counters: { bill: 201 } } as unknown as POSState;
+  const originalQueue = [
+    { id: 'rollback-state', ts: '2026-12-21T06:00:00.000Z', type: 'state_write' },
+    { id: 'rollback-sale', ts: '2026-12-21T06:01:00.000Z', type: 'sale_create', payload: JSON.stringify({ saleId: 'sale-201' }) },
+  ] as QueueOp[];
+  assert.equal(await idbSaveStateAndQueue(original, originalQueue), true);
+  const snapshot = await idbReadRecoverySnapshot();
+  assert.ok(snapshot);
+  await prepareRestore(snapshot.state, snapshot.queue);
+
+  const replacement = { counters: { bill: 202 } } as unknown as POSState;
+  assert.equal(await idbSaveStateAndQueue(replacement, []), true);
+  assert.equal(await rollbackRestore(), true);
+
+  const restored = await idbReadRecoverySnapshot();
+  assert.ok(restored);
+  assert.equal(restored.state.counters.bill, 201);
+  assert.deepEqual(restored.queue.map(item => item.id), ['rollback-state', 'rollback-sale']);
+  await idbClearQueue();
+});
 
 test('recovery snapshot reads state and queue together and restores both atomically', async () => {
   const original = { counters: { bill: 120 } } as unknown as POSState;
