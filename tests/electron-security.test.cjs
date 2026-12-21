@@ -24,6 +24,11 @@ const backupSource = fs.readFileSync(
   'utf8',
 );
 
+const offlineSource = fs.readFileSync(
+  path.join(__dirname, '..', 'src', 'lib', 'offline.ts'),
+  'utf8',
+);
+
 const crystalHelperSource = fs.readFileSync(
   path.join(__dirname, '..', 'crystal-helper', 'Program.cs'),
   'utf8',
@@ -81,6 +86,20 @@ test('privileged clipboard, external-open and exit IPC handlers reject untrusted
 
 
 
+
+
+test('restored branch-scoped queue writes use the currently authorized PC device', () => {
+  const replayCalls = [
+    'deviceId:getMachineIdentity().id,units:[parsed.unit]',
+    'deviceId:getMachineIdentity().id,unitId:parsed.unit.id',
+    'addInventoryUnitsAtomic({...parsed,shopId:shop.shopId,deviceId:getMachineIdentity().id})',
+    'adjustBranchStockAtomic({...parsed,shopId:shop.shopId,deviceId:getMachineIdentity().id})',
+    'deviceId: getMachineIdentity().id, purchaseId: parsed.purchaseId',
+    'deviceId:getMachineIdentity().id,repair:parsed.repair',
+  ];
+  for (const call of replayCalls) assert.ok(offlineSource.includes(call), call);
+  assert.ok(offlineSource.includes('isCurrentQueuedCloudScopeValid(parsed.cloudScope,shop)'));
+});
 
 test('manual backup encrypts the POS state and verifies native file bytes before success', () => {
   const start = backupSource.indexOf('if (wantDownload) {');
