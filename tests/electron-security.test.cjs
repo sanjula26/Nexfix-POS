@@ -29,6 +29,11 @@ const offlineSource = fs.readFileSync(
   'utf8',
 );
 
+const appLayoutSource = fs.readFileSync(
+  path.join(__dirname, '..', 'src', 'components', 'AppLayout.tsx'),
+  'utf8',
+);
+
 const crystalHelperSource = fs.readFileSync(
   path.join(__dirname, '..', 'crystal-helper', 'Program.cs'),
   'utf8',
@@ -87,6 +92,20 @@ test('privileged clipboard, external-open and exit IPC handlers reject untrusted
 
 
 
+
+
+test('offline Safe Exit requires Admin approval, a verified encrypted local snapshot, and durable Cloud/Drive outbox', () => {
+  assert.ok(appLayoutSource.includes('confirmSensitiveAdmin('));
+  assert.ok(appLayoutSource.includes('saveVerifiedBackupFile'));
+  assert.ok(appLayoutSource.includes('encryptBackupState(recoveryPackage'));
+  assert.ok(appLayoutSource.includes('saved.sha256 !== expectedHash'));
+  assert.ok(appLayoutSource.includes('saved.size !== expectedSize'));
+  assert.ok(appLayoutSource.includes('idbSetMetaStrict'));
+  assert.ok(appLayoutSource.includes('pendingOfflineExitSnapshot'));
+  assert.ok(appLayoutSource.includes('recoveryKeyExportedShopId'));
+  assert.ok(appLayoutSource.includes('beforeHash !== afterHash'));
+  assert.ok(appLayoutSource.includes('if (!backupConfirmed) window.alert(failure)'));
+});
 
 test('restored branch-scoped queue writes use the currently authorized PC device', () => {
   const replayCalls = [
