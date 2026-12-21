@@ -96,7 +96,7 @@ export async function idbSaveState(state:POSState,durability:IDBTransactionDurab
 export async function idbSaveRestoreCheckpoint(state:POSState):Promise<boolean>{
   try{
     const db=await getDB();
-    const tx=idbReadWriteTransaction(db,[STORE_STATE,STORE_QUEUE],'strict');
+    const tx=idbReadWriteTransaction(db,[STORE_STATE,STORE_QUEUE,STORE_META],'strict');
     const complete=idbTransactionComplete(tx,'Restore checkpoint failed');
     const stateStore=tx.objectStore(STORE_STATE);
     stateStore.put({key:'restore_checkpoint',version:2,value:state,updatedAt:new Date().toISOString()});
@@ -137,6 +137,9 @@ export async function idbApplyRestoreSnapshot(state:POSState,queue?:readonly Que
       const store=tx.objectStore(STORE_QUEUE);
       store.clear();
       for(const operation of queue) store.put(operation);
+      const metaStore=tx.objectStore(STORE_META);
+      if(queue.length>0) metaStore.put({key:'recovery_queue_hold',value:true,updatedAt:new Date().toISOString()});
+      else metaStore.delete('recovery_queue_hold');
     }
     const stateStore=tx.objectStore(STORE_STATE);
     stateStore.delete('restore_checkpoint');
@@ -187,7 +190,7 @@ export async function idbEnqueue(op:QueueInput):Promise<boolean>{try{const db=aw
 export async function idbListQueue():Promise<QueueOp[]>{if(!idbAvailable())return[];const db=await getDB();const all=await idbReq<QueueOp[]>(db.transaction(STORE_QUEUE,'readonly').objectStore(STORE_QUEUE).getAll());return(all||[]).sort((a,b)=>a.ts.localeCompare(b.ts));}
 export async function idbAcknowledgeQueue(ids:string[]):Promise<void>{if(!ids.length)return;try{const db=await getDB();const tx=db.transaction(STORE_QUEUE,'readwrite');const store=tx.objectStore(STORE_QUEUE);for(const id of ids)store.delete(id);await idbTransactionComplete(tx,'Queue acknowledgement failed');}catch{/* best-effort cleanup */}}
 export async function idbDeleteQueue(id:string):Promise<void>{if(!id)return;try{const db=await getDB();const tx=db.transaction(STORE_QUEUE,'readwrite');tx.objectStore(STORE_QUEUE).delete(id);await idbTransactionComplete(tx,'Offline queue delete failed');}catch{/* best-effort cleanup */}}
-export async function idbClearQueue():Promise<void>{const ops=await idbListQueue();await idbAcknowledgeQueue(ops.map(op=>op.id));}
+export async function idbClearQueue():Promise<void>{const ops=await idbListQueue();await idbAcknowledgeQueue(ops.map(op=>op.id));if((await idbListQueue()).length===0)await idbDeleteMetaValue('recovery_queue_hold');}
 const DEFAULT_META:BackupMeta={autoBackupHours:24,backupCount:0};
 export async function idbGetMeta():Promise<BackupMeta>{try{const db=await getDB();const row=await idbReq<{key:string;value:BackupMeta}|undefined>(db.transaction(STORE_META,'readonly').objectStore(STORE_META).get('backup'));return{...DEFAULT_META,...(row?.value||{}),autoBackupHours:(row?.value?.autoBackupHours ?? 24) === 0 ? 0 : 24};}catch{return{...DEFAULT_META};}}
 export async function idbSetMeta(patch:Partial<BackupMeta>):Promise<BackupMeta>{const current=await idbGetMeta();const next={...current,...patch};try{const db=await getDB();const tx=db.transaction(STORE_META,'readwrite');tx.objectStore(STORE_META).put({key:'backup',value:next});await idbTransactionComplete(tx,'Backup metadata write failed');}catch{/* metadata is best-effort */}return next;}
