@@ -664,19 +664,30 @@ export default function AppLayout() {
       if (!retrySnapshot) throw new Error('The current POS state could not be verified before retrying pending backups.');
 
       if (pendingCloud && supabase) {
-        const auth = await supabase.auth.getSession();
-        if (!auth.error && auth.data.session && getCloudShopId()) {
-          const sync = await flushCloudSyncForExit(retrySnapshot);
-          const queue = await idbListQueue();
-          if (sync.status === 'synced' && sync.pending === 0 && queue.length === 0) pendingCloud = false;
+        try {
+          const auth = await supabase.auth.getSession();
+          if (!auth.error && auth.data.session && getCloudShopId()) {
+            const sync = await flushCloudSyncForExit(retrySnapshot);
+            const queue = await idbListQueue();
+            if (sync.status === 'synced' && sync.pending === 0 && queue.length === 0) pendingCloud = false;
+            else lastError = sync.lastError || 'Cloud has not confirmed the pending offline-exit backup yet.';
+          } else {
+            lastError = auth.error?.message || 'Cloud sign-in or shop binding is not ready for the pending retry.';
+          }
+        } catch (error) {
+          lastError = error instanceof Error ? error.message : 'Cloud pending backup retry failed.';
         }
       }
 
       if (pendingDrive && isGoogleSyncEnabled() && getGoogleScriptUrl()
         && getLocalShopId() === pending.shopId && hasRecoveryKey(pending.shopId)) {
-        const drive = await downloadBackup(retrySnapshot, 'auto', { download: false, cloud: true });
-        if (drive.cloud) pendingDrive = false;
-        else lastError = drive.error || 'Google Drive has not confirmed the pending offline-exit backup yet.';
+        try {
+          const drive = await downloadBackup(retrySnapshot, 'auto', { download: false, cloud: true });
+          if (drive.cloud) pendingDrive = false;
+          else lastError = [lastError, drive.error || 'Google Drive has not confirmed the pending offline-exit backup yet.'].filter(Boolean).join(' | ');
+        } catch (error) {
+          lastError = [lastError, error instanceof Error ? error.message : 'Google Drive pending backup retry failed.'].filter(Boolean).join(' | ');
+        }
       }
 
       const afterRetrySnapshot = await flushLocalPersistence();
