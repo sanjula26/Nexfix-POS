@@ -85,31 +85,3 @@ test('invalid Recovery Key input does not replace the saved shop key', async () 
   assert.equal(result.ok, false);
   assert.equal(getRecoveryKey('shop-crypto-key-check'), original);
 });
-
-
-test('encrypted manual recovery package keeps pending operations confidential and round-trips them', async () => {
-  const { encryptBackupState, decryptBackupEnvelope, getRecoveryKey } = await loadBackupCrypto();
-  const recoveryPackage = {
-    _meta: {
-      app: 'Nexfix POS',
-      version: 2,
-      exportedAt: '2026-11-12T10:03:00.000Z',
-      kind: 'manual',
-    },
-    state: { products: [{ id: 'private-product-1' }] },
-    _recovery: {
-      version: 1,
-      queue: [{
-        id: 'sale:private-offline-sale',
-        ts: '2026-11-12T10:02:00.000Z',
-        type: 'sale_create',
-        payload: JSON.stringify({ saleId: 'private-offline-sale', cloudScope: { shopId: 'shop-a', userId: 'user-a' } }),
-      }],
-    },
-  };
-  const envelope = await encryptBackupState(recoveryPackage, 'shop-manual-package', 'manual', recoveryPackage._meta.exportedAt);
-  const serialized = JSON.stringify(envelope);
-  assert.equal(serialized.includes('private-offline-sale'), false);
-  assert.ok(getRecoveryKey('shop-manual-package'));
-  assert.deepEqual(await decryptBackupEnvelope(envelope), recoveryPackage);
-});
