@@ -44,9 +44,16 @@ export async function downloadBackup(state: POSState, kind: 'manual' | 'auto' = 
     try {
       const shopId = getLocalShopId();
       if (!shopId) throw new Error('Shop Backup ID is not available. Manual backup was stopped.');
+      if (!idbAvailable()) throw new Error('IndexedDB is not available. The full local recovery package could not be read.');
+      const pendingQueue = await idbListQueue();
+      const recoveryPackage: BackupEnvelope = {
+        ...payload,
+        _recovery: { version: 1, queue: pendingQueue },
+      };
       // Manual exports use the same shop-scoped AES-256-GCM Recovery Key as
-      // Drive backups. The native desktop writer confirms bytes after read-back.
-      const encrypted = await encryptBackupState(payload, shopId, kind, exportedAt);
+      // Drive backups. Pending offline business operations are preserved with
+      // their original IDs and Cloud scope so normal guarded sync can resume.
+      const encrypted = await encryptBackupState(recoveryPackage, shopId, kind, exportedAt);
       const saved = await saveVerifiedDesktopFile(buildBackupFilename('nexfix-backup'), JSON.stringify(encrypted, null, 2));
       if (!saved.ok || saved.verified !== true) {
         throw new Error(saved.error || 'Encrypted backup was not saved and verified.');
