@@ -44,7 +44,6 @@ test('OTP download page uses existing accounts and keeps bearer session in memor
   assert.doesNotMatch(page, /passwordInput|passwordField|type="password"/);
 });
 
-
 test('static candidate OTP page is deployed separately and keeps auth tokens in memory only', () => {
   const page = read('apps/candidate-download/index.html');
   const pagesWorkflow = read('.github/workflows/github-pages.yml');
@@ -73,55 +72,6 @@ test('candidate workflow is manual, explicitly confirmed, allowlisted, and write
   assert.ok(workflow.includes("sourceSha -notmatch '^[a-f0-9]{40}$'"));
   assert.ok(workflow.includes('"SOURCE_SHA=$sourceSha"'));
   assert.ok(workflow.includes('$env:SOURCE_SHA'));
-  assert.match(workflow, /candidates\/\$env:SOURCE_SHA/);
-  assert.match(workflow, /metadata\.json/);
-  assert.match(workflow, /installerSha512/);
-  assert.match(workflow, /head-object/);
-  assert.match(workflow, /refusing to overwrite an immutable candidate/i);
-  assert.doesNotMatch(workflow, /SUPABASE_SERVICE_ROLE_KEY/);
-  assert.doesNotMatch(workflow, /publish_desktop_release|desktop_releases/);
-  assert.doesNotMatch(workflow, /win32\/latest|retain-private-r2-installers|git tag|gh release/);
-  assert.doesNotMatch(workflow, /upload-artifact/);
-});
-
-test('Electron candidate handoff saves to a user-selected path and verifies size plus SHA-512 without installing', () => {
-  const main = read('electron/main.cjs');
-  const preload = read('electron/preload.cjs');
-  const start = main.indexOf('async function downloadPrivateCandidate(commitSha)');
-  const end = main.indexOf('function setupAutoUpdater()', start);
-  assert.ok(start >= 0 && end > start, 'candidate downloader function must exist');
-  const candidate = main.slice(start, end);
-  assert.match(candidate, /dialog\.showSaveDialog/);
-  assert.match(candidate, /writeBufferFully/);
-  assert.match(candidate, /\\.r2\\.cloudflarestorage\\.com/);
-  assert.match(candidate, /redirect:'error'/);
-  assert.match(candidate, /createHash\('sha512'\)/);
-  assert.match(candidate, /total!==expectedSize/);
-  assert.match(candidate, /digest\.toString\('hex'\)/);
-  assert.match(candidate, /digest\.toString\('base64'\)/);
-  assert.match(candidate, /fs\.promises\.rename/);
-  assert.doesNotMatch(candidate, /spawn\(|app\.quit\(|handoffDownloadedInstaller/);
-  assert.match(main, /update:downloadCandidate/);
-  assert.match(preload, /downloadPrivateCandidate:.*update:downloadCandidate/);
-});
-
-test('Settings limits candidate download to Admin and explains that it is not installed', () => {
-  const settings = read('src/pages/Settings.tsx');
-  assert.match(settings, /user\?\.role !== 'admin'/);
-  assert.match(settings, /\^\[a-f0-9\]\{40\}\$/);
-  assert.match(settings, /confirmSensitiveAdmin\('download a private Windows candidate installer'\)/);
-  assert.match(settings, /downloadPrivateCandidate\?\./);
-  assert.match(settings, /It is never installed/);
-  assert.match(settings, /It was NOT installed/);
-});
-
-test('Supabase candidate function explicitly uses custom device-token authentication', () => {
-  const config = read('supabase/config.toml');
-  assert.match(config, /\[functions\.desktop-candidate-download\]\s+verify_jwt = false/);
-});
-/);
-  assert.match(workflow, /SOURCE_SHA=\$sourceSha/);
-  assert.match(workflow, /\$env:SOURCE_SHA/);
   assert.match(workflow, /candidates\/\$env:SOURCE_SHA/);
   assert.match(workflow, /metadata\.json/);
   assert.match(workflow, /installerSha512/);
