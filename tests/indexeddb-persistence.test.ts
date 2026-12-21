@@ -2,6 +2,7 @@ import 'fake-indexeddb/auto';
 import assert from 'node:assert/strict';
 import test, { after, before } from 'node:test';
 import type { POSState } from '../src/lib/types.ts';
+import { getMissingOfflineSaleQueueIds } from '../src/lib/offlineQueueReconciliation.ts';
 import { flushSyncQueue, queueWrite } from '../src/lib/offline.ts';
 import { syncNormalizedCatalog } from '../src/lib/cloudSync.ts';
 
