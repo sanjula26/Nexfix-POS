@@ -5,7 +5,7 @@ name: Windows Desktop Build (No Publish)
 on:
   workflow_dispatch:
   pull_request:
-    branches: [main]
+    branches: [main, feat/manual-backup-queue-recovery-mainline-20261221]
     paths:
       - 'src/**'
       - 'electron/**'
