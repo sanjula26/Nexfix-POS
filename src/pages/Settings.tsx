@@ -1530,7 +1530,28 @@ export default function Settings() {
             <p className="text-[11px] text-faint mt-3">{recoveryKeyReady ? 'Encrypted backups are ready for this shop on this device.' : 'The Recovery Key will be generated automatically when the first encrypted backup is created.'}</p>
           </div>
 
-          <div className="card p-6 border border-violet-500/20">
+          <div className="card p-6 border border-sky-500/20">
+             <h3 className="font-bold text-ink flex items-center gap-2 mb-2"><span className="w-8 h-8 rounded-lg bg-sky-500/10 text-sky-600 flex items-center justify-center"><Database size={15} /></span>Local Safe Exit Recovery Folder</h3>
+             <p className="text-xs text-faint mb-3">If Cloud or Google Drive is unavailable, Safe Exit creates an encrypted local recovery file and verifies it before allowing an Admin-confirmed close. Choose a separate drive or external USB folder here.</p>
+             <div className="rounded-xl border border-line bg-raised px-3.5 py-3">
+               <div className="text-[10px] font-bold uppercase tracking-wide text-faint mb-1">Configured folder</div>
+               <div className="font-mono text-xs break-all text-ink">{safeExitFolder.folderPath || 'Not configured — internal AppData fallback will be used.'}</div>
+               {safeExitFolder.available && safeExitFolder.sameVolume === false && <p className="text-[11px] text-emerald-600 mt-2">Folder is on a different drive from the POS application. Keep an external drive connected during Safe Exit.</p>}
+               {safeExitFolder.available && safeExitFolder.sameVolume === true && <p className="text-[11px] text-amber-600 mt-2">This folder is on the same drive as the POS application. Another drive or external USB is safer.</p>}
+               {!safeExitFolder.available && <p className="text-[11px] text-amber-600 mt-2">No usable separate folder is available. Safe Exit will use an internal AppData fallback and clearly warn that it is on the same drive.</p>}
+             </div>
+             <button type="button" className="btn btn-soft mt-3" onClick={() => { void chooseLocalSafeExitFolder(); }}>Choose local recovery folder</button>
+             {safeExitFolderMsg && <p className={`text-[12px] font-medium mt-2 ${/could not|failed|error/i.test(safeExitFolderMsg) ? 'text-rose-500' : 'text-emerald-600'}`}>{safeExitFolderMsg}</p>}
+             {pendingSafeExitBackup && <div className="mt-4 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-3">
+               <div className="text-[12px] font-bold text-amber-700 dark:text-amber-300">Local recovery saved — Cloud / Drive retry pending</div>
+               <div className="mt-1 text-[11px] text-faint break-all">{pendingSafeExitBackup.fileName}</div>
+               <div className="mt-1 text-[11px] text-faint">Pending operations: {pendingSafeExitBackup.queueCount} · Saved: {new Date(pendingSafeExitBackup.createdAt).toLocaleString()}</div>
+               {pendingSafeExitBackup.lastError && <div className="mt-2 text-[11px] text-amber-700 dark:text-amber-300">{pendingSafeExitBackup.lastError}</div>}
+               <p className="mt-2 text-[11px] text-faint">Nexfix retries after internet returns and the recovered queue has passed Admin review. Do not delete this file or its RECOVERY_KEY.txt.</p>
+             </div>}
+           </div>
+
+           <div className="card p-6 border border-violet-500/20">
             <h3 className="font-bold text-ink flex items-center gap-2 mb-2"><span className="w-8 h-8 rounded-lg bg-violet-500/10 text-violet-500 flex items-center justify-center"><Cloud size={15} /></span>Shop Backup Identity</h3>
             <p className="text-xs text-faint mb-4">This ID selects the isolated Google Drive backup partition for this shop. Keep it safe if the same shop needs to use another browser or PC.</p>
             <Field label="Current Shop Backup ID" hint="Read-only">
