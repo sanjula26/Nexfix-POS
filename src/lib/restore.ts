@@ -1,6 +1,6 @@
 import type { POSState } from './types';
 import type { QueueOp } from './db';
-import { idbClearRestoreCheckpoint, idbLoadRestoreCheckpoint, idbLoadRestoreQueueCheckpoint, idbListQueue, idbReplaceQueue, idbSaveRestoreCheckpoint, idbSaveState } from './db';
+import { idbClearRestoreCheckpoint, idbListQueue, idbReplaceQueue, idbRollbackRestoreCheckpoint, idbSaveRestoreCheckpoint, idbSaveState } from './db';
 import { validateBackupForRestore, type BackupEnvelope } from './backup';
 import { isCloudSafeBackup } from './driveSync';
 
@@ -33,14 +33,7 @@ export async function prepareRestore(current: POSState, queue?: QueueOp[]): Prom
 }
 
 export async function rollbackRestore(): Promise<boolean> {
-  const checkpoint = await idbLoadRestoreCheckpoint();
-  if (!checkpoint) return false;
-  const restored = await idbSaveState(checkpoint);
-  if (!restored) return false;
-  const queueCheckpoint = await idbLoadRestoreQueueCheckpoint();
-  if (queueCheckpoint === undefined) return false;
-  if (queueCheckpoint !== null && !(await idbReplaceQueue(queueCheckpoint))) return false;
-  return idbClearRestoreCheckpoint();
+  return idbRollbackRestoreCheckpoint();
 }
 
 export async function restoreBackup(input: unknown): Promise<BackupEnvelope> {
