@@ -730,20 +730,24 @@ export default function AppLayout() {
         lastError = [lastError, 'Drive shop identity changed; switch back to the original shop before retrying.'].filter(Boolean).join(' | ');
       }
 
-      if (!pendingCloud && !pendingDrive) {
-        await idbSetMetaStrict({
-          pendingOfflineExitSnapshot: undefined,
-        });
-      } else {
-        await idbSetMetaStrict({
-          pendingOfflineExitSnapshot: {
-            ...pending,
-            pendingCloud,
-            pendingDrive,
-            lastAttemptAt: new Date().toISOString(),
-            ...(lastError ? { lastError } : {}),
-          },
-        });
+      // Re-read before writing so an Admin's concurrent Cloud-shop binding
+      // or a newer Safe Exit snapshot cannot be overwritten by this retry.
+      const latestMeta = await idbGetMeta();
+      const latestPending = latestMeta.pendingOfflineExitSnapshot;
+      if (latestPending?.snapshotId === pending.snapshotId) {
+        if (!pendingCloud && !pendingDrive) {
+          await idbSetMetaStrict({ pendingOfflineExitSnapshot: undefined });
+        } else {
+          await idbSetMetaStrict({
+            pendingOfflineExitSnapshot: {
+              ...latestPending,
+              pendingCloud,
+              pendingDrive,
+              lastAttemptAt: new Date().toISOString(),
+              ...(lastError ? { lastError } : {}),
+            },
+          });
+        }
       }
       await refreshBackupMeta();
     } catch (error) {
