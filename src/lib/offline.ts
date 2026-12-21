@@ -1,6 +1,6 @@
 /** Durable connectivity helpers and local sync queue. */
 import type { InventoryUnit, Product, Purchase } from './types';
-import { idbAcknowledgeQueue, idbEnqueue, idbListQueue, idbLoadState } from './db';
+import { idbAcknowledgeQueue, idbEnqueue, idbListQueue, idbLoadState, idbGetMetaValue } from './db';
 import { getCloudActivityScope } from './cloudActivity';
 import { findUnsafeCloudRecordQueueEntry } from './cloudQueueSafety';
 import { acknowledgeCloudRecordQueue, isCloudRecordReplayScopeValid, markCloudRecordSyncRetry, notifyCloudRecordSyncChanged } from './cloudRecordSync';
@@ -124,6 +124,12 @@ export function flushSyncQueue():Promise<{flushed:number;pending:number;synced:b
   if(flushInFlight) return flushInFlight;
   flushInFlight=(async()=>{
     const ops=await idbListQueue();
+    const recoveredQueueHold = await idbGetMetaValue('recovery_queue_hold');
+    if (recoveredQueueHold === true && ops.length > 0) {
+      // Restored queue entries may already have been committed by the old PC.
+      // Keep them local until an administrator explicitly reviews and resumes.
+      return { flushed: 0, pending: ops.length, synced: false, conflict: true };
+    }
     const preflightIssue = findUnsafeCloudRecordQueueEntry(ops, getCloudActivityScope());
     if (preflightIssue) {
       if (typeof window !== 'undefined') window.setTimeout(() => window.alert(
