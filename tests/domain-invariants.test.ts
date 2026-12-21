@@ -124,6 +124,7 @@ test('offline replay re-verifies the queued Cloud scope after resolving the shop
   };
   for (const [type, write] of [
     ['inventory_unit_delete', 'deleteInventoryUnitAtomic('],
+    ['inventory_unit_delete', 'syncCatalogOnce({...state,units:[]},shop.shopId)'],
     ['inventory_units_add', 'addInventoryUnitsAtomic('],
     ['branch_stock_adjustment', 'adjustBranchStockAtomic('],
     ['branch_stock_adjustment', 'syncCatalogOnce(state,shop.shopId)'],
