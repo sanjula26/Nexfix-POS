@@ -1,6 +1,6 @@
 import { queueWrite } from './offline';
 import { runSyncNow, type SyncManagerState } from './syncManager';
-import { ensureCloudShop, syncNormalizedCatalog } from './cloudSync';
+import { ensureCloudShop, getCloudShopId, syncNormalizedCatalog } from './cloudSync';
 import { idbGetMetaValue, idbListQueue } from './db';
 import type { POSState } from './types';
 import { getExitCloudSyncPlan } from './cloudSyncExit';
