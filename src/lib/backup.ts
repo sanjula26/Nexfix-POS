@@ -6,8 +6,10 @@
 import type { POSState } from './types';
 import { idbAvailable, idbGetMeta, idbListQueue, idbSetMeta } from './db';
 import { getPendingBusinessQueueOperations } from './backupQueueGuard';
-import { downloadFile, dkey } from './utils';
-import { backupStateToGoogle, getGoogleScriptUrl, isGoogleSyncEnabled } from './driveSync';
+import { dkey } from './utils';
+import { encryptBackupState } from './backupCrypto';
+import { saveVerifiedDesktopFile } from './desktopFile';
+import { backupStateToGoogle, getGoogleScriptUrl, getLocalShopId, isGoogleSyncEnabled } from './driveSync';
 import type { BackupEnvelope } from './backupValidation';
 import { isAutomaticBackupDue } from './backupSchedule';
 export { parseBackup, validateBackup, validateBackupForRestore, type BackupEnvelope } from './backupValidation';
@@ -20,7 +22,7 @@ export function buildBackupFilename(prefix = 'nexfix-backup'): string {
 
 export interface BackupOptions { download?: boolean; cloud?: boolean; }
 
-export interface BackupResult { local: boolean; cloud: boolean; error?: string; }
+export interface BackupResult { local: boolean; cloud: boolean; verified?: boolean; size?: number; sha256?: string; error?: string; }
 
 function pendingCloudOperationMessage(count: number): string {
   return `Google Drive backup is waiting for ${count} pending Cloud operation(s). Keep this PC online and run Sync; the backup will retry after those operations are confirmed.`;
@@ -33,12 +35,29 @@ export async function downloadBackup(state: POSState, kind: 'manual' | 'auto' = 
   let local = false;
   let cloud = false;
   let errorMessage: string | undefined;
-  const payload: BackupEnvelope = { _meta: { app: 'Nexfix POS', version: 2, exportedAt: new Date().toISOString(), kind }, state };
+  const exportedAt = new Date().toISOString();
+  const payload: BackupEnvelope = { _meta: { app: 'Nexfix POS', version: 2, exportedAt, kind }, state };
+  let verified = false;
+  let size: number | undefined;
+  let sha256: string | undefined;
   if (wantDownload) {
     try {
-      downloadFile(buildBackupFilename('nexfix-backup'), JSON.stringify(payload, null, 2), 'application/json');
+      const shopId = getLocalShopId();
+      if (!shopId) throw new Error('Shop Backup ID is not available. Manual backup was stopped.');
+      // Manual exports use the same shop-scoped AES-256-GCM Recovery Key as
+      // Drive backups. The native desktop writer confirms bytes after read-back.
+      const encrypted = await encryptBackupState(payload, shopId, kind, exportedAt);
+      const saved = await saveVerifiedDesktopFile(buildBackupFilename('nexfix-backup'), JSON.stringify(encrypted, null, 2));
+      if (!saved.ok || saved.verified !== true) {
+        throw new Error(saved.error || 'Encrypted backup was not saved and verified.');
+      }
       local = true;
-    } catch { /* metadata must not claim local success */ }
+      verified = true;
+      size = saved.size;
+      sha256 = saved.sha256;
+    } catch (error) {
+      errorMessage = error instanceof Error ? error.message : 'Encrypted backup could not be saved and verified.';
+    }
   }
   if (wantCloud && typeof navigator !== 'undefined' && navigator.onLine) {
     try {
@@ -107,7 +126,7 @@ export async function downloadBackup(state: POSState, kind: 'manual' | 'auto' = 
       ...(cloud ? { lastCloudBackupAt: now, lastCloudBackupError: undefined } : (errorMessage ? { lastCloudBackupError: errorMessage } : {})),
     });
   }
-  return { local, cloud, ...(errorMessage ? { error: errorMessage } : {}) };
+  return { local, cloud, ...(verified ? { verified, size, sha256 } : {}), ...(errorMessage ? { error: errorMessage } : {}) };
 }
 
 type GoogleBackupReason = 'settings' | 'sale' | 'interval' | 'manual';
