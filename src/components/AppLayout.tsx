@@ -733,9 +733,6 @@ export default function AppLayout() {
       if (!pendingCloud && !pendingDrive) {
         await idbSetMetaStrict({
           pendingOfflineExitSnapshot: undefined,
-          pendingAutoBackupAt: undefined,
-          nextAutoBackupRetryAt: undefined,
-          autoBackupFailureCount: 0,
         });
       } else {
         await idbSetMetaStrict({
@@ -972,9 +969,6 @@ export default function AppLayout() {
                 pendingQueueCount: localQueue.length,
                 lastError: [cloudFailure, driveFailure].filter(Boolean).join(' | ') || undefined,
               },
-              pendingAutoBackupAt: savedAt,
-              nextAutoBackupRetryAt: savedAt,
-              autoBackupFailureCount: 0,
             });
             backupConfirmed = true;
           }
