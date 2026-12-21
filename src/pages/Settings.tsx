@@ -430,7 +430,7 @@ export default function Settings() {
         setRecoveredQueueMsg('Could not verify recovered queue safety status. Do not resume or close POS until local storage is checked.');
       });
     return () => { active = false; };
-  }, []);
+  }, [pendingQueueCount]);
   useEffect(() => {
     if (!desktopApi) return;
     void desktopApi.getVersion?.().then(v=>{if(v)setAppVersion(v);}).catch(()=>{});
