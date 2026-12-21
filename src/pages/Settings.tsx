@@ -23,6 +23,7 @@ import { getMachineIdentity } from '../lib/machine';
 import { clearUpdaterCredentialsForRecovery, isUpdaterAuthorizationError } from '../lib/updaterErrors';
 import OwnerPhonePairingPanel from '../components/OwnerPhonePairingPanel';
 import { uid } from '../lib/utils';
+import { idbGetMetaValue, idbDeleteMetaValue, idbListQueue } from '../lib/db';
 import { isValidReceiptLogoDataUrl } from '../lib/receiptBranding';
 
 export default function Settings() {
@@ -32,6 +33,9 @@ export default function Settings() {
     connectivity, backupMeta, runManualBackup, refreshBackupMeta, setAutoBackupHours, flushOfflineQueue, pendingQueueCount,
   } = usePOS();
   const [backupMsg, setBackupMsg] = useState('');
+  const [recoveredQueueHold, setRecoveredQueueHold] = useState<boolean | null>(null);
+  const [recoveredQueueCount, setRecoveredQueueCount] = useState(0);
+  const [recoveredQueueMsg, setRecoveredQueueMsg] = useState('');
   const [autoHours, setAutoHours] = useState(backupMeta.autoBackupHours ?? 24);
   const gEnabled = isGoogleSyncEnabled();
   const [recoveryScope, setRecoveryScope] = useState(() => getDriveShopId() || getCloudShopId() || '');
@@ -402,6 +406,21 @@ export default function Settings() {
   }, [refreshCloudSessionStatus]);
 
   useEffect(() => { setAutoHours(backupMeta.autoBackupHours ?? 24); }, [backupMeta.autoBackupHours]);
+  useEffect(() => {
+    let active = true;
+    void Promise.all([idbGetMetaValue('recovery_queue_hold'), idbListQueue()])
+      .then(([hold, queue]) => {
+        if (!active) return;
+        setRecoveredQueueHold(hold === true);
+        setRecoveredQueueCount(queue.length);
+      })
+      .catch(() => {
+        if (!active) return;
+        setRecoveredQueueHold(null);
+        setRecoveredQueueMsg('Could not verify recovered queue safety status. Do not resume or close POS until local storage is checked.');
+      });
+    return () => { active = false; };
+  }, []);
   useEffect(() => {
     if (!desktopApi) return;
     void desktopApi.getVersion?.().then(v=>{if(v)setAppVersion(v);}).catch(()=>{});
@@ -861,6 +880,47 @@ export default function Settings() {
       setImportMsg(message);
       window.setTimeout(() => setImportMsg(''), 5000);
     });
+  };
+
+  const resumeRecoveredQueue = async () => {
+    if (user?.role !== 'admin') {
+      setRecoveredQueueMsg('Only the shop Admin can resume recovered Cloud operations.');
+      return;
+    }
+    const queue = await idbListQueue();
+    setRecoveredQueueCount(queue.length);
+    if (!queue.length) {
+      const cleared = await idbDeleteMetaValue('recovery_queue_hold');
+      if (cleared) {
+        setRecoveredQueueHold(false);
+        setRecoveredQueueMsg('No recovered operations are waiting.');
+      } else setRecoveredQueueMsg('Could not clear the recovery hold. Keep POS open and retry.');
+      return;
+    }
+    if (!(await confirmSensitiveAdmin('resume recovered pending Cloud operations'))) {
+      setRecoveredQueueMsg('Administrator confirmation cancelled. Recovered operations remain paused.');
+      return;
+    }
+    const approved = window.confirm(
+      `There are ${queue.length} recovered pending operation(s). Resuming will send them to Cloud. Make sure the old PC is shut down and disconnected, and check whether these operations were already committed. Tracked-unit deletion operations may not be safe to replay twice. Continue only if you have checked the old PC and Cloud records.`
+    );
+    if (!approved) {
+      setRecoveredQueueMsg('Resume cancelled. Recovered operations remain paused.');
+      return;
+    }
+    const cleared = await idbDeleteMetaValue('recovery_queue_hold');
+    if (!cleared) {
+      setRecoveredQueueMsg('Could not release the recovery hold. Pending operations are still paused.');
+      return;
+    }
+    setRecoveredQueueHold(false);
+    setRecoveredQueueMsg('Recovery hold released. Cloud sync is starting…');
+    await flushOfflineQueue();
+    const remaining = await idbListQueue();
+    setRecoveredQueueCount(remaining.length);
+    setRecoveredQueueMsg(remaining.length === 0
+      ? 'All recovered operations were accepted by Cloud.'
+      : `${remaining.length} operation(s) remain pending. Check Cloud sync status before closing POS.`);
   };
 
   const importRecoveryKeyFile = async (file?: File) => {
@@ -1391,6 +1451,19 @@ export default function Settings() {
             <h3 className="font-bold text-ink flex items-center gap-2 mb-2"><span className="w-8 h-8 rounded-lg bg-sky-500/10 text-sky-500 flex items-center justify-center"><Database size={15} /></span>Data &amp; Backup</h3>
             <p className="text-xs text-faint mb-3">Primary store: <b className="text-ink">IndexedDB</b> (large capacity). localStorage kept as fast cache. Works fully offline — auto-syncs when the network returns.</p>
             <div className="flex flex-wrap gap-2 mb-4 text-[11px] font-semibold"><span className={`badge ${connectivity === 'online' ? 'bg-emerald-500/15 text-emerald-600' : 'bg-rose-500/15 text-rose-500'}`}>{connectivity === 'online' ? '● ONLINE' : '● OFFLINE'}</span>{pendingQueueCount > 0 && <span className="badge bg-amber-500/15 text-amber-600">{pendingQueueCount} queued write(s)</span>}{backupMeta.lastManualBackupAt && <span className="badge bg-sky-500/10 text-sky-600">Last manual: {new Date(backupMeta.lastManualBackupAt).toLocaleString()}</span>}{backupMeta.lastAutoBackupAt && <span className="badge bg-violet-500/10 text-violet-600">Last auto: {new Date(backupMeta.lastAutoBackupAt).toLocaleString()}</span>}{backupMeta.lastCloudBackupAt && <span className="badge bg-emerald-500/10 text-emerald-600">Last cloud: {new Date(backupMeta.lastCloudBackupAt).toLocaleString()}</span>}{backupMeta.lastCloudBackupError && <span className="badge bg-rose-500/10 text-rose-600" title={backupMeta.lastCloudBackupError}>Last cloud error: {backupMeta.lastCloudBackupError}</span>}</div>
+            {recoveredQueueHold === true && (
+              <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3.5 mb-4">
+                <div className="text-[12px] font-bold text-amber-700 dark:text-amber-300 mb-1">Recovered Cloud operations are paused for safety</div>
+                <p className="text-[11px] text-amber-700 dark:text-amber-300">{recoveredQueueCount} pending operation(s) were restored from the backup. They will not sync until the shop Admin reviews them. Before resuming, shut down and disconnect the old PC and check whether these operations already reached Cloud. Some tracked-unit deletions are not safe to replay twice.</p>
+                {user?.role === 'admin'
+                  ? <button type="button" className="btn btn-soft mt-3" onClick={() => void resumeRecoveredQueue()}>Review &amp; resume recovered operations</button>
+                  : <p className="text-[11px] font-semibold mt-2">Ask the shop Admin to review and resume these operations.</p>}
+                {recoveredQueueMsg && <p className="text-[11px] font-semibold mt-2">{recoveredQueueMsg}</p>}
+              </div>
+            )}
+            {recoveredQueueHold === null && (
+              <p className="text-[11px] text-rose-500 mb-3">{recoveredQueueMsg || 'Checking recovered queue safety status…'}</p>
+            )}
             <div className="rounded-xl border border-line bg-raised/40 p-3.5 mb-4"><div className="text-[12px] font-bold text-ink mb-2">Daily automatic backup</div><div className="flex flex-wrap items-center gap-2">{[0, 24].map(h => <button key={h} type="button" className={`btn !py-1.5 !px-3 text-[12px] ${autoHours === h ? 'btn-primary' : 'btn-soft'}`} onClick={async () => { setAutoHours(h); await setAutoBackupHours(h); setBackupMsg(h === 0 ? 'Auto-backup disabled' : 'Daily automatic backup enabled'); }}>{h === 0 ? 'OFF' : h === 24 ? 'Daily' : h < 1 ? `${Math.round(h * 60)}m` : `${h}h`}</button>)}</div><p className="text-[11px] text-faint mt-2">An encrypted backup is saved once per shop per calendar day. Repeated automatic runs on the same day safely update that day's existing Drive file. POS Exit is allowed only after Cloud sync and Google Drive both confirm success.</p></div>
             <div className="flex flex-wrap gap-2.5">
               {can('act:export') && (
@@ -1422,7 +1495,7 @@ export default function Settings() {
                   e.target.value = '';
                 }}
               />
-              {pendingQueueCount > 0 && connectivity === 'online' && (
+              {pendingQueueCount > 0 && connectivity === 'online' && recoveredQueueHold === false && (
                 <button
                   className="btn btn-emerald"
                   onClick={async () => {
