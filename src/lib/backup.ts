@@ -1,6 +1,6 @@
 /**
  * Auto + Manual backup helpers for Nexfix POS.
- * Local JSON backup works offline; cloud backup is optional when configured.
+ * Local encrypted recovery files work offline; cloud backup is optional when configured.
  */
 
 import type { POSState } from './types';
