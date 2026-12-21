@@ -8,9 +8,16 @@ import type { QueueOp } from './db';
  */
 export function getMissingOfflineSaleQueueIds(state: POSState, queue: readonly QueueOp[]): string[] {
   const existingSaleIds = new Set(
-    queue
-      .filter(operation => operation.type === 'sale_create')
-      .map(operation => operation.id.startsWith('sale:') ? operation.id.slice('sale:'.length) : ''),
+    queue.flatMap(operation => {
+      if (operation.type !== 'sale_create' || !operation.id.startsWith('sale:')) return [];
+      const saleId = operation.id.slice('sale:'.length);
+      try {
+        const payload = JSON.parse(operation.payload) as { saleId?: unknown };
+        return payload.saleId === saleId ? [saleId] : [];
+      } catch {
+        return [];
+      }
+    }),
   );
   return state.sales
     .filter(sale => sale.timeSource === 'offline_device_unverified' && !existingSaleIds.has(sale.id))
