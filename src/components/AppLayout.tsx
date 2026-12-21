@@ -677,7 +677,7 @@ export default function AppLayout() {
         try {
           const auth = await supabase.auth.getSession();
           if (!auth.error && auth.data.session && getCloudShopId()) {
-            const sync = await flushCloudSyncForExit(retrySnapshot);
+            const sync = await flushCloudSyncForExit(retrySnapshot, pending.cloudShopId);
             if (getCloudShopId() !== pending.cloudShopId) throw new Error('Cloud shop changed during retry. The pending backup remains paused to prevent cross-shop upload.');
             const queue = await idbListQueue();
             if (sync.status === 'synced' && sync.pending === 0 && queue.length === 0) {
@@ -824,7 +824,7 @@ export default function AppLayout() {
               if (!auth.error && auth.data.session && getCloudShopId() === cloudShopIdAtStart) {
                 exitSnapshot = await syncStableExitSnapshot(
                   flushLocalPersistence,
-                  snapshot => flushCloudSyncForExit(snapshot),
+                  snapshot => flushCloudSyncForExit(snapshot, cloudShopIdAtStart),
                 );
                 if (getCloudShopId() !== cloudShopIdAtStart) throw new Error('Cloud shop changed during Safe Exit. Cloud confirmation is not valid for the original shop.');
                 cloudConfirmed = true;
