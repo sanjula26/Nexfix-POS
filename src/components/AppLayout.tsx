@@ -821,6 +821,57 @@ export default function AppLayout() {
   }, [ready, flushLocalPersistence, confirmSensitiveAdmin, user?.id, user?.role]);
 
   useEffect(() => {
+    const retryPendingSafeExitBackup = async () => {
+      if (!ready || !user || user.role !== 'admin' || typeof navigator === 'undefined' || !navigator.onLine || pendingSafeExitRetryRef.current) return;
+      pendingSafeExitRetryRef.current = true;
+      try {
+        const pending = await idbGetMetaValue<PendingSafeExitBackup>('pending_safe_exit_backup');
+        if (!pending) return;
+        const queueHold = await idbGetMetaValue<boolean>('recovery_queue_hold');
+        if (queueHold === true) return; // Admin must review restored queue before any Cloud replay.
+
+        const stableSnapshot = await syncStableExitSnapshot(flushLocalPersistence, flushCloudSyncForExit);
+        const cloudConfirmed = { ...pending, cloudPending: false, lastAttemptAt: new Date().toISOString(), lastError: undefined };
+        if (!(await idbPutMetaValue('pending_safe_exit_backup', cloudConfirmed))) {
+          throw new Error('Cloud sync completed, but the local retry record could not be updated.');
+        }
+        const drive = await downloadBackup(stableSnapshot, 'auto', { download: false, cloud: true });
+        if (!drive.cloud) {
+          throw new Error(drive.error || 'Google Drive has not confirmed the pending Safe Exit backup yet.');
+        }
+        if (!(await idbDeleteMetaValue('pending_safe_exit_backup'))) {
+          throw new Error('Cloud and Drive are confirmed, but the local pending marker could not be cleared.');
+        }
+        window.dispatchEvent(new Event('nexfix:safe-exit-backup-status'));
+      } catch (error) {
+        try {
+          const pending = await idbGetMetaValue<PendingSafeExitBackup>('pending_safe_exit_backup');
+          if (pending) {
+            await idbPutMetaValue('pending_safe_exit_backup', {
+              ...pending,
+              lastError: error instanceof Error ? error.message : 'Pending Safe Exit upload retry failed.',
+              lastAttemptAt: new Date().toISOString(),
+            });
+          }
+        } catch { /* retain the original durable outbox record */ }
+        window.dispatchEvent(new Event('nexfix:safe-exit-backup-status'));
+      } finally {
+        pendingSafeExitRetryRef.current = false;
+      }
+    };
+    const onOnline = () => { void retryPendingSafeExitBackup(); };
+    const onRecoveredQueueResumed = () => { void retryPendingSafeExitBackup(); };
+    void retryPendingSafeExitBackup();
+    window.addEventListener('online', onOnline);
+    window.addEventListener('nexfix:recovered-queue-resumed', onRecoveredQueueResumed);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('nexfix:recovered-queue-resumed', onRecoveredQueueResumed);
+    };
+  }, [ready, user?.id, user?.role, connectivity, flushLocalPersistence]);
+
+
+  useEffect(() => {
     lastActivityRef.current = Date.now();
     setSessionLocked(false);
     setUnlockCredential('');
