@@ -23,7 +23,7 @@ import { getMachineIdentity } from '../lib/machine';
 import { clearUpdaterCredentialsForRecovery, isUpdaterAuthorizationError } from '../lib/updaterErrors';
 import OwnerPhonePairingPanel from '../components/OwnerPhonePairingPanel';
 import { uid } from '../lib/utils';
-import { idbGetMetaValue, idbDeleteMetaValue, idbListQueue } from '../lib/db';
+import { idbGetMetaValue, idbDeleteMetaValue, idbPutMetaValue, idbListQueue } from '../lib/db';
 import { isValidReceiptLogoDataUrl } from '../lib/receiptBranding';
 
 export default function Settings() {
@@ -915,12 +915,23 @@ export default function Settings() {
     }
     setRecoveredQueueHold(false);
     setRecoveredQueueMsg('Recovery hold released. Cloud sync is starting…');
-    await flushOfflineQueue();
+    const flushed = await flushOfflineQueue();
     const remaining = await idbListQueue();
     setRecoveredQueueCount(remaining.length);
-    setRecoveredQueueMsg(remaining.length === 0
-      ? 'All recovered operations were accepted by Cloud.'
-      : `${remaining.length} operation(s) remain pending. Check Cloud sync status before closing POS.`);
+    if (remaining.length > 0) {
+      // A failed/partial replay must not silently retry in the background.
+      const reheld = await idbPutMetaValue('recovery_queue_hold', true);
+      if (reheld) {
+        setRecoveredQueueHold(true);
+        setRecoveredQueueMsg(`${flushed} operation(s) synced; ${remaining.length} remain. They have been paused again for Admin review.`);
+      } else {
+        setRecoveredQueueHold(null);
+        setRecoveredQueueMsg(`${remaining.length} operation(s) remain and the safety hold could not be re-applied. Keep POS open and ask support to check local storage.`);
+      }
+    } else {
+      setRecoveredQueueHold(false);
+      setRecoveredQueueMsg('All recovered operations were accepted by Cloud.');
+    }
   };
 
   const importRecoveryKeyFile = async (file?: File) => {
