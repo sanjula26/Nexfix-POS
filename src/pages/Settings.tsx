@@ -341,6 +341,7 @@ export default function Settings() {
   const [recoveryKeyInput, setRecoveryKeyInput] = useState('');
   const [recoveryKeyMsg, setRecoveryKeyMsg] = useState('');
   const [recoveryKeyReady, setRecoveryKeyReady] = useState(() => hasRecoveryKey(recoveryScope));
+  const [manualRecoveryScope, setManualRecoveryScope] = useState('');
   useEffect(() => {
     let active = true;
     setRecoveryScopeReady(false);
@@ -1547,11 +1548,48 @@ export default function Settings() {
                   onClick={async () => {
                     setBackupMsg('Preparing secure backup…');
                     const result = await runManualBackup();
+                    if (result.ok) {
+                      // Manual exports use getLocalShopId(); keep that exact scope so
+                      // its Recovery Key can be exported even if Drive identity lookup is offline.
+                      const scope = getLocalShopId();
+                      if (scope) setManualRecoveryScope(scope);
+                    }
                     setBackupMsg(result.ok ? 'Encrypted manual backup saved and verified successfully.' : (result.error || 'Backup download failed.'));
                   }}
                 >
                   <Download size={15} /> Export backup
                 </button>
+                {manualRecoveryScope && (!recoveryScopeReady || manualRecoveryScope !== recoveryScope) && (
+                  <button
+                    type="button"
+                    className="btn btn-soft"
+                    disabled={!hasRecoveryKey(manualRecoveryScope)}
+                    onClick={async () => {
+                      if (!(await confirmSensitiveAdmin('manual backup Recovery Key export'))) {
+                        setBackupMsg('Administrator confirmation cancelled. Recovery Key was not exported.');
+                        return;
+                      }
+                      const key = getRecoveryKey(manualRecoveryScope);
+                      if (!key) {
+                        setBackupMsg('The Recovery Key for the latest manual backup is not available on this device.');
+                        return;
+                      }
+                      const keyText = [
+                        'NEXFIX POS - RECOVERY KEY',
+                        'Shop Backup ID: ' + manualRecoveryScope,
+                        'Recovery Key: ' + key,
+                        'Keep this file separate from encrypted backup files. Anyone with both can read the shop backup.',
+                        '',
+                      ].join('\n');
+                      const saved = await saveVerifiedDesktopFile('RECOVERY_KEY-MANUAL.txt', keyText);
+                      setBackupMsg(saved.ok && saved.verified
+                        ? 'Manual backup Recovery Key saved and verified. Store it separately from the encrypted backup.'
+                        : (saved.error || 'Manual backup Recovery Key was not saved.'));
+                    }}
+                  >
+                    <Download size={15} /> Export manual backup Recovery Key
+                  </button>
+                )}
               )}
               {user?.role === 'admin' && (
                 <button className="btn btn-soft" onClick={() => fileRef.current?.click()}>
