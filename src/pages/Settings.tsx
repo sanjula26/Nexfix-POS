@@ -57,6 +57,7 @@ export default function Settings() {
   const [recoveredQueueHold, setRecoveredQueueHold] = useState<boolean | null>(null);
   const [recoveredQueueCount, setRecoveredQueueCount] = useState(0);
   const [recoveredQueuePreview, setRecoveredQueuePreview] = useState<ReturnType<typeof buildRecoveredQueuePreview>>([]);
+  const [recoveredUnitDeleteCount, setRecoveredUnitDeleteCount] = useState(0);
   const [recoveredQueueMsg, setRecoveredQueueMsg] = useState('');
   const [autoHours, setAutoHours] = useState(backupMeta.autoBackupHours ?? 24);
   const gEnabled = isGoogleSyncEnabled();
@@ -437,11 +438,13 @@ export default function Settings() {
         setRecoveredQueueHold(hold === true);
         setRecoveredQueueCount(queue.length);
         setRecoveredQueuePreview(buildRecoveredQueuePreview(queue));
+        setRecoveredUnitDeleteCount(queue.filter(op => op.type === 'inventory_unit_delete').length);
       })
       .catch(() => {
         if (!active) return;
         setRecoveredQueueHold(null);
         setRecoveredQueuePreview([]);
+        setRecoveredUnitDeleteCount(0);
         setRecoveredQueueMsg('Could not verify recovered queue safety status. Do not resume or close POS until local storage is checked.');
       });
     return () => { active = false; };
@@ -916,6 +919,7 @@ export default function Settings() {
         setRecoveredQueueHold(hold === true);
         setRecoveredQueueCount(queue.length);
         setRecoveredQueuePreview(buildRecoveredQueuePreview(queue));
+        setRecoveredUnitDeleteCount(queue.filter(op => op.type === 'inventory_unit_delete').length);
       } catch {
         setRecoveredQueueHold(null);
       }
@@ -1516,14 +1520,15 @@ export default function Settings() {
             {recoveredQueueHold === true && (
               <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3.5 mb-4">
                 <div className="text-[12px] font-bold text-amber-700 dark:text-amber-300 mb-1">Recovered Cloud operations are paused for safety</div>
-                <p className="text-[11px] text-amber-700 dark:text-amber-300">{recoveredQueueCount} pending operation(s) were restored from the backup. They will not sync until the shop Admin reviews them. Before resuming, shut down and disconnect the old PC. The list below shows operation types and safe reference IDs only; customer and payment details are not displayed.</p>
+                <p className="text-[11px] text-amber-700 dark:text-amber-300">{recoveredQueueCount} pending operation(s) were restored from the backup. They will not sync until the shop Admin reviews them. Before resuming, shut down and disconnect the old PC. Some operations may already have reached Cloud; stable operation IDs are used during replay. Tracked-unit deletions waiting: {recoveredUnitDeleteCount}.</p>
                 <div className="mt-3 rounded-lg border border-amber-500/20 bg-black/5 p-2.5">
                   <div className="text-[10px] font-bold uppercase tracking-wide text-amber-700 dark:text-amber-300 mb-2">Recovered operation review</div>
                   <ul className="space-y-1.5">
                     {recoveredQueuePreview.map((item) => (
                       <li key={item.id} className="flex flex-wrap gap-x-2 text-[10px] text-ink">
                         <span className="font-semibold">{item.type}</span>
-                        <span className="font-mono break-all">{item.reference}</span>
+                        <span className="font-mono break-all">ref: {item.reference}</span>
+                        <span className="font-mono text-faint break-all">queue: {item.id.slice(0, 32)}</span>
                         <span className="text-faint">{Number.isNaN(Date.parse(item.timestamp)) ? item.timestamp : new Date(item.timestamp).toLocaleString()}</span>
                       </li>
                     ))}
