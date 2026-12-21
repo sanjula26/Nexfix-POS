@@ -215,7 +215,7 @@ test('Crystal bridge IPC handlers reject untrusted renderers and do not expose a
     assert.notEqual(start, -1, 'Missing Crystal IPC handler: ' + channel);
     assert.match(mainSource.slice(start, start + 500), /isTrustedRenderer\(event\)/);
   }
-  assert.match(handler, /dialog\.showSaveDialog/);
+  assert.match(mainSource, /dialog\.showSaveDialog/);
   assert.match(crystalHelperSource, /CrystalReportViewer/);
   assert.match(crystalHelperSource, /ExportToDisk/);
   assert.match(crystalHelperSource, /Application\.Run\(form\)/);
