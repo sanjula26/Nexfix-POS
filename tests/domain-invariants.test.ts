@@ -1781,3 +1781,15 @@ test('restore pauses Cloud sync and locks POS input before replacing local data'
   assert.ok(settingsSource.includes('if (root) root.inert = true'),
     'POS input must be locked during restore to prevent concurrent edits');
 });
+
+
+test('recovered queue review exposes only operation type and ID and quarantines tracked-unit deletion', () => {
+  const settingsSource = readFileSync(new URL('../src/pages/Settings.tsx', import.meta.url), 'utf8');
+  const offlineSource = readFileSync(new URL('../src/lib/offline.ts', import.meta.url), 'utf8');
+  assert.ok(settingsSource.includes('Read-only operation summary (type and ID only; payloads are hidden)'));
+  assert.ok(settingsSource.includes('idbAcknowledgeQueue([op.id])'),
+    'tracked-unit deletion can only be removed through the explicit Admin manual-reconciliation action');
+  assert.ok(settingsSource.includes("op.type === 'inventory_unit_delete'"));
+  assert.ok(offlineSource.includes('blockedUnsafeInventoryDelete'),
+    'queue replay must stop before the non-atomic tracked-unit deletion RPC sequence');
+});
