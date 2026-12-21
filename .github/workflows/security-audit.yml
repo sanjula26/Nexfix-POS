@@ -45,7 +45,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          grep -q "const SEED_DEMO = import.meta.env.VITE_SEED_DEMO === 'true';" src/lib/seed.ts
+          grep -Eq "const SEED_DEMO = import.meta.env(\\?)?\\.VITE_SEED_DEMO === 'true';" src/lib/seed.ts
           grep -q "if (!SEED_DEMO) return emptyState();" src/lib/seed.ts
           if grep -RInE --exclude-dir=.git --exclude='seed.ts' --exclude='store.tsx' 'admin@nexfixsolution\.com|cashier@nexfixsolution\.com|admin123|cashier123' src/pages src/components src/App.tsx electron 2>/dev/null; then
             echo 'Known demo credentials leaked outside the explicitly guarded seed/migration code.'
