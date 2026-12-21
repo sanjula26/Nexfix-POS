@@ -18,6 +18,10 @@ const mainSource = fs.readFileSync(
   path.join(__dirname, '..', 'electron', 'main.cjs'),
   'utf8',
 );
+const backupSource = fs.readFileSync(
+  path.join(__dirname, '..', 'src', 'lib', 'backup.ts'),
+  'utf8',
+);
 const preloadSource = fs.readFileSync(
   path.join(__dirname, '..', 'electron', 'preload.cjs'),
   'utf8',
@@ -232,6 +236,21 @@ test('Crystal helper runs out of process with a bounded timeout and one active r
   assert.match(mainSource, /A Crystal report is already being generated/);
 });
 
+
+test('manual backup encrypts POS state and the exact pending queue in the compatible v3 wrapper', () => {
+  const start = backupSource.indexOf('if (wantDownload) {');
+  const end = backupSource.indexOf('if (wantCloud', start);
+  assert.ok(start >= 0 && end > start);
+  const localExport = backupSource.slice(start, end);
+  assert.ok(localExport.includes("encryptBackupState(recoveryPackage, shopId, 'manual', exportedAt)"));
+  assert.ok(localExport.includes('queueIncluded: true'));
+  assert.ok(localExport.includes('queueVersion: 1'));
+  assert.ok(localExport.includes('pendingQueueCount'));
+  assert.ok(localExport.includes('options.recoveryQueue'));
+  assert.ok(localExport.includes('idbSaveRecoverySnapshot'));
+  assert.ok(localExport.includes('saveVerifiedDesktopFile'));
+  assert.equal(localExport.includes('downloadFile('), false);
+});
 
 test('verified backup save IPC accepts only the trusted renderer and verifies native file bytes', () => {
   const marker = "ipcMain.handle('backup:save-verified'";
