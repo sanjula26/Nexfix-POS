@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import test, { after, before } from 'node:test';
 import type { POSState } from '../src/lib/types.ts';
 import type { QueueOp } from '../src/lib/db.ts';
-import { prepareRestore, rollbackRestore } from '../src/lib/restore.ts';
+import { prepareRestore, rollbackRestore } from '../src/lib/restoreCheckpoint.ts';
 import { getCloudActivityState, setCloudActivityScope, withCloudActivity } from '../src/lib/cloudActivity.ts';
 import {
   idbAcknowledgeQueue,
