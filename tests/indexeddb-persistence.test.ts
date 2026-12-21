@@ -695,6 +695,13 @@ test('restored pending queue is held for Admin review and an empty recovery queu
   assert.equal(await idbApplyRestoreSnapshot(state, []), true);
   assert.equal(await idbGetMetaValue('recovery_queue_hold'), null);
   assert.deepEqual(await idbListQueue(), []);
+
+  const legacyOfflineState = {
+    sales: [{ id: 'legacy-offline-sale', timeSource: 'offline_device_unverified' }],
+  } as unknown as POSState;
+  assert.equal(await idbApplyRestoreSnapshot(legacyOfflineState), true);
+  assert.equal(await idbGetMetaValue('recovery_queue_hold'), true,
+    'legacy backup with offline sales must be held even when it contains no queue');
 });
 
 
