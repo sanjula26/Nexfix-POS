@@ -23,7 +23,7 @@ import { getMachineIdentity } from '../lib/machine';
 import { clearUpdaterCredentialsForRecovery, isUpdaterAuthorizationError } from '../lib/updaterErrors';
 import OwnerPhonePairingPanel from '../components/OwnerPhonePairingPanel';
 import { uid } from '../lib/utils';
-import { idbGetMetaValue, idbDeleteMetaValue, idbPutMetaValue, idbAcknowledgeQueue, idbListQueue } from '../lib/db';
+import { idbGetMetaValue, idbDeleteMetaValue, idbPutMetaValue, idbAcknowledgeQueue, idbListQueue, idbSetMetaStrict } from '../lib/db';
 import { isValidReceiptLogoDataUrl } from '../lib/receiptBranding';
 
 export default function Settings() {
@@ -1516,13 +1516,35 @@ export default function Settings() {
                   '',
                 ].join('\n');
                 const saved = await saveVerifiedDesktopFile('RECOVERY_KEY.txt', content, 'recovery-key');
-                setRecoveryKeyMsg(saved.ok && saved.verified
-                  ? 'RECOVERY_KEY.txt saved and verified. Store it separately from the encrypted backup.'
-                  : (saved.error || 'Recovery Key file was not saved.'));
+                if (!saved.ok || !saved.verified) {
+                  setRecoveryKeyMsg(saved.error || 'Recovery Key file was not saved and verified.');
+                  return;
+                }
+                try {
+                  await idbSetMetaStrict({
+                    recoveryKeyExportedAt: new Date().toISOString(),
+                    recoveryKeyExportedShopId: recoveryScope,
+                  });
+                  await refreshBackupMeta();
+                  setRecoveryKeyMsg('RECOVERY_KEY.txt saved and verified. Store it separately from the encrypted backup and outside this PC.');
+                } catch {
+                  setRecoveryKeyMsg('RECOVERY_KEY.txt was saved, but the local verification marker could not be saved. Keep POS open and export the key again before Safe Exit.');
+                }
               }}><Download size={14} /> Export RECOVERY_KEY.txt</button>
               <p className="text-[11px] text-faint mt-2">If Backup now says “Recovery Key mismatch”, import the original RECOVERY_KEY.txt from this shop instead of generating a new key.</p>
             </div>
             {recoveryKeyMsg && <p className={`text-[12px] font-medium mt-3 ${/failed|could not|cancelled|error|mismatch|not saved/i.test(recoveryKeyMsg) ? 'text-rose-500' : 'text-emerald-500'}`}>{recoveryKeyMsg}</p>}
+            {backupMeta.pendingOfflineExitSnapshot && (
+              <div className="rounded-xl border border-amber-500/25 bg-amber-500/[0.06] px-3 py-3 mt-3 text-[12px]">
+                <p className="font-semibold text-amber-600 dark:text-amber-400">Offline Safe Exit recovery is waiting for Cloud / Google Drive confirmation.</p>
+                <p className="text-faint mt-1">Verified local file: {backupMeta.pendingOfflineExitSnapshot.fileName}</p>
+                <p className="text-faint mt-1">Cloud: {backupMeta.pendingOfflineExitSnapshot.pendingCloud ? 'Pending retry' : 'Confirmed'} · Google Drive: {backupMeta.pendingOfflineExitSnapshot.pendingDrive ? 'Pending retry' : 'Confirmed'}</p>
+                <p className="text-faint mt-1">Pending local operations: {backupMeta.pendingOfflineExitSnapshot.pendingQueueCount}</p>
+                {backupMeta.pendingOfflineExitSnapshot.lastError && <p className="text-rose-500 mt-1">{backupMeta.pendingOfflineExitSnapshot.lastError}</p>}
+                <p className="text-faint mt-2">Keep this PC online and signed in to the original Cloud shop. Nexfix will retry automatically; the pending marker remains until both services confirm.</p>
+              </div>
+            )}
+
             <p className="text-[11px] text-faint mt-3">{recoveryKeyReady ? 'Encrypted backups are ready for this shop on this device.' : 'The Recovery Key will be generated automatically when the first encrypted backup is created.'}</p>
           </div>
 
