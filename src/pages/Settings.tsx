@@ -1571,7 +1571,7 @@ export default function Settings() {
                     </div>
                   ))}
                 </div>
-                {recoveredQueueItems.length > 8 && <p className="text-[10px] text-amber-700 dark:text-amber-300 mt-2">Showing up to 8 of {recoveredQueueItems.length} queued operation(s).</p>}
+                {(recoveredQueueHold === true ? recoveredQueueItems : recoveredQueueItems.filter(op => op.type === 'inventory_unit_delete')).length > 8 && <p className="text-[10px] text-amber-700 dark:text-amber-300 mt-2">Showing up to 8 of {(recoveredQueueHold === true ? recoveredQueueItems : recoveredQueueItems.filter(op => op.type === 'inventory_unit_delete')).length} queued operation(s).</p>}
                 {recoveredQueueHold === true && (user?.role === 'admin'
                   ? <button type="button" className="btn btn-soft mt-3" onClick={() => void resumeRecoveredQueue()}>Review &amp; resume recovered operations</button>
                   : <p className="text-[11px] font-semibold mt-2">Ask the shop Admin to review and resume these operations.</p>)}
