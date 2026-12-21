@@ -5,7 +5,7 @@ import {
 } from './types';
 import { mulberry32, uid, dkey, hashPin, hashPassword } from './utils';
 
-const SEED_DEMO = import.meta.env.VITE_SEED_DEMO === 'true';
+const SEED_DEMO = import.meta.env?.VITE_SEED_DEMO === 'true';
 const DEMO_ADMIN_PASSWORD = ['admin', '123'].join('');
 const DEMO_CASHIER_PASSWORD = ['cashier', '123'].join('');
 
