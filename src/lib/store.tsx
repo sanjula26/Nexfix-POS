@@ -10,7 +10,7 @@ import { buildSeed, DEFAULT_CATEGORIES, DEFAULT_BRANDS, DEFAULT_ROLE_PERMISSIONS
 import { deriveSystemStartDate, isValidDateKey } from './systemStart';
 import { dkey, uid, POINT_VALUE, hashPin, hashPassword, verifyPassword, isHashed, isPasswordHash, normalizeWhatsAppPhone, salePayments, businessDateKey, getClientTimeZone, DEFAULT_BUSINESS_TIMEZONE, saleBusinessDateKey } from './utils';
 import { hashPasswordAsync, verifyPasswordAsync } from './passwordAsync';
-import { idbLoadState, idbSaveState, idbAvailable, idbGetMeta, idbSetMeta, idbListQueue, type BackupMeta } from './db';
+import { idbLoadState, idbSaveState, idbAvailable, idbGetMeta, idbSetMeta, idbListQueue, idbSaveRecoverySnapshot, type BackupMeta } from './db';
 import { downloadBackup, startAutoBackup, scheduleGoogleBackup } from './backup';
 import {
   getConnectivity, onConnectivityChange, queueWrite, queueBranchStockAdjustment, queueInventoryUnitsAdd, queueInventoryUnitDelete, queueReturnCreate, queueSaleReversalRequest, queueSaleReversalApproval, queueSaleReversalRejection, queuePurchaseReceive, queueRepairDelivery, flushSyncQueue,
@@ -4205,10 +4205,16 @@ const deletePurchase = useCallback((id: string) => {
     if (!(await confirmSensitiveAdmin('full local backup export'))) return { ok: false, error: 'Backup export cancelled.' };
     try {
       const snapshot = stateRef.current;
-      if (!idbAvailable() || !(await persistState(snapshot, true))) {
-        throw new Error('The latest POS data could not be durably saved to IndexedDB. Manual backup was stopped.');
+      if (!idbAvailable()) {
+        throw new Error('IndexedDB is not available. Manual backup was stopped.');
       }
-      const result = await downloadBackup(snapshot, 'manual', { download: true, cloud: false });
+      // Save POS state and capture the durable queue in one strict transaction,
+      // so the recovery package cannot combine a new queue with an older state.
+      const recoveryQueue = await idbSaveRecoverySnapshot(snapshot, 'strict');
+      if (!recoveryQueue) {
+        throw new Error('The latest POS data and pending queue could not be durably captured together. Manual backup was stopped.');
+      }
+      const result = await downloadBackup(snapshot, 'manual', { download: true, cloud: false, recoveryQueue });
       const meta = await idbGetMeta();
       setBackupMeta(meta);
       if (!result.local) {
