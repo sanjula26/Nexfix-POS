@@ -26,6 +26,19 @@ export interface CloudSyncMeta {
   lastSuccessOperation: string;
 }
 
+export interface PendingOfflineExitSnapshot {
+  snapshotId: string;
+  savedAt: string;
+  fileName: string;
+  sha256: string;
+  shopId: string;
+  pendingCloud: boolean;
+  pendingDrive: boolean;
+  pendingQueueCount: number;
+  lastAttemptAt?: string;
+  lastError?: string;
+}
+
 export interface BackupMeta {
   lastAutoBackupAt?: string;
   lastManualBackupAt?: string;
@@ -36,6 +49,9 @@ export interface BackupMeta {
   autoBackupFailureCount?: number;
   autoBackupHours: number;
   backupCount: number;
+  pendingOfflineExitSnapshot?: PendingOfflineExitSnapshot;
+  recoveryKeyExportedAt?: string;
+  recoveryKeyExportedShopId?: string;
 }
 
 function openDB(): Promise<IDBDatabase> { return new Promise((resolve,reject)=>{ const req=indexedDB.open(DB_NAME,DB_VERSION); req.onerror=()=>reject(req.error||new Error('IDB open failed')); req.onsuccess=()=>resolve(req.result); req.onupgradeneeded=()=>{const db=req.result;if(!db.objectStoreNames.contains(STORE_STATE))db.createObjectStore(STORE_STATE,{keyPath:'key'});if(!db.objectStoreNames.contains(STORE_QUEUE)){const q=db.createObjectStore(STORE_QUEUE,{keyPath:'id'});q.createIndex('ts','ts',{unique:false});}if(!db.objectStoreNames.contains(STORE_META))db.createObjectStore(STORE_META,{keyPath:'key'});};}); }
@@ -201,6 +217,23 @@ export async function idbClearQueue():Promise<void>{const ops=await idbListQueue
 const DEFAULT_META:BackupMeta={autoBackupHours:24,backupCount:0};
 export async function idbGetMeta():Promise<BackupMeta>{try{const db=await getDB();const row=await idbReq<{key:string;value:BackupMeta}|undefined>(db.transaction(STORE_META,'readonly').objectStore(STORE_META).get('backup'));return{...DEFAULT_META,...(row?.value||{}),autoBackupHours:(row?.value?.autoBackupHours ?? 24) === 0 ? 0 : 24};}catch{return{...DEFAULT_META};}}
 export async function idbSetMeta(patch:Partial<BackupMeta>):Promise<BackupMeta>{const current=await idbGetMeta();const next={...current,...patch};try{const db=await getDB();const tx=db.transaction(STORE_META,'readwrite');tx.objectStore(STORE_META).put({key:'backup',value:next});await idbTransactionComplete(tx,'Backup metadata write failed');}catch{/* metadata is best-effort */}return next;}
+
+/** Strict metadata write used by Safe Exit: failure must prevent closing the POS. */
+export async function idbSetMetaStrict(patch: Partial<BackupMeta>): Promise<BackupMeta> {
+  const db = await getDB();
+  const tx = idbReadWriteTransaction(db, STORE_META, 'strict');
+  const complete = idbTransactionComplete(tx, 'Critical backup metadata write failed');
+  const store = tx.objectStore(STORE_META);
+  const request = store.get('backup');
+  let next: BackupMeta = { ...DEFAULT_META };
+  request.onsuccess = () => {
+    const current = { ...DEFAULT_META, ...(request.result?.value || {}) } as BackupMeta;
+    next = { ...current, ...patch };
+    store.put({ key: 'backup', value: next });
+  };
+  await complete;
+  return next;
+}
 
 function cloudSyncMetaKey(shopId: string, userId: string): string | null {
   const shop = shopId.trim();
