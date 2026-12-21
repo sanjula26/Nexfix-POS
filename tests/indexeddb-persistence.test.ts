@@ -403,3 +403,21 @@ test('restore checkpoint preserves and restores the exact pending offline queue'
   assert.equal(await idbLoadRestoreQueueCheckpoint(), null);
   await idbClearQueue();
 });
+
+
+test('restore queue checkpoint read failures are distinct from a missing legacy checkpoint', async () => {
+  const state = { counters: { bill: 42 } } as unknown as POSState;
+  assert.equal(await idbSaveRestoreCheckpoint(state, []), true);
+  const originalTransaction = IDBDatabase.prototype.transaction;
+  IDBDatabase.prototype.transaction = function (...args: Parameters<IDBDatabase['transaction']>) {
+    const stores = Array.isArray(args[0]) ? args[0] : [args[0]];
+    if (stores.includes('app_state')) throw new DOMException('Injected restore queue checkpoint read failure', 'InvalidStateError');
+    return originalTransaction.apply(this, args);
+  } as IDBDatabase['transaction'];
+  try {
+    assert.equal(await idbLoadRestoreQueueCheckpoint(), undefined);
+  } finally {
+    IDBDatabase.prototype.transaction = originalTransaction;
+    await idbClearRestoreCheckpoint();
+  }
+});
