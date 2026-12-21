@@ -23,7 +23,7 @@ import { getSyncManagerState, subscribeSyncManager, runSyncNow } from '../lib/sy
 import { getCloudShopId } from '../lib/cloudSync';
 import { flushCloudSyncForExit } from '../lib/cloudSyncBridge';
 import { supabase } from '../lib/supabase';
-import { idbDeleteMetaValue, idbGetMeta, idbGetMetaValue, idbPutMetaValue, idbSaveRecoverySnapshot } from '../lib/db';
+import { idbDeleteMetaValueStrict, idbGetMeta, idbGetMetaValue, idbPutMetaValueStrict, idbSaveRecoverySnapshot } from '../lib/db';
 import { syncStableExitSnapshot, type PendingSafeExitBackup } from '../lib/exitSnapshot';
 
 interface NavDef {
@@ -762,7 +762,7 @@ export default function AppLayout() {
               lastError: cloudFailure,
               lastAttemptAt: new Date().toISOString(),
             };
-            const outboxSaved = await idbPutMetaValue('pending_safe_exit_backup', pending);
+            const outboxSaved = await idbPutMetaValueStrict('pending_safe_exit_backup', pending);
             if (!outboxSaved) throw new Error('Local recovery file is verified, but the pending Cloud / Drive retry record could not be saved. POS is still open.');
             const outboxReadBack = await idbGetMetaValue<PendingSafeExitBackup>('pending_safe_exit_backup');
             if (!outboxReadBack || outboxReadBack.snapshotId !== pending.snapshotId || outboxReadBack.sha256 !== pending.sha256) {
@@ -832,14 +832,14 @@ export default function AppLayout() {
 
         const stableSnapshot = await syncStableExitSnapshot(flushLocalPersistence, flushCloudSyncForExit);
         const cloudConfirmed = { ...pending, cloudPending: false, lastAttemptAt: new Date().toISOString(), lastError: undefined };
-        if (!(await idbPutMetaValue('pending_safe_exit_backup', cloudConfirmed))) {
+        if (!(await idbPutMetaValueStrict('pending_safe_exit_backup', cloudConfirmed))) {
           throw new Error('Cloud sync completed, but the local retry record could not be updated.');
         }
         const drive = await downloadBackup(stableSnapshot, 'auto', { download: false, cloud: true });
         if (!drive.cloud) {
           throw new Error(drive.error || 'Google Drive has not confirmed the pending Safe Exit backup yet.');
         }
-        if (!(await idbDeleteMetaValue('pending_safe_exit_backup'))) {
+        if (!(await idbDeleteMetaValueStrict('pending_safe_exit_backup'))) {
           throw new Error('Cloud and Drive are confirmed, but the local pending marker could not be cleared.');
         }
         window.dispatchEvent(new Event('nexfix:safe-exit-backup-status'));
@@ -847,7 +847,7 @@ export default function AppLayout() {
         try {
           const pending = await idbGetMetaValue<PendingSafeExitBackup>('pending_safe_exit_backup');
           if (pending) {
-            await idbPutMetaValue('pending_safe_exit_backup', {
+            await idbPutMetaValueStrict('pending_safe_exit_backup', {
               ...pending,
               lastError: error instanceof Error ? error.message : 'Pending Safe Exit upload retry failed.',
               lastAttemptAt: new Date().toISOString(),
