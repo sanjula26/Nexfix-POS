@@ -818,10 +818,10 @@ export default function Settings() {
           try { envelope = JSON.parse(rawPayload); } catch { throw new Error('Multipart encrypted payload is not valid JSON.'); }
           if (!isEncryptedBackupEnvelope(envelope)) throw new Error('Multipart encrypted backup envelope is invalid.');
           const decrypted = await decryptBackupEnvelope(envelope);
-          restoreInput = { __nexfixCloudSafe: true, state: decrypted };
+          restoreInput = validateBackup(decrypted) ? decrypted : { __nexfixCloudSafe: true, state: decrypted };
         } else if (isEncryptedBackupEnvelope(parsed)) {
           const decrypted = await decryptBackupEnvelope(parsed);
-          restoreInput = { __nexfixCloudSafe: true, state: decrypted };
+          restoreInput = validateBackup(decrypted) ? decrypted : { __nexfixCloudSafe: true, state: decrypted };
         }
 
         await applyBackupRestore(state, restoreInput);
