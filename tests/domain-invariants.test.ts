@@ -1840,10 +1840,22 @@ test('Safe Exit Recovery Key proof is invalidated whenever the active key change
   assert.match(settings, /importedRecoveryKey !== previousRecoveryKey/);
   const appLayout = readFileSync(new URL('../src/components/AppLayout.tsx', import.meta.url), 'utf8');
   assert.match(appLayout, /recoveryKeyExportedShopId === shopId/);
+  assert.match(appLayout, /document\.documentElement\.inert = true/);
+  assert.match(appLayout, /document\.documentElement\.inert = false/);
+  assert.match(appLayout, /flushCloudSyncForExit\(snapshot, cloudShopIdAtStart\)/);
+  assert.match(appLayout, /cloudShopId: cloudShopIdAtStart \|\| undefined/);
+
   assert.match(appLayout, /sha256Hex\(activeRecoveryKey\) === recoveryMeta\.recoveryKeyExportedHash/);
   assert.match(appLayout, /!pending\.cloudShopId \|\| getCloudShopId\(\) !== pending\.cloudShopId/);
   assert.match(settings, /const bindPendingExitCloudShop = async/);
   assert.match(settings, /pending\.cloudShopId !== currentCloudShopId/);
   assert.match(settings, /SAFE_EXIT_CLOUD_SHOP_BIND/);
   assert.match(settings, /window\.dispatchEvent\(new Event\('online'\)\)/);
+});
+
+
+test('Safe Exit Cloud sync is pinned to the expected shop identity', () => {
+  const bridge = readFileSync(new URL('../src/lib/cloudSyncBridge.ts', import.meta.url), 'utf8');
+  assert.match(bridge, /expectedShopId && getCloudShopId\(\) !== expectedShopId/);
+  assert.match(bridge, /shop\.shopId !== expectedShopId/);
 });
