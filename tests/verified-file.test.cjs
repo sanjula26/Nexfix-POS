@@ -46,3 +46,19 @@ test('verified file writer refuses a missing destination folder', async () => {
     await fs.rm(directory, { recursive: true, force: true });
   }
 });
+
+
+test('verified file writer replaces an existing backup only after a successful read-back', async () => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'nexfix-backup-'));
+  try {
+    const destination = path.join(directory, 'manual-backup.json');
+    await fs.writeFile(destination, Buffer.from('old backup'));
+    const replacement = Buffer.from('new encrypted backup');
+    const result = await saveVerifiedBuffer(destination, replacement);
+    assert.equal(result.verified, true);
+    assert.deepEqual(await fs.readFile(destination), replacement);
+    assert.equal(result.sha256, sha256(replacement));
+  } finally {
+    await fs.rm(directory, { recursive: true, force: true });
+  }
+});
