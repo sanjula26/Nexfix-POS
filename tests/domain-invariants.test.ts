@@ -100,7 +100,7 @@ test('Cloud queue preflight blocks malformed or unscoped Sale/GRN before any flu
 test('offline replay re-verifies the queued Cloud scope after resolving the shop', () => {
   const offlineSource = readFileSync(new URL('../src/lib/offline.ts', import.meta.url), 'utf8');
   const replayHandlers = [
-    ['inventory_unit_delete', 3], ['inventory_units_add', 2], ['branch_stock_adjustment', 3],
+    ['inventory_units_add', 2], ['branch_stock_adjustment', 3],
     ['repair_delivery', 1], ['sale_reversal_request', 1], ['sale_reversal_approve', 1],
     ['sale_reversal_reject', 1], ['return_create', 2],
   ] as const;
@@ -122,9 +122,14 @@ test('offline replay re-verifies the queued Cloud scope after resolving the shop
     assert.ok(writeIndex >= 0 && guardIndex >= 0 && guardIndex < writeIndex,
       `${type} must re-check identity before ${write}`);
   };
+  const deleteHandlerStart = offlineSource.indexOf("if(op.type==='inventory_unit_delete')");
+  const deleteHandlerEnd = offlineSource.indexOf("if(op.type==='", deleteHandlerStart + 1);
+  const deleteHandler = offlineSource.slice(deleteHandlerStart, deleteHandlerEnd);
+  assert.ok(deleteHandler.includes('blockedUnsafeInventoryDelete = true') && deleteHandler.includes('break;'),
+    'tracked-unit deletion must be quarantined before any Cloud mutation');
+  assert.ok(!deleteHandler.includes('addInventoryUnitsAtomic(') && !deleteHandler.includes('deleteInventoryUnitAtomic('),
+    'quarantined tracked-unit deletion must not use the unsafe two-RPC replay path');
   for (const [type, write] of [
-    ['inventory_unit_delete', 'addInventoryUnitsAtomic('],
-    ['inventory_unit_delete', 'deleteInventoryUnitAtomic('],
     ['inventory_units_add', 'addInventoryUnitsAtomic('],
     ['branch_stock_adjustment', 'adjustBranchStockAtomic('],
     ['branch_stock_adjustment', 'syncCatalogOnce(state,shop.shopId)'],
@@ -1552,10 +1557,14 @@ test('queueWrite materializes only explicitly offline-created sales, never histo
   assert.ok(queueStart >= 0 && queueEnd > queueStart);
   const queueWriteSource = offlineSource.slice(queueStart, queueEnd);
   const loop = queueWriteSource.indexOf('for(const sale of state.sales)');
-  const offlineOnlyGuard = queueWriteSource.indexOf("if(sale.timeSource !== 'offline_device_unverified') continue;");
+  const reconciliationCall = queueWriteSource.indexOf('getMissingOfflineSaleQueueIds(state,await idbListQueue())');
+  const missingQueueGuard = queueWriteSource.indexOf('if(!missingSaleIds.has(sale.id)) continue;', loop);
+  const helperSource = readFileSync(new URL('../src/lib/offlineQueueReconciliation.ts', import.meta.url), 'utf8');
+  const offlineOnlyGuard = helperSource.indexOf("sale.timeSource === 'offline_device_unverified'");
   const payload = queueWriteSource.indexOf('const payload={', loop);
   const enqueue = queueWriteSource.indexOf("type:'sale_create'", loop);
-  assert.ok(loop >= 0 && offlineOnlyGuard > loop && payload > offlineOnlyGuard && enqueue > payload,
+  assert.ok(reconciliationCall >= 0 && loop >= 0 && missingQueueGuard > loop && offlineOnlyGuard >= 0
+    && payload > missingQueueGuard && enqueue > payload,
     'only explicitly offline-created sales may become individual Cloud replay jobs');
   assert.ok(queueWriteSource.includes('cloudScope: getCloudActivityScope() || undefined'),
     'an offline sale must retain the Cloud identity active when its queue entry is created');
@@ -1736,4 +1745,135 @@ test('offline snapshot replay is gated by the verified Cloud Admin role and clea
   assert.match(offlineSource, /snapshotOps\.filter\(op=>op\.type==='state_write'\)/);
   assert.match(offlineSource, /await idbAcknowledgeQueue\(obsoleteStateMarkers\.map\(op=>op\.id\)\)/);
   assert.match(offlineSource, /const shop=snapshotShop/);
+});
+
+
+test('Safe Exit blocks Cloud catalog and queue work while recovered operations require Admin review', () => {
+  const bridgeSource = readFileSync(new URL('../src/lib/cloudSyncBridge.ts', import.meta.url), 'utf8');
+  const catalogSource = readFileSync(new URL('../src/lib/cloudSync.ts', import.meta.url), 'utf8');
+  const exitStart = bridgeSource.indexOf('export async function flushCloudSyncForExit');
+  const exitHold = bridgeSource.indexOf("if (await idbGetMetaValue('recovery_queue_hold') === true)", exitStart);
+  const exitShop = bridgeSource.indexOf("const shop = await ensureCloudShop('Nexfix Shop')", exitStart);
+  assert.ok(exitStart >= 0 && exitHold > exitStart && exitShop > exitHold,
+    'Safe Exit must stop before any Cloud write while the recovered queue is held');
+  assert.ok(catalogSource.includes("if (await idbGetMetaValue('recovery_queue_hold') === true && !options.allowDuringRecovery)"),
+    'direct normalized catalog sync must also honor the recovery hold');
+  const offlineSource = readFileSync(new URL('../src/lib/offline.ts', import.meta.url), 'utf8');
+  assert.ok(offlineSource.includes('flushSyncQueue(allowRecoveredResume = false)'),
+    'queue replay must require an explicit recovery-resume argument while the hold is active');
+  assert.ok(offlineSource.includes('syncNormalizedCatalog(catalogState, shopId, { allowDuringRecovery: allowRecoveredResume })'),
+    'only the explicit recovered queue replay may upload the final catalog snapshot');
+});
+
+
+test('manual backup reconciles offline sales before capturing the atomic recovery snapshot', () => {
+  const storeSource = readFileSync(new URL('../src/lib/store.tsx', import.meta.url), 'utf8');
+  const backupStart = storeSource.indexOf('const runManualBackup');
+  const reconcile = storeSource.indexOf("queueWrite('manual_backup_reconcile', { enqueueSnapshot: false })", backupStart);
+  const capture = storeSource.indexOf("idbSaveRecoverySnapshot(snapshot, 'strict')", backupStart);
+  assert.ok(backupStart >= 0 && reconcile > backupStart && capture > reconcile,
+    'manual backup must materialize missing offline sale jobs before capturing state + queue');
+  assert.ok(storeSource.includes('stateRef.current !== snapshot'),
+    'manual backup must reject a stale in-memory state snapshot');
+});
+
+test('restore pauses Cloud sync and locks POS input before replacing local data', () => {
+  const settingsSource = readFileSync(new URL('../src/pages/Settings.tsx', import.meta.url), 'utf8');
+  const hold = settingsSource.indexOf("idbPutMetaValue('recovery_queue_hold', true)");
+  const apply = settingsSource.indexOf('await applyBackupRestore(state, restoreInput)');
+  assert.ok(hold >= 0 && apply > hold,
+    'Cloud sync must be held before restore checkpoint and state replacement');
+  assert.ok(settingsSource.includes('if (root) root.inert = true'),
+    'POS input must be locked during restore to prevent concurrent edits');
+});
+
+
+test('recovered queue review exposes only operation type and ID and quarantines tracked-unit deletion', () => {
+  const settingsSource = readFileSync(new URL('../src/pages/Settings.tsx', import.meta.url), 'utf8');
+  const offlineSource = readFileSync(new URL('../src/lib/offline.ts', import.meta.url), 'utf8');
+  assert.ok(settingsSource.includes('Read-only operation summary (type and ID only; payloads are hidden)'));
+  assert.ok(settingsSource.includes('idbAcknowledgeQueue([op.id])'),
+    'tracked-unit deletion can only be removed through the explicit Admin manual-reconciliation action');
+  assert.ok(settingsSource.includes("op.type === 'inventory_unit_delete'"));
+  const resumeStart = settingsSource.indexOf('const resumeRecoveredQueue');
+  const quarantineCheck = settingsSource.indexOf("queue.filter(op => op.type === 'inventory_unit_delete')", resumeStart);
+  const explicitFlush = settingsSource.indexOf('flushOfflineQueue(true)', resumeStart);
+  assert.ok(resumeStart >= 0 && quarantineCheck > resumeStart && explicitFlush > quarantineCheck,
+    'Admin replay must stop for tracked-unit deletions before starting the one-shot queue flush');
+  assert.ok(offlineSource.includes('blockedUnsafeInventoryDelete'),
+    'queue replay must stop before the non-atomic tracked-unit deletion RPC sequence');
+});
+
+
+test('manual Recovery Key stays scoped to the local Shop Backup ID when Cloud mapping is unavailable', () => {
+  const settingsSource = readFileSync(new URL('../src/pages/Settings.tsx', import.meta.url), 'utf8');
+  assert.ok(settingsSource.includes('const localShopId = getLocalShopId();'),
+    'manual backup must retain its local Shop Backup ID as the Recovery Key scope');
+  assert.ok(settingsSource.includes('setRecoveryScope(localShopId);'),
+    'Cloud-to-Drive lookup failure must fall back to the local manual-backup scope');
+  assert.ok(settingsSource.includes('disabled={!recoveryScope || !hasRecoveryKey(recoveryScope)}'),
+    'RECOVERY_KEY.txt export must not require Cloud-to-Drive mapping readiness');
+});
+
+
+test('offline Safe Exit requires a verified encrypted local recovery file and durable Cloud/Drive retry markers', () => {
+  const appLayout = readFileSync(new URL('../src/components/AppLayout.tsx', import.meta.url), 'utf8');
+  const localSave = appLayout.indexOf("downloadBackup(latestState, 'manual'");
+  const verifiedGuard = appLayout.indexOf('localBackup.verified !== true', localSave);
+  const outboxWrite = appLayout.indexOf('pendingOfflineExitSnapshot:', verifiedGuard);
+  const exitConfirmation = appLayout.indexOf('backupConfirmed = true;', outboxWrite);
+  assert.ok(localSave >= 0 && verifiedGuard > localSave && outboxWrite > verifiedGuard && exitConfirmation > outboxWrite,
+    'offline Safe Exit must verify the encrypted local file and persist the retry outbox before confirming quit');
+  assert.match(appLayout, /pendingCloud: !cloudConfirmed/);
+  assert.match(appLayout, /pendingDrive: !driveConfirmed/);
+  assert.match(appLayout, /idbSetMetaStrict\(/);
+  assert.match(appLayout, /window\.addEventListener\('online', onOnline\)/);
+  assert.match(appLayout, /pendingOfflineExitSnapshot/);
+});
+
+
+test('Safe Exit Recovery Key proof is invalidated whenever the active key changes', () => {
+  const settings = readFileSync(new URL('../src/pages/Settings.tsx', import.meta.url), 'utf8');
+  assert.match(settings, /recoveryKeyExportedAt: new Date\(\)\.toISOString\(\)/);
+  assert.match(settings, /previousRecoveryKey !== keyMatch\[1\]/);
+  assert.match(settings, /previousKey !== recoveryKeyInput/);
+  assert.match(settings, /importedRecoveryKey !== previousRecoveryKey/);
+  const appLayout = readFileSync(new URL('../src/components/AppLayout.tsx', import.meta.url), 'utf8');
+  assert.match(appLayout, /recoveryKeyExportedShopId === shopId/);
+  const recoveryKeyGateIndex = appLayout.indexOf('if (!shopId || !recoveryKeyAvailable || !recoveryKeyExported)');
+  const remoteAttemptIndex = appLayout.indexOf('if (online && supabase && cloudShopIdAtStart)');
+  assert.ok(recoveryKeyGateIndex >= 0 && recoveryKeyGateIndex < remoteAttemptIndex, 'Safe Exit must verify the exported Recovery Key before attempting remote or local backup');
+  assert.match(appLayout, /document\.documentElement\.inert = true/);
+  assert.match(appLayout, /document\.documentElement\.inert = false/);
+  assert.match(appLayout, /flushCloudSyncForExit\(snapshot, cloudShopIdAtStart\)/);
+  assert.match(appLayout, /cloudShopId: cloudShopIdAtStart \|\| undefined/);
+  assert.match(appLayout, /previousPending\?\.shopId === shopId && previousPending\.cloudShopId === cloudShopIdAtStart/);
+
+  assert.match(appLayout, /sha256Hex\(activeRecoveryKey\) === recoveryMeta\.recoveryKeyExportedHash/);
+  assert.match(appLayout, /!pending\.cloudShopId \|\| getCloudShopId\(\) !== pending\.cloudShopId/);
+  assert.match(settings, /const bindPendingExitCloudShop = async/);
+  assert.match(settings, /idbUpdateMetaStrict\(current =>/);
+  assert.match(settings, /pending\.cloudShopId !== currentCloudShopId/);
+  assert.match(settings, /SAFE_EXIT_CLOUD_SHOP_BIND/);
+  assert.match(settings, /window\.dispatchEvent\(new Event\('online'\)\)/);
+});
+
+
+test('Safe Exit Cloud sync is pinned to the expected shop identity', () => {
+  const bridge = readFileSync(new URL('../src/lib/cloudSyncBridge.ts', import.meta.url), 'utf8');
+  assert.match(bridge, /expectedShopId && getCloudShopId\(\) !== expectedShopId/);
+  assert.match(bridge, /shop\.shopId !== expectedShopId/);
+});
+
+
+test('deferred Google Drive uploads are pinned to the original Drive shop partition', () => {
+  const drive = readFileSync(new URL('../src/lib/driveSync.ts', import.meta.url), 'utf8');
+  const backup = readFileSync(new URL('../src/lib/backup.ts', import.meta.url), 'utf8');
+  const appLayout = readFileSync(new URL('../src/components/AppLayout.tsx', import.meta.url), 'utf8');
+  assert.match(drive, /expectedShopId && shopId !== expectedShopId/);
+  assert.match(backup, /runCloudBackupSerialized\(state, kind, options\.expectedShopId\)/);
+  assert.match(backup, /backupStateToGoogle\(state, kind, expectedShopId\)/);
+  assert.match(appLayout, /expectedShopId: pending\.shopId/);
+  assert.match(appLayout, /expectedShopId: shopId/);
+  assert.match(appLayout, /JSON\.stringify\(afterRetrySnapshot\) !== JSON\.stringify\(retrySnapshot\)/);
 });

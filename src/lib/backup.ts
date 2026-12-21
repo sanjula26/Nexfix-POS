@@ -1,14 +1,17 @@
 /**
  * Auto + Manual backup helpers for Nexfix POS.
- * Local manual backups are encrypted and verified by Electron; cloud backup is optional when configured.
+ * Local encrypted recovery files work offline; cloud backup is optional when configured.
  */
 
 import type { POSState } from './types';
-import { idbAvailable, idbGetMeta, idbListQueue, idbSetMeta } from './db';
-import { encryptBackupState, sha256Hex } from './backupCrypto';
+import type { QueueOp } from './db';
+import { idbAvailable, idbGetMeta, idbListQueue, idbSaveRecoverySnapshot, idbSetMeta } from './db';
 import { getPendingBusinessQueueOperations } from './backupQueueGuard';
 import { dkey } from './utils';
+import { encryptBackupState } from './backupCrypto';
+import { saveVerifiedDesktopFile } from './desktopFile';
 import { backupStateToGoogle, getGoogleScriptUrl, getLocalShopId, isGoogleSyncEnabled } from './driveSync';
+import { validateBackup, type BackupEnvelope } from './backupValidation';
 import { isAutomaticBackupDue } from './backupSchedule';
 export { parseBackup, validateBackup, validateBackupForRestore, type BackupEnvelope } from './backupValidation';
 
@@ -18,9 +21,9 @@ export function buildBackupFilename(prefix = 'nexfix-backup'): string {
   return `${prefix}_${stamp}.json`;
 }
 
-export interface BackupOptions { download?: boolean; cloud?: boolean; }
+export interface BackupOptions { download?: boolean; cloud?: boolean; recoveryQueue?: readonly QueueOp[]; expectedShopId?: string; }
 
-export interface BackupResult { local: boolean; cloud: boolean; error?: string; warning?: string; pendingQueueCount?: number; }
+export interface BackupResult { local: boolean; cloud: boolean; verified?: boolean; fileName?: string; size?: number; sha256?: string; pendingQueueCount?: number; warning?: string; error?: string; }
 
 function pendingCloudOperationMessage(count: number): string {
   return `Google Drive backup is waiting for ${count} pending Cloud operation(s). Keep this PC online and run Sync; the backup will retry after those operations are confirmed.`;
@@ -34,16 +37,34 @@ export async function downloadBackup(state: POSState, kind: 'manual' | 'auto' = 
   let cloud = false;
   let errorMessage: string | undefined;
   let warning: string | undefined;
-  let pendingQueueCount: number | undefined;
+  let pendingQueueCount = 0;
+  const exportedAt = new Date().toISOString();
+  const payload: BackupEnvelope = { _meta: { app: 'Nexfix POS', version: 2, exportedAt, kind }, state };
+  let verified = false;
+  let fileName: string | undefined;
+  let size: number | undefined;
+  let sha256: string | undefined;
   if (wantDownload) {
     try {
-      if (!idbAvailable()) throw new Error('IndexedDB is unavailable. The backup cannot verify this PC’s pending sync queue.');
-      const pending = getPendingBusinessQueueOperations(await idbListQueue());
-      pendingQueueCount = pending.length;
       const shopId = getLocalShopId();
-      if (!shopId) throw new Error('Shop Backup ID is missing. Reconnect this PC to the correct shop before exporting an encrypted backup.');
-      const exportedAt = new Date().toISOString();
-      const encrypted = await encryptBackupState(state, shopId, 'manual', exportedAt);
+      if (!shopId) throw new Error('Shop Backup ID is not available. Manual backup was stopped.');
+      if (!idbAvailable()) throw new Error('IndexedDB is not available. The full local recovery package could not be read.');
+      const pendingQueue = options.recoveryQueue ?? await idbSaveRecoverySnapshot(state, 'strict');
+      if (!pendingQueue) throw new Error('POS state and pending queue could not be captured together. Manual backup was stopped.');
+      if (pendingQueue.length > 10000) throw new Error('Too many pending offline operations for one recovery package. Sync or review the queue first.');
+      const queueEncoder = new TextEncoder();
+      const queuePayloadBytes = pendingQueue.reduce((total, operation) => total + queueEncoder.encode(JSON.stringify(operation)).byteLength, 0);
+      if (queuePayloadBytes > 64 * 1024 * 1024) throw new Error('Pending offline queue is too large for one manual recovery file. Sync or review the queue first.');
+      pendingQueueCount = pendingQueue.length;
+      const recoveryPackage: BackupEnvelope = {
+        ...payload,
+        _recovery: { version: 1, queue: [...pendingQueue] },
+      };
+      if (!validateBackup(recoveryPackage)) throw new Error('The POS data or pending offline queue failed recovery-package validation. No backup file was created.');
+      // Keep the established v3 encrypted-backup wrapper so existing Nexfix
+      // importers can identify the format; the encrypted payload now contains
+      // both POSState and the exact durable pending queue snapshot.
+      const encrypted = await encryptBackupState(recoveryPackage, shopId, 'manual', exportedAt);
       const filePayload = {
         _meta: {
           app: 'Nexfix POS',
@@ -52,37 +73,24 @@ export async function downloadBackup(state: POSState, kind: 'manual' | 'auto' = 
           kind: 'manual',
           encrypted: true,
           format: 'nexfix-encrypted-manual-backup',
-          queueIncluded: false,
+          queueIncluded: true,
+          queueVersion: 1,
           pendingQueueCount,
         },
         payload: encrypted,
       };
-      const serialized = JSON.stringify(filePayload, null, 2);
-      const desktop = (window as Window & {
-        nexfixDesktop?: {
-          saveVerifiedBackupFile?: (input: { kind: 'backup'; fileName: string; content: string }) => Promise<{
-            ok?: boolean; canceled?: boolean; size?: number; sha256?: string; error?: string;
-          }>;
-        };
-      }).nexfixDesktop;
-      if (!desktop?.saveVerifiedBackupFile) {
-        throw new Error('Verified backup export requires the Nexfix Windows desktop app. No file was downloaded.');
-      }
-      const saved = await desktop.saveVerifiedBackupFile({
-        kind: 'backup',
-        fileName: buildBackupFilename('nexfix-backup'),
-        content: serialized,
-      });
-      if (saved.canceled) throw new Error('Backup save was cancelled. No backup was recorded.');
-      const expectedSize = new TextEncoder().encode(serialized).byteLength;
-      const expectedHash = await sha256Hex(serialized);
-      if (saved.ok !== true || saved.size !== expectedSize || saved.sha256 !== expectedHash) {
-        throw new Error(saved.error || 'Saved backup did not pass size and SHA-256 read-back verification.');
+      const saved = await saveVerifiedDesktopFile(buildBackupFilename('nexfix-backup'), JSON.stringify(filePayload, null, 2), 'backup');
+      if (!saved.ok || saved.verified !== true) {
+        throw new Error(saved.error || 'Encrypted backup was not saved and verified.');
       }
       local = true;
-      warning = pendingQueueCount > 0
-        ? `Warning: ${pendingQueueCount} pending Cloud operation(s) are not included in this manual file. Keep this PC and its sync queue; reconnect and Sync before relying on another PC restore.`
-        : 'The pending Cloud queue is empty, but queue records are not included in this manual file. Cloud/Drive backup remains a separate action.';
+      verified = true;
+      fileName = saved.fileName || buildBackupFilename('nexfix-backup');
+      size = saved.size;
+      sha256 = saved.sha256;
+      if (pendingQueueCount > 0) {
+        warning = `This encrypted backup includes ${pendingQueueCount} pending offline operation(s). After restoring on another PC, an Admin must review the old PC and Cloud records before resuming the queue.`;
+      }
     } catch (error) {
       errorMessage = error instanceof Error ? error.message : 'Encrypted backup could not be saved and verified.';
     }
@@ -98,7 +106,7 @@ export async function downloadBackup(state: POSState, kind: 'manual' | 'auto' = 
         if (pendingBefore.length) {
           errorMessage = pendingCloudOperationMessage(pendingBefore.length);
         } else {
-          const result = await runCloudBackupSerialized(state, kind);
+          const result = await runCloudBackupSerialized(state, kind, options.expectedShopId);
           cloud = result.ok;
           if (!result.ok) {
             const rawError = result.error || 'Google Drive backup failed';
@@ -145,16 +153,16 @@ export async function downloadBackup(state: POSState, kind: 'manual' | 'auto' = 
       // owns retry timing and will keep the pending marker alive.
       await idbSetMeta({ lastCloudBackupError: errorMessage });
     }
-  } else if (successful || (wantCloud && errorMessage)) {
+  } else if (successful) {
     const now = new Date().toISOString();
     const meta = await idbGetMeta();
     await idbSetMeta({
-      ...(local ? { lastManualBackupAt: now } : {}),
-      ...(successful ? { backupCount: (meta.backupCount || 0) + 1 } : {}),
-      ...(cloud ? { lastCloudBackupAt: now, lastCloudBackupError: undefined } : (wantCloud && errorMessage ? { lastCloudBackupError: errorMessage } : {})),
+      lastManualBackupAt: now,
+      backupCount: (meta.backupCount || 0) + 1,
+      ...(cloud ? { lastCloudBackupAt: now, lastCloudBackupError: undefined } : (errorMessage ? { lastCloudBackupError: errorMessage } : {})),
     });
   }
-  return { local, cloud, ...(errorMessage ? { error: errorMessage } : {}), ...(warning ? { warning } : {}), ...(pendingQueueCount !== undefined ? { pendingQueueCount } : {}) };
+  return { local, cloud, ...(verified ? { verified, fileName, size, sha256 } : {}), ...(pendingQueueCount ? { pendingQueueCount } : {}), ...(warning ? { warning } : {}), ...(errorMessage ? { error: errorMessage } : {}) };
 }
 
 type GoogleBackupReason = 'settings' | 'sale' | 'interval' | 'manual';
@@ -164,13 +172,14 @@ let cloudBackupQueue: Promise<void> = Promise.resolve();
 async function runCloudBackupSerialized(
   state: POSState,
   kind: 'manual' | 'auto',
+  expectedShopId?: string,
 ): Promise<{ ok: boolean; error?: string }> {
   const previous = cloudBackupQueue;
   let release!: () => void;
   cloudBackupQueue = new Promise<void>((resolve) => { release = resolve; });
   await previous;
   try {
-    return await backupStateToGoogle(state, kind);
+    return await backupStateToGoogle(state, kind, expectedShopId);
   } finally {
     release();
   }

@@ -22,7 +22,7 @@ let cachedGoogleHealth: { checkedAt: number; health: GoogleScriptHealth | null }
 // This is a transport credential, not a frontend secret. Any value compiled
 // into an Electron/Vite bundle can be extracted; Apps Script still rejects
 // requests that do not present the configured Script Property value.
-const BACKUP_API_KEY = (import.meta.env.VITE_GOOGLE_BACKUP_API_KEY || '').trim();
+const BACKUP_API_KEY = (import.meta.env?.VITE_GOOGLE_BACKUP_API_KEY || '').trim();
 const SHOP_KEY = 'nexfix_cloud_shop_id';
 const DRIVE_SHOP_KEY = 'nexfix_drive_shop_id';
 const DRIVE_SHOP_OVERRIDE_KEY = 'nexfix_drive_shop_id_override';
@@ -600,7 +600,7 @@ async function getGoogleDeploymentError(shopId: string, shopProof: string): Prom
   }
 }
 
-export async function backupStateToGoogle(state: unknown, kind: 'manual' | 'auto' = 'manual'): Promise<{ ok: boolean; error?: string }> {
+export async function backupStateToGoogle(state: unknown, kind: 'manual' | 'auto' = 'manual', expectedShopId?: string): Promise<{ ok: boolean; error?: string }> {
   const result = await withCloudActivity('Google Drive backup', async () => {
   if (!isGoogleSyncEnabled() || !getGoogleScriptUrl()) return { ok: false, error: 'Central Google Drive backup is not configured.' };
   if (typeof navigator !== 'undefined' && !navigator.onLine) return { ok: false, error: 'Google backup requires an online connection.' };
@@ -611,6 +611,7 @@ export async function backupStateToGoogle(state: unknown, kind: 'manual' | 'auto
     return { ok: false, error: error instanceof Error ? error.message : 'The active cloud shop could not be verified for Google Drive backup.' };
   }
   if (!shopId) return { ok: false, error: 'The active shop identity is missing. Cloud shop membership is required for production Google Drive backup.' };
+  if (expectedShopId && shopId !== expectedShopId) return { ok: false, error: 'The authorized Google Drive shop does not match the original pending backup shop. No file was uploaded.' };
 
   try {
     const source = state && typeof state === 'object' && !Array.isArray(state)
