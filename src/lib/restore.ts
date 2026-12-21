@@ -1,5 +1,5 @@
 import type { POSState } from './types';
-import { idbClearRestoreCheckpoint, idbLoadRestoreCheckpoint, idbSaveRestoreCheckpoint, idbSaveState } from './db';
+import { idbClearRestoreCheckpoint, idbLoadRestoreCheckpoint, idbReadRecoverySnapshot, idbSaveRestoreCheckpoint, idbSaveState, idbSaveStateAndQueue, type QueueOp } from './db';
 import { validateBackupForRestore, type BackupEnvelope } from './backup';
 import { isCloudSafeBackup } from './driveSync';
 
@@ -25,15 +25,18 @@ function requireAdminRestoreAccess(state: POSState): void {
   }
 }
 
-export async function prepareRestore(current: POSState): Promise<void> {
-  const saved = await idbSaveRestoreCheckpoint(current);
+export async function prepareRestore(current: POSState, queue: QueueOp[] = []): Promise<void> {
+  const saved = await idbSaveRestoreCheckpoint(current, queue);
   if (!saved) throw new Error('Could not create restore checkpoint. Restore cancelled.');
 }
 
 export async function rollbackRestore(): Promise<boolean> {
   const checkpoint = await idbLoadRestoreCheckpoint();
   if (!checkpoint) return false;
-  const restored = await idbSaveState(checkpoint);
+  const value = checkpoint as unknown as { state?: POSState; queue?: QueueOp[] };
+  const restored = Array.isArray(value.queue) && value.state
+    ? await idbSaveStateAndQueue(value.state, value.queue, 'strict')
+    : await idbSaveState(checkpoint as POSState, 'strict');
   if (!restored) return false;
   return idbClearRestoreCheckpoint();
 }
@@ -94,22 +97,29 @@ function restoreLocalAuthentication(current: POSState, restored: POSState): POSS
  * secrets. A cloud restore therefore cannot create, modify, erase or replace
  * device credentials.
  */
-export async function applyBackupRestore(current: POSState, input: unknown): Promise<POSState> {
+export async function applyBackupRestore(
+  current: POSState,
+  input: unknown,
+  recoveryQueue?: QueueOp[],
+): Promise<POSState> {
   requireAdminRestoreAccess(current);
+  const snapshot = await idbReadRecoverySnapshot();
+  if (!snapshot) throw new Error('Could not capture the current POS state and sync queue. Restore was cancelled safely.');
   const cloudSafe = isCloudSafeBackup(input);
   const backup = await restoreBackup(asRestoreEnvelope(input));
   const nextState = cloudSafe ? restoreLocalAuthentication(current, backup.state) : backup.state;
-  await prepareRestore(current);
+  await prepareRestore(snapshot.state, snapshot.queue);
   try {
-    const saved = await idbSaveState(nextState);
-    if (!saved) throw new Error('Could not persist restored POS state.');
+    const queueToRestore = recoveryQueue ?? snapshot.queue;
+    const saved = await idbSaveStateAndQueue(nextState, queueToRestore, 'strict');
+    if (!saved) throw new Error('Could not atomically persist restored POS data and pending sync queue.');
     const checkpointCleared = await idbClearRestoreCheckpoint();
     if (!checkpointCleared) throw new Error('Could not clear the restore safety checkpoint.');
     return nextState;
   } catch (error) {
     const rolledBack = await rollbackRestore();
     if (!rolledBack) {
-      throw new Error('Restore failed and automatic rollback could not be completed.', { cause: error });
+      throw new Error('Restore failed and automatic rollback of POS data and sync queue could not be completed.', { cause: error });
     }
     throw error;
   }
