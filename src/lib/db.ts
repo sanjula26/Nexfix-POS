@@ -79,7 +79,7 @@ export async function idbLoadState():Promise<POSState|null>{
   }
 }
 export async function idbSaveState(state:POSState,durability:IDBTransactionDurability='default'):Promise<boolean>{try{const db=await getDB();const tx=db.transaction(STORE_STATE,'readwrite',{durability});tx.objectStore(STORE_STATE).put({key:'main',value:state,updatedAt:new Date().toISOString()});await idbTransactionComplete(tx,'State save failed');return true;}catch{return false;}}
-export async function idbSaveRestoreCheckpoint(state:POSState,queue:QueueOp[]=[]):Promise<boolean>{try{const db=await getDB();const tx=db.transaction(STORE_STATE,'readwrite');const store=tx.objectStore(STORE_STATE);store.put({key:'restore_checkpoint',value:state,updatedAt:new Date().toISOString()});store.put({key:'restore_checkpoint_queue',value:queue,updatedAt:new Date().toISOString()});await idbTransactionComplete(tx,'Restore checkpoint failed');return true;}catch{return false;}}
+export async function idbSaveRestoreCheckpoint(state:POSState,queue:QueueOp[]=[]):Promise<boolean>{try{const db=await getDB();const tx=db.transaction(STORE_STATE,'readwrite');const store=tx.objectStore(STORE_STATE);store.put({key:'restore_checkpoint',version:2,value:state,updatedAt:new Date().toISOString()});store.put({key:'restore_checkpoint_queue',version:2,value:queue,updatedAt:new Date().toISOString()});await idbTransactionComplete(tx,'Restore checkpoint failed');return true;}catch{return false;}}
 export async function idbLoadRestoreCheckpoint():Promise<POSState|null>{try{const db=await getDB();const row=await idbReq<{key:string;value:POSState}|undefined>(db.transaction(STORE_STATE,'readonly').objectStore(STORE_STATE).get('restore_checkpoint'));return row?.value??null;}catch{return null;}}
 export async function idbLoadRestoreQueueCheckpoint():Promise<QueueOp[]|null|undefined>{try{const db=await getDB();const row=await idbReq<{key:string;value:QueueOp[]}|undefined>(db.transaction(STORE_STATE,'readonly').objectStore(STORE_STATE).get('restore_checkpoint_queue'));return Array.isArray(row?.value)?row.value:null;}catch{return undefined;}}
 export async function idbReplaceQueue(operations:readonly QueueOp[]):Promise<boolean>{try{const db=await getDB();const tx=db.transaction(STORE_QUEUE,'readwrite');const store=tx.objectStore(STORE_QUEUE);store.clear();for(const operation of operations)store.put(operation);await idbTransactionComplete(tx,'Offline queue restore failed');return true;}catch{return false;}}
@@ -93,14 +93,15 @@ export async function idbRollbackRestoreCheckpoint():Promise<boolean>{
     const complete=idbTransactionComplete(tx,'Restore rollback failed');
     let stateReady=false;
     let queueReady=false;
-    let stateRow:{key:string;value:POSState}|undefined;
+    let stateRow:{key:string;version?:number;value:POSState}|undefined;
     let queueRow:{key:string;value:QueueOp[]}|undefined;
     const apply=()=>{
       if(!stateReady||!queueReady)return;
       if(!stateRow?.value) { tx.abort(); return; }
-      // A queue checkpoint is mandatory for this restore path: silently
-      // restoring state while leaving a replacement queue would mix two shops' timelines.
-      if(!queueRow || !Array.isArray(queueRow.value)) { tx.abort(); return; }
+      // New checkpoints require their queue snapshot. Legacy checkpoints did not
+      // mutate the queue, so restoring their state must leave the current queue alone.
+      if(stateRow.version===2 && !queueRow) { tx.abort(); return; }
+      if(queueRow && !Array.isArray(queueRow.value)) { tx.abort(); return; }
       stateStore.put({key:'main',value:stateRow.value,updatedAt:new Date().toISOString()});
       if(queueRow){
         queueStore.clear();
