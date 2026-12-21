@@ -49,6 +49,20 @@ function idbTransactionComplete(tx: IDBTransaction, message: string): Promise<vo
   });
 }
 
+function idbReadWriteTransaction(
+  db: IDBDatabase,
+  stores: string | string[],
+  durability: IDBTransactionDurability = 'strict',
+): IDBTransaction {
+  try {
+    return db.transaction(stores, 'readwrite', { durability });
+  } catch {
+    // Older Chromium/fake IndexedDB implementations may not accept the
+    // durability option. Keep the transaction atomic rather than failing closed.
+    return db.transaction(stores, 'readwrite');
+  }
+}
+
 let dbPromise: Promise<IDBDatabase> | null = null;
 function getDB(): Promise<IDBDatabase> {
   if (!dbPromise) {
@@ -78,8 +92,8 @@ export async function idbLoadState():Promise<POSState|null>{
     return null;
   }
 }
-export async function idbSaveState(state:POSState,durability:IDBTransactionDurability='default'):Promise<boolean>{try{const db=await getDB();const tx=db.transaction(STORE_STATE,'readwrite',{durability});tx.objectStore(STORE_STATE).put({key:'main',value:state,updatedAt:new Date().toISOString()});await idbTransactionComplete(tx,'State save failed');return true;}catch{return false;}}
-export async function idbSaveRestoreCheckpoint(state:POSState,queue:QueueOp[]=[]):Promise<boolean>{try{const db=await getDB();const tx=db.transaction(STORE_STATE,'readwrite');const store=tx.objectStore(STORE_STATE);store.put({key:'restore_checkpoint',version:2,value:state,updatedAt:new Date().toISOString()});store.put({key:'restore_checkpoint_queue',version:2,value:queue,updatedAt:new Date().toISOString()});await idbTransactionComplete(tx,'Restore checkpoint failed');return true;}catch{return false;}}
+export async function idbSaveState(state:POSState,durability:IDBTransactionDurability='default'):Promise<boolean>{try{const db=await getDB();const tx=idbReadWriteTransaction(db,STORE_STATE,durability);tx.objectStore(STORE_STATE).put({key:'main',value:state,updatedAt:new Date().toISOString()});await idbTransactionComplete(tx,'State save failed');return true;}catch{return false;}}
+export async function idbSaveRestoreCheckpoint(state:POSState,queue:QueueOp[]=[]):Promise<boolean>{try{const db=await getDB();const tx=idbReadWriteTransaction(db,STORE_STATE,'strict');const store=tx.objectStore(STORE_STATE);store.put({key:'restore_checkpoint',version:2,value:state,updatedAt:new Date().toISOString()});store.put({key:'restore_checkpoint_queue',version:2,value:queue,updatedAt:new Date().toISOString()});await idbTransactionComplete(tx,'Restore checkpoint failed');return true;}catch{return false;}}
 export async function idbLoadRestoreCheckpoint():Promise<POSState|null>{try{const db=await getDB();const row=await idbReq<{key:string;value:POSState}|undefined>(db.transaction(STORE_STATE,'readonly').objectStore(STORE_STATE).get('restore_checkpoint'));return row?.value??null;}catch{return null;}}
 export async function idbLoadRestoreQueueCheckpoint():Promise<QueueOp[]|null|undefined>{try{const db=await getDB();const row=await idbReq<{key:string;value:QueueOp[]}|undefined>(db.transaction(STORE_STATE,'readonly').objectStore(STORE_STATE).get('restore_checkpoint_queue'));return Array.isArray(row?.value)?row.value:null;}catch{return undefined;}}
 export async function idbReplaceQueue(operations:readonly QueueOp[]):Promise<boolean>{try{const db=await getDB();const tx=db.transaction(STORE_QUEUE,'readwrite');const store=tx.objectStore(STORE_QUEUE);store.clear();for(const operation of operations)store.put(operation);await idbTransactionComplete(tx,'Offline queue restore failed');return true;}catch{return false;}}
@@ -88,7 +102,7 @@ export async function idbReplaceQueue(operations:readonly QueueOp[]):Promise<boo
 export async function idbSaveRecoverySnapshot(state:POSState,durability:IDBTransactionDurability='strict'):Promise<QueueOp[]|null>{
   try{
     const db=await getDB();
-    const tx=db.transaction([STORE_STATE,STORE_QUEUE],'readwrite',{durability});
+    const tx=idbReadWriteTransaction(db,[STORE_STATE,STORE_QUEUE],durability);
     const complete=idbTransactionComplete(tx,'Recovery snapshot persistence failed');
     tx.objectStore(STORE_STATE).put({key:'main',value:state,updatedAt:new Date().toISOString()});
     const queueRequest=tx.objectStore(STORE_QUEUE).getAll();
@@ -102,7 +116,7 @@ export async function idbSaveRecoverySnapshot(state:POSState,durability:IDBTrans
 export async function idbApplyRestoreSnapshot(state:POSState,queue?:readonly QueueOp[]):Promise<boolean>{
   try{
     const db=await getDB();
-    const tx=db.transaction([STORE_STATE,STORE_QUEUE],'readwrite');
+    const tx=idbReadWriteTransaction(db,[STORE_STATE,STORE_QUEUE],'strict');
     const complete=idbTransactionComplete(tx,'POS restore commit failed');
     tx.objectStore(STORE_STATE).put({key:'main',value:state,updatedAt:new Date().toISOString()});
     if(queue!==undefined){
@@ -117,7 +131,7 @@ export async function idbApplyRestoreSnapshot(state:POSState,queue?:readonly Que
     return true;
   }catch{return false;}
 }
-export async function idbClearRestoreCheckpoint():Promise<boolean>{try{const db=await getDB();const tx=db.transaction(STORE_STATE,'readwrite');const store=tx.objectStore(STORE_STATE);store.delete('restore_checkpoint');store.delete('restore_checkpoint_queue');await idbTransactionComplete(tx,'Restore checkpoint cleanup failed');return true;}catch{return false;}}
+export async function idbClearRestoreCheckpoint():Promise<boolean>{try{const db=await getDB();const tx=idbReadWriteTransaction(db,STORE_STATE,'strict');const store=tx.objectStore(STORE_STATE);store.delete('restore_checkpoint');store.delete('restore_checkpoint_queue');await idbTransactionComplete(tx,'Restore checkpoint cleanup failed');return true;}catch{return false;}}
 export async function idbRollbackRestoreCheckpoint():Promise<boolean>{
   try{
     const db=await getDB();
