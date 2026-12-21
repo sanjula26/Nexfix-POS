@@ -1,6 +1,5 @@
 import type { POSState } from './types';
-import type { QueueOp } from './db';
-import { idbApplyRestoreSnapshot, idbClearRestoreCheckpoint, idbListQueue, idbRollbackRestoreCheckpoint, idbSaveRestoreCheckpoint } from './db';
+import { idbApplyRestoreSnapshot, idbClearRestoreCheckpoint, idbRollbackRestoreCheckpoint, idbSaveRestoreCheckpoint } from './db';
 import { validateBackupForRestore, type BackupEnvelope } from './backup';
 import { isCloudSafeBackup } from './driveSync';
 
@@ -26,9 +25,8 @@ function requireAdminRestoreAccess(state: POSState): void {
   }
 }
 
-export async function prepareRestore(current: POSState, queue?: QueueOp[]): Promise<void> {
-  const queueSnapshot = queue ?? await idbListQueue();
-  const saved = await idbSaveRestoreCheckpoint(current, queueSnapshot);
+export async function prepareRestore(current: POSState): Promise<void> {
+  const saved = await idbSaveRestoreCheckpoint(current);
   if (!saved) throw new Error('Could not create restore checkpoint. Restore cancelled.');
 }
 
@@ -97,8 +95,7 @@ export async function applyBackupRestore(current: POSState, input: unknown): Pro
   const cloudSafe = isCloudSafeBackup(input);
   const backup = await restoreBackup(asRestoreEnvelope(input));
   const nextState = cloudSafe ? restoreLocalAuthentication(current, backup.state) : backup.state;
-  const currentQueue = await idbListQueue();
-  await prepareRestore(current, currentQueue);
+  await prepareRestore(current);
   try {
     // Commit state, optional queue replacement, and checkpoint cleanup as one
     // IndexedDB transaction. A process crash cannot leave a mixed state/queue.
