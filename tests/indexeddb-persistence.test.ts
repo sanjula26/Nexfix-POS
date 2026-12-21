@@ -784,6 +784,7 @@ test('Safe Exit outbox metadata is durably committed and preserves Recovery Key 
   await idbSetMetaStrict({
     recoveryKeyExportedAt: exportedAt,
     recoveryKeyExportedShopId: 'shop-safe-exit-test',
+    recoveryKeyExportedHash: 'b'.repeat(64),
   });
   const pending = {
     snapshotId: 'safe-exit-snapshot-test',
@@ -802,11 +803,13 @@ test('Safe Exit outbox metadata is durably committed and preserves Recovery Key 
   assert.equal(meta.pendingOfflineExitSnapshot?.pendingDrive, true);
   assert.equal(meta.recoveryKeyExportedAt, exportedAt);
   assert.equal(meta.recoveryKeyExportedShopId, 'shop-safe-exit-test');
+  assert.equal(meta.recoveryKeyExportedHash, 'b'.repeat(64));
   await idbSetMetaStrict({
     pendingOfflineExitSnapshot: undefined,
     pendingAutoBackupAt: undefined,
     nextAutoBackupRetryAt: undefined,
     recoveryKeyExportedAt: undefined,
     recoveryKeyExportedShopId: undefined,
+    recoveryKeyExportedHash: undefined,
   });
 });
