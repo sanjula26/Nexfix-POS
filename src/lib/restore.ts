@@ -1,5 +1,7 @@
 import type { POSState } from './types';
-import { idbClearRestoreCheckpoint, idbLoadRestoreCheckpoint, idbReadRecoverySnapshot, idbSaveRestoreCheckpoint, idbSaveState, idbSaveStateAndQueue, type QueueOp } from './db';
+import { idbClearRestoreCheckpoint, idbReadRecoverySnapshot, idbSaveStateAndQueue, type QueueOp } from './db';
+import { prepareRestore, rollbackRestore } from './restoreCheckpoint';
+export { prepareRestore, rollbackRestore } from './restoreCheckpoint';
 import { validateBackupForRestore, type BackupEnvelope } from './backup';
 import { isCloudSafeBackup } from './driveSync';
 
@@ -23,22 +25,6 @@ function requireAdminRestoreAccess(state: POSState): void {
   if (currentUserRole(state) !== 'admin') {
     throw new Error('Only an active admin can restore POS data.');
   }
-}
-
-export async function prepareRestore(current: POSState, queue: QueueOp[] = []): Promise<void> {
-  const saved = await idbSaveRestoreCheckpoint(current, queue);
-  if (!saved) throw new Error('Could not create restore checkpoint. Restore cancelled.');
-}
-
-export async function rollbackRestore(): Promise<boolean> {
-  const checkpoint = await idbLoadRestoreCheckpoint();
-  if (!checkpoint) return false;
-  const value = checkpoint as unknown as { state?: POSState; queue?: QueueOp[] };
-  const restored = Array.isArray(value.queue) && value.state
-    ? await idbSaveStateAndQueue(value.state, value.queue, 'strict')
-    : await idbSaveState(checkpoint as POSState, 'strict');
-  if (!restored) return false;
-  return idbClearRestoreCheckpoint();
 }
 
 export async function restoreBackup(input: unknown): Promise<BackupEnvelope> {
