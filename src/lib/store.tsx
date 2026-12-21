@@ -180,7 +180,7 @@ interface StoreCtx {
   runManualBackup: () => Promise<{ ok: boolean; error?: string }>;
   refreshBackupMeta: () => Promise<void>;
   setAutoBackupHours: (hours: number) => Promise<void>;
-  flushOfflineQueue: () => Promise<number>;
+  flushOfflineQueue: (allowRecoveredResume?: boolean) => Promise<number>;
   /** Force the latest in-memory POS state to durable IndexedDB before shutdown. */
   flushLocalPersistence: () => Promise<POSState | null>;
   pendingQueueCount: number;
@@ -4268,8 +4268,8 @@ const deletePurchase = useCallback((id: string) => {
     pushAudit('SETTINGS', 'Backup', `Auto-backup interval set to ${label}`);
   }, [pushAudit, user]);
 
-  const flushOfflineQueue = useCallback(async () => {
-    const { flushed, pending } = await flushSyncQueue();
+  const flushOfflineQueue = useCallback(async (allowRecoveredResume = false) => {
+    const { flushed, pending } = await flushSyncQueue(allowRecoveredResume);
     setPendingQueueCount(pending);
     if (flushed > 0) pushAudit('SYNC', 'Offline', `Flushed ${flushed} queued write(s)`);
     return flushed;
