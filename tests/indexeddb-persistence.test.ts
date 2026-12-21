@@ -16,6 +16,8 @@ import {
   idbEnqueue,
   idbDeleteMetaValue,
   idbGetMetaValue,
+  idbGetMeta,
+  idbSetMetaStrict,
   idbPutMetaValue,
   idbGetCloudSyncMeta,
   idbSetCloudSyncMeta,
@@ -774,4 +776,37 @@ test('tracked-unit deletion queue operations are quarantined from automatic and 
     await setCloudActivityScope(null);
     await idbClearQueue();
   }
+});
+
+
+test('Safe Exit outbox metadata is durably committed and preserves Recovery Key verification', async () => {
+  const exportedAt = '2026-12-21T09:00:00.000Z';
+  await idbSetMetaStrict({
+    recoveryKeyExportedAt: exportedAt,
+    recoveryKeyExportedShopId: 'shop-safe-exit-test',
+  });
+  const pending = {
+    snapshotId: 'safe-exit-snapshot-test',
+    savedAt: exportedAt,
+    fileName: 'nexfix-exit-recovery_test.json',
+    sha256: 'a'.repeat(64),
+    shopId: 'shop-safe-exit-test',
+    pendingCloud: true,
+    pendingDrive: true,
+    pendingQueueCount: 2,
+  };
+  await idbSetMetaStrict({ pendingOfflineExitSnapshot: pending });
+  const meta = await idbGetMeta();
+  assert.equal(meta.pendingOfflineExitSnapshot?.snapshotId, pending.snapshotId);
+  assert.equal(meta.pendingOfflineExitSnapshot?.pendingCloud, true);
+  assert.equal(meta.pendingOfflineExitSnapshot?.pendingDrive, true);
+  assert.equal(meta.recoveryKeyExportedAt, exportedAt);
+  assert.equal(meta.recoveryKeyExportedShopId, 'shop-safe-exit-test');
+  await idbSetMetaStrict({
+    pendingOfflineExitSnapshot: undefined,
+    pendingAutoBackupAt: undefined,
+    nextAutoBackupRetryAt: undefined,
+    recoveryKeyExportedAt: undefined,
+    recoveryKeyExportedShopId: undefined,
+  });
 });
