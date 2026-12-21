@@ -1363,7 +1363,7 @@ export default function Settings() {
               }}><Download size={14} /> Export RECOVERY_KEY.txt</button>
               <p className="text-[11px] text-faint mt-2">If Backup now says “Recovery Key mismatch”, import the original RECOVERY_KEY.txt from this shop instead of generating a new key.</p>
             </div>
-            {recoveryKeyMsg && <p className="text-[12px] font-medium mt-3 text-emerald-500">{recoveryKeyMsg}</p>}
+            {recoveryKeyMsg && <p className={`text-[12px] font-medium mt-3 ${/failed|could not|cancelled|error|mismatch|not saved/i.test(recoveryKeyMsg) ? 'text-rose-500' : 'text-emerald-500'}`}>{recoveryKeyMsg}</p>}
             <p className="text-[11px] text-faint mt-3">{recoveryKeyReady ? 'Encrypted backups are ready for this shop on this device.' : 'The Recovery Key will be generated automatically when the first encrypted backup is created.'}</p>
           </div>
 
