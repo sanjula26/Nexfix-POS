@@ -1016,6 +1016,7 @@ export default function Settings() {
             lastError: undefined,
           },
         });
+        logAudit('SAFE_EXIT_CLOUD_SHOP_BIND', 'Backup', 'Admin confirmed the original Cloud shop identity for a pending offline-exit backup.');
         await refreshBackupMeta();
       }
       setPendingExitMsg('Cloud shop identity confirmed. Retrying the pending backup now…');
