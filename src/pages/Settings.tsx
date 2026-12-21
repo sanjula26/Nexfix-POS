@@ -12,6 +12,7 @@ import {
 import { clearRecoveryKey, decryptBackupEnvelope, getBackupSecurityMessage, getRecoveryKey, hasRecoveryKey, isEncryptedBackupEnvelope, setRecoveryKey, sha256Hex } from '../lib/backupCrypto';
 import { applyBackupRestore } from '../lib/restore';
 import { downloadBackup } from '../lib/backup';
+import { saveVerifiedDesktopFile } from '../lib/desktopFile';
 import { queueWrite } from '../lib/offline';
 import { ensureCloudShop, getCloudShopId, registerDesktopUpdaterDevice, seedCloudSnapshotFromVerifiedDriveBackup } from '../lib/cloudSync';
 import { cacheBranchStock, cacheDefaultBranchId } from '../lib/branchStock';
@@ -1305,12 +1306,12 @@ export default function Settings() {
           </div>
 
           <div className="card p-6 border border-emerald-500/20">
-            <h3 className="font-bold text-ink flex items-center gap-2 mb-2"><span className="w-8 h-8 rounded-lg bg-emerald-500/10 text-emerald-500 flex items-center justify-center"><ShieldCheck size={15} /></span>Google Backup Encryption</h3>
+            <h3 className="font-bold text-ink flex items-center gap-2 mb-2"><span className="w-8 h-8 rounded-lg bg-emerald-500/10 text-emerald-500 flex items-center justify-center"><ShieldCheck size={15} /></span>Backup Encryption</h3>
             <p className="text-xs text-faint mb-4">{getBackupSecurityMessage()}</p>
             <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/[0.06] px-3.5 py-3 text-[12px] font-semibold text-emerald-700 dark:text-emerald-300">
               Encryption is automatic. You do not need to enter or unlock a passphrase for normal backups.
             </div>
-            <Field label="Recovery Key" hint="Generated automatically on the first Google backup. Keep a private copy outside the PC.">
+            <Field label="Recovery Key" hint="Generated automatically for this shop's encrypted backups. Keep a private copy separate from the backup file and outside this PC.">
               {!recoveryScopeReady && <p className="text-[11px] text-amber-600 mb-2">Checking this shop's Cloud-to-Drive identity before loading its Recovery Key…</p>}
               <div className="flex gap-2">
                 <input type="text" className="input flex-1 font-mono text-xs" value={getRecoveryKey(recoveryScope)} readOnly placeholder="Will be generated automatically on first backup" />
@@ -1344,6 +1345,22 @@ export default function Settings() {
               </Field>
               <input ref={recoveryKeyFileRef} type="file" accept=".txt,text/plain" className="hidden" onChange={e => { void importRecoveryKeyFile(e.target.files?.[0]); }} />
               <button type="button" className="btn btn-soft mt-2" onClick={() => recoveryKeyFileRef.current?.click()}><Upload size={14} /> Import RECOVERY_KEY.txt</button>
+              <button type="button" className="btn btn-soft mt-2 ml-2" disabled={!recoveryScopeReady || !hasRecoveryKey(recoveryScope)} onClick={async () => {
+                if (!(await confirmSensitiveAdmin('Recovery Key export'))) { setRecoveryKeyMsg('Administrator confirmation cancelled.'); return; }
+                const key = getRecoveryKey(recoveryScope);
+                if (!key) { setRecoveryKeyMsg('This shop does not have a Recovery Key yet. Create an encrypted backup first.'); return; }
+                const content = [
+                  'NEXFIX POS - RECOVERY KEY',
+                  'Shop Backup ID: ' + recoveryScope,
+                  'Recovery Key: ' + key,
+                  'Keep this file separate from encrypted backup files. Anyone with both can read the shop backup.',
+                  '',
+                ].join('\\n');
+                const saved = await saveVerifiedDesktopFile('RECOVERY_KEY.txt', content);
+                setRecoveryKeyMsg(saved.ok && saved.verified
+                  ? 'RECOVERY_KEY.txt saved and verified. Store it separately from the encrypted backup.'
+                  : (saved.error || 'Recovery Key file was not saved.'));
+              }}><Download size={14} /> Export RECOVERY_KEY.txt</button>
               <p className="text-[11px] text-faint mt-2">If Backup now says “Recovery Key mismatch”, import the original RECOVERY_KEY.txt from this shop instead of generating a new key.</p>
             </div>
             {recoveryKeyMsg && <p className="text-[12px] font-medium mt-3 text-emerald-500">{recoveryKeyMsg}</p>}
@@ -1382,7 +1399,7 @@ export default function Settings() {
                   onClick={async () => {
                     setBackupMsg('Preparing secure backup…');
                     const result = await runManualBackup();
-                    setBackupMsg(result.ok ? 'Manual backup downloaded successfully.' : (result.error || 'Backup download failed.'));
+                    setBackupMsg(result.ok ? 'Encrypted manual backup saved and verified successfully.' : (result.error || 'Backup download failed.'));
                   }}
                 >
                   <Download size={15} /> Export backup
