@@ -4204,7 +4204,12 @@ const deletePurchase = useCallback((id: string) => {
     }
     if (!(await confirmSensitiveAdmin('full local backup export'))) return { ok: false, error: 'Backup export cancelled.' };
     try {
-      const result = await downloadBackup(stateRef.current, 'manual', { download: true, cloud: false });
+      const snapshot = await flushLocalPersistence();
+      if (!snapshot) {
+        pushAudit('DENIED', 'Settings', 'Manual backup stopped because strict IndexedDB persistence was not confirmed');
+        return { ok: false, error: 'The latest POS data could not be saved and verified in IndexedDB. No backup file was created; keep the POS open and retry.' };
+      }
+      const result = await downloadBackup(snapshot, 'manual', { download: true, cloud: false });
       const meta = await idbGetMeta();
       setBackupMeta(meta);
       if (!result.local) {
@@ -4219,7 +4224,7 @@ const deletePurchase = useCallback((id: string) => {
       pushAudit('DENIED', 'Settings', 'Manual backup download failed');
       return { ok: false, error: message };
     }
-  }, [state, pushAudit, user, can, confirmSensitiveAdmin]);
+  }, [flushLocalPersistence, pushAudit, user, can, confirmSensitiveAdmin]);
 
   const refreshBackupMeta = useCallback(async () => {
     const meta = await idbGetMeta();
