@@ -674,7 +674,7 @@ export default function AppLayout() {
         }
       }
 
-      if (pendingDrive && isGoogleSyncEnabled() && getGoogleScriptUrl() && hasRecoveryKey(pending.shopId)) {
+      if (pendingDrive && isGoogleSyncEnabled() && getGoogleScriptUrl() && getLocalShopId() === pending.shopId && hasRecoveryKey(pending.shopId)) {
         const snapshot = await flushLocalPersistence();
         if (snapshot) {
           const drive = await downloadBackup(snapshot, 'auto', { download: false, cloud: true });
