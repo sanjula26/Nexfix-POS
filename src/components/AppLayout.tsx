@@ -811,6 +811,10 @@ export default function AppLayout() {
             throw new Error('Safe Exit requires this shop’s Recovery Key to be saved as a verified RECOVERY_KEY.txt file in a separate safe location. Export it in Settings, then retry Exit.');
           }
 
+          // Freeze POS input while remote backups are running so the active shop cannot be switched mid-upload.
+          document.documentElement.inert = true;
+          exitInputLocked = true;
+
           let cloudConfirmed = false;
           let driveConfirmed = false;
           let cloudFailure = online ? 'Cloud sign-in or shop binding is not ready.' : 'Internet connection is offline.';
@@ -914,6 +918,9 @@ export default function AppLayout() {
               cloudFailure ? 'Cloud: ' + cloudFailure : '',
               driveFailure ? 'Google Drive: ' + driveFailure : '',
             ].filter(Boolean).join(' | ');
+            // The Admin confirmation is a DOM modal, so temporarily re-enable the UI for that decision.
+            document.documentElement.inert = false;
+            exitInputLocked = false;
             const approved = await confirmSensitiveAdmin(
               'Cloud and Google Drive backup could not both be confirmed (' + details + '). Save a verified encrypted local recovery file and close POS? Pending business operations: ' + pendingCount + '.',
             );
