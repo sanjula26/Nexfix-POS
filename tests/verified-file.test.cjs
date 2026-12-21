@@ -87,7 +87,9 @@ test('verified file writer preserves the previous backup if read-back and rollba
 
     await assert.rejects(
       () => saveVerifiedBuffer(destination, Buffer.from('unverified replacement')),
-      /simulated final read-back failure/,
+      error => error instanceof Error
+        && error.message.includes('simulated final read-back failure')
+        && error.message.includes('.previous-'),
     );
   } finally {
     fs.readFile = originalReadFile;
