@@ -22,7 +22,7 @@ let cachedGoogleHealth: { checkedAt: number; health: GoogleScriptHealth | null }
 // This is a transport credential, not a frontend secret. Any value compiled
 // into an Electron/Vite bundle can be extracted; Apps Script still rejects
 // requests that do not present the configured Script Property value.
-const BACKUP_API_KEY = (import.meta.env.VITE_GOOGLE_BACKUP_API_KEY || '').trim();
+const BACKUP_API_KEY = (import.meta.env?.VITE_GOOGLE_BACKUP_API_KEY || '').trim();
 const SHOP_KEY = 'nexfix_cloud_shop_id';
 const DRIVE_SHOP_KEY = 'nexfix_drive_shop_id';
 const DRIVE_SHOP_OVERRIDE_KEY = 'nexfix_drive_shop_id_override';
