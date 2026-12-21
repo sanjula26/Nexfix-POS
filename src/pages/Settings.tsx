@@ -1404,6 +1404,7 @@ export default function Settings() {
                 <button type="button" className="btn btn-soft" onClick={() => recoveryKeyFileRef.current?.click()}><Upload size={14} /> Import RECOVERY_KEY.txt</button>
               </div>
               <p className="text-[11px] text-faint mt-2">If Backup now says “Recovery Key mismatch”, import the original RECOVERY_KEY.txt from this shop instead of generating a new key.</p>
+              <p className="text-[11px] text-faint mt-2">Save RECOVERY_KEY.txt separately from the encrypted backup, preferably on a USB drive or another safe location outside this PC. Offline Safe Exit stays open until this shop’s Recovery Key has been exported or imported and verified.</p>
             </div>
             {recoveryKeyMsg && <p className="text-[12px] font-medium mt-3 text-emerald-500">{recoveryKeyMsg}</p>}
             <p className="text-[11px] text-faint mt-3">{recoveryKeyReady ? 'Encrypted manual and Google Drive backups are ready on this PC.' : 'The Recovery Key is generated when the first encrypted manual or Google Drive backup is created.'}</p>

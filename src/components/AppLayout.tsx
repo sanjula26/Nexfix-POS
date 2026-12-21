@@ -735,7 +735,7 @@ export default function AppLayout() {
         exitBackupReady?: (backupConfirmed: boolean) => Promise<unknown>;
         cancelExitBackup?: () => Promise<unknown>;
         saveVerifiedBackupFile?: (args: { kind: 'backup' | 'recovery-key'; fileName: string; content: string }) => Promise<{
-          ok: boolean; cancelled?: boolean; error?: string; name?: string; size?: number; sha256?: string;
+          ok: boolean; canceled?: boolean; error?: string; name?: string; size?: number; sha256?: string;
         }>;
       };
     }).nexfixDesktop;
@@ -874,7 +874,7 @@ export default function AppLayout() {
             if (!desktop.saveVerifiedBackupFile) throw new Error('Verified native local backup saving is unavailable in this POS build.');
             const saved = await desktop.saveVerifiedBackupFile({ kind: 'backup', fileName, content: payload });
             if (!saved.ok || saved.sha256 !== expectedHash || saved.size !== expectedSize) {
-              throw new Error(saved.error || (saved.cancelled
+              throw new Error(saved.error || (saved.canceled
                 ? 'Local recovery file save was cancelled. POS remains open.'
                 : 'Local recovery file could not be read back and verified. POS remains open.'));
             }
