@@ -5,6 +5,7 @@ import type { POSState } from '../src/lib/types.ts';
 import { getCloudActivityState, setCloudActivityScope, withCloudActivity } from '../src/lib/cloudActivity.ts';
 import {
   idbAcknowledgeQueue,
+  idbApplyRestoreSnapshot,
   idbClearQueue,
   idbClearRestoreCheckpoint,
   idbEnqueue,
@@ -536,5 +537,34 @@ test('legacy restore checkpoint rolls back state without changing the existing q
   assert.equal(await idbRollbackRestoreCheckpoint(), true);
   assert.equal((await idbLoadState())?.counters.bill, previousState.counters.bill);
   assert.deepEqual(await idbListQueue(), existingQueue);
+  await idbClearQueue();
+});
+
+
+test('restore applies POS state and queue and clears checkpoint in one committed operation', async () => {
+  await idbClearQueue();
+  const previousState = { counters: { bill: 801 } } as unknown as POSState;
+  const restoredState = { counters: { bill: 802 } } as unknown as POSState;
+  const previousQueue = [{
+    id: 'sale:atomic-restore-before',
+    ts: '2026-11-12T13:00:00.000Z',
+    type: 'sale_create' as const,
+    payload: JSON.stringify({ saleId: 'atomic-restore-before' }),
+  }];
+  const restoredQueue = [{
+    id: 'purchase-receive:atomic-restore-after',
+    ts: '2026-11-12T13:01:00.000Z',
+    type: 'purchase_receive' as const,
+    payload: JSON.stringify({ purchaseId: 'atomic-restore-after' }),
+  }];
+
+  assert.equal(await idbSaveState(previousState), true);
+  assert.equal(await idbReplaceQueue(previousQueue), true);
+  assert.equal(await idbSaveRestoreCheckpoint(previousState, previousQueue), true);
+  assert.equal(await idbApplyRestoreSnapshot(restoredState, restoredQueue), true);
+  assert.equal((await idbLoadState())?.counters.bill, restoredState.counters.bill);
+  assert.deepEqual(await idbListQueue(), restoredQueue);
+  assert.equal(await idbLoadRestoreCheckpoint(), null);
+  assert.equal(await idbLoadRestoreQueueCheckpoint(), null);
   await idbClearQueue();
 });
