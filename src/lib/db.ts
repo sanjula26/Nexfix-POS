@@ -249,7 +249,12 @@ export async function idbUpdateMetaStrict(
       try { tx.abort(); } catch { /* transaction may already be inactive */ }
     }
   };
-  await complete;
+  try {
+    await complete;
+  } catch (error) {
+    if (updateError) throw updateError;
+    throw error;
+  }
   if (updateError) throw updateError;
   return next;
 }
