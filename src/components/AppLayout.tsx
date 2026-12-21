@@ -821,6 +821,10 @@ export default function AppLayout() {
             && recoveryMeta.recoveryKeyExportedHash
             && await sha256Hex(activeRecoveryKey) === recoveryMeta.recoveryKeyExportedHash,
           );
+          if (!shopId || !recoveryKeyAvailable || !recoveryKeyExported) {
+            throw new Error('Safe Exit requires this shop’s Recovery Key to be saved as a verified RECOVERY_KEY.txt file in a separate safe location. Export it in Settings, then retry Exit.');
+          }
+
           // Freeze POS input while remote backups are running so the active shop cannot be switched mid-upload.
           document.documentElement.inert = true;
           exitInputLocked = true;
@@ -937,9 +941,6 @@ export default function AppLayout() {
               throw new Error('The latest POS state and sync queue could not be confirmed in IndexedDB. Keep the POS open and retry.');
             }
 
-            if (!shopId || !recoveryKeyAvailable || !recoveryKeyExported) {
-              throw new Error('Cloud and Google Drive did not both confirm. Offline Safe Exit requires an available shop Recovery Key and a previously read-back-verified RECOVERY_KEY.txt export. Export the key in Settings, then retry Exit.');
-            }
             const pendingCount = getPendingBusinessQueueOperations(previewQueue).length;
             const details = [
               cloudFailure ? 'Cloud: ' + cloudFailure : '',
