@@ -785,6 +785,100 @@ ipcMain.handle('backup:save-verified',async(event,payload)=>{
     return {ok:false,error:error?.message||'Backup file could not be saved and verified'};
   }
 });
+
+function safeExitBackupFolderConfigPath() {
+  return path.join(app.getPath('userData'), 'safe-exit-backup-folder.json');
+}
+
+function readConfiguredSafeExitBackupFolder() {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(safeExitBackupFolderConfigPath(), 'utf8'));
+    return typeof parsed.folderPath === 'string' && parsed.folderPath.trim()
+      ? path.resolve(parsed.folderPath)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function safeExitFolderInfo(folderPath) {
+  const available = Boolean(folderPath && fs.existsSync(folderPath) && fs.statSync(folderPath).isDirectory());
+  const appDataRoot = path.parse(path.resolve(app.getPath('userData'))).root.toLowerCase();
+  const folderRoot = folderPath ? path.parse(path.resolve(folderPath)).root.toLowerCase() : '';
+  return { folderPath: folderPath || null, available, sameVolume: available ? folderRoot === appDataRoot : null };
+}
+
+ipcMain.handle('safe-exit:get-folder', (event) => {
+  if (!isTrustedRenderer(event)) return { ok: false, error: 'Untrusted renderer' };
+  return { ok: true, ...safeExitFolderInfo(readConfiguredSafeExitBackupFolder()) };
+});
+
+ipcMain.handle('safe-exit:choose-folder', async (event) => {
+  if (!isTrustedRenderer(event)) return { ok: false, error: 'Untrusted renderer' };
+  const result = await dialog.showOpenDialog(getMainWindow() || undefined, {
+    title: 'Choose a local recovery backup folder',
+    properties: ['openDirectory', 'createDirectory'],
+  });
+  if (result.canceled || !result.filePaths?.[0]) return { ok: false, canceled: true };
+  const folderPath = path.resolve(result.filePaths[0]);
+  try {
+    if (!fs.statSync(folderPath).isDirectory()) return { ok: false, error: 'The selected location is not a folder.' };
+    fs.writeFileSync(safeExitBackupFolderConfigPath(), JSON.stringify({ version: 1, folderPath }, null, 2), { encoding: 'utf8', mode: 0o600 });
+    return { ok: true, ...safeExitFolderInfo(folderPath) };
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : 'Could not save the recovery folder setting.' };
+  }
+});
+
+ipcMain.handle('safe-exit:save-verified', (event, payload) => {
+  if (!isTrustedRenderer(event)) return { ok: false, error: 'Untrusted renderer' };
+  const fileName = typeof payload?.fileName === 'string' ? payload.fileName : '';
+  const content = typeof payload?.content === 'string' ? payload.content : '';
+  if (!/^[A-Za-z0-9._-]{1,120}\\.json$/i.test(fileName) || fileName.includes('..')) {
+    return { ok: false, error: 'Invalid recovery file name.' };
+  }
+  if (!content || Buffer.byteLength(content, 'utf8') > 256 * 1024 * 1024) {
+    return { ok: false, error: 'Recovery file content is empty or exceeds the safe size limit.' };
+  }
+
+  const configuredFolder = readConfiguredSafeExitBackupFolder();
+  let warning = '';
+  if (configuredFolder && safeExitFolderInfo(configuredFolder).available) {
+    try {
+      const targetPath = path.join(configuredFolder, fileName);
+      const saved = saveVerifiedFile({ targetPath, content });
+      const info = safeExitFolderInfo(configuredFolder);
+      return {
+        ok: true, verified: true, name: fileName, size: saved.size, sha256: saved.sha256,
+        filePath: targetPath, folderPath: configuredFolder, locationKind: 'selected-folder',
+        sameVolume: info.sameVolume,
+        warning: info.sameVolume ? 'The selected folder is on the same drive as the POS app. An external drive is safer.' : '',
+      };
+    } catch (error) {
+      warning = 'The selected recovery folder could not be verified; a same-drive AppData fallback was attempted. ' +
+        (error instanceof Error ? error.message : '');
+    }
+  } else {
+    warning = configuredFolder
+      ? 'The configured recovery folder is unavailable; a same-drive AppData fallback was attempted.'
+      : 'No separate recovery folder is configured; a same-drive AppData fallback was attempted.';
+  }
+
+  try {
+    const fallbackFolder = path.join(app.getPath('userData'), 'recovery-backups');
+    fs.mkdirSync(fallbackFolder, { recursive: true });
+    const targetPath = path.join(fallbackFolder, fileName);
+    const saved = saveVerifiedFile({ targetPath, content });
+    return {
+      ok: true, verified: true, name: fileName, size: saved.size, sha256: saved.sha256,
+      filePath: targetPath, folderPath: fallbackFolder, locationKind: 'app-data-fallback',
+      sameVolume: true, warning,
+    };
+  } catch (error) {
+    return { ok: false, error: (warning ? warning + ' ' : '') + (error instanceof Error ? error.message : 'Local recovery file could not be saved and verified.') };
+  }
+});
+
 ipcMain.handle('app:exit-ready',(event,backupConfirmed)=>{
   if(!isTrustedRenderer(event)) return false;
   const confirmation=exitGuard.confirm(backupConfirmed);
