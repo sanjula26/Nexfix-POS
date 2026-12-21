@@ -663,6 +663,12 @@ export default function AppLayout() {
       const retrySnapshot = await flushLocalPersistence();
       if (!retrySnapshot) throw new Error('The current POS state could not be verified before retrying pending backups.');
 
+      if (pendingCloud && !supabase) lastError = 'Cloud service is not configured for the pending retry.';
+      if (pendingDrive && (!isGoogleSyncEnabled() || !getGoogleScriptUrl()
+        || getLocalShopId() !== pending.shopId || !hasRecoveryKey(pending.shopId))) {
+        lastError = [lastError, 'Google Drive is not configured or the original shop Recovery Key is unavailable.'].filter(Boolean).join(' | ');
+      }
+
       if (pendingCloud && supabase) {
         try {
           const auth = await supabase.auth.getSession();
