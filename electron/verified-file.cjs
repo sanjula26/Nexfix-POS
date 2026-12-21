@@ -24,6 +24,7 @@ async function saveVerifiedBuffer(targetPath, bytes) {
   const expectedHash = sha256(bytes);
   let handle = null;
   let previousMoved = false;
+  let newFileMoved = false;
 
   try {
     await fs.promises.access(directory);
@@ -46,6 +47,7 @@ async function saveVerifiedBuffer(targetPath, bytes) {
     }
 
     await fs.promises.rename(temporary, destination);
+    newFileMoved = true;
     const finalBytes = await fs.promises.readFile(destination);
     if (finalBytes.length !== bytes.length || sha256(finalBytes) !== expectedHash) {
       throw new Error('Saved backup read-back verification failed.');
@@ -57,9 +59,9 @@ async function saveVerifiedBuffer(targetPath, bytes) {
     if (handle) await handle.close().catch(() => {});
     await fs.promises.rm(temporary, { force: true }).catch(() => {});
     if (previousMoved) {
-      await fs.promises.rm(destination, { force: true }).catch(() => {});
+      if (newFileMoved) await fs.promises.rm(destination, { force: true }).catch(() => {});
       await fs.promises.rename(previous, destination).catch(() => {});
-    } else {
+    } else if (newFileMoved) {
       await fs.promises.rm(destination, { force: true }).catch(() => {});
     }
     throw error;
