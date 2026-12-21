@@ -30,7 +30,7 @@ export default function Settings() {
   const navigate = useNavigate();
   const {
     state, user, updateSettings, resetData, can, changeAdminPin, changeManagedPassword, confirmSensitiveAdmin,
-    connectivity, backupMeta, runManualBackup, refreshBackupMeta, setAutoBackupHours, flushOfflineQueue, pendingQueueCount,
+    connectivity, backupMeta, runManualBackup, refreshBackupMeta, setAutoBackupHours, flushOfflineQueue, pendingQueueCount, pushAudit,
   } = usePOS();
   const [backupMsg, setBackupMsg] = useState('');
   const [recoveredQueueHold, setRecoveredQueueHold] = useState<boolean | null>(null);
@@ -991,6 +991,7 @@ export default function Settings() {
       await flushOfflineQueue();
       const removed = await idbAcknowledgeQueue([op.id]);
       if (!removed) throw new Error('Could not remove the quarantined operation. It remains pending.');
+      pushAudit('RECOVERY_QUEUE_MANUAL_RECONCILE', 'Recovery Queue', `Admin manually reconciled quarantined ${op.type} operation ${op.id}; verify the corresponding Cloud tracked-unit record separately.`);
       const remaining = await idbListQueue();
       setRecoveredQueueItems(remaining);
       setRecoveredQueueCount(remaining.length);
