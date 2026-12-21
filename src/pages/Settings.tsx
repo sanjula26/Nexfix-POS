@@ -887,6 +887,7 @@ export default function Settings() {
       setRecoveredQueueMsg('Only the shop Admin can resume recovered Cloud operations.');
       return;
     }
+    try {
     const queue = await idbListQueue();
     setRecoveredQueueCount(queue.length);
     if (!queue.length) {
@@ -925,6 +926,10 @@ export default function Settings() {
     } else {
       setRecoveredQueueHold(true);
       setRecoveredQueueMsg('The queue is clear, but the safety hold could not be cleared. Keep POS open and ask support to check local storage.');
+    }
+    } catch (error) {
+      setRecoveredQueueHold(true);
+      setRecoveredQueueMsg(error instanceof Error ? error.message : 'Could not complete recovery queue review. The safety hold remains active.');
     }
   };
 
