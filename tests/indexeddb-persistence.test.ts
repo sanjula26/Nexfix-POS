@@ -421,3 +421,81 @@ test('restore queue checkpoint read failures are distinct from a missing legacy 
     await idbClearRestoreCheckpoint();
   }
 });
+
+
+test('atomic restore rollback restores POS state and pending queue together', async () => {
+  await idbClearQueue();
+  const originalState = { counters: { bill: 701 } } as unknown as POSState;
+  const changedState = { counters: { bill: 702 } } as unknown as POSState;
+  const originalQueue = [{
+    id: 'sale:atomic-rollback-original',
+    ts: '2026-11-12T11:00:00.000Z',
+    type: 'sale_create' as const,
+    payload: JSON.stringify({ saleId: 'atomic-rollback-original', cloudScope: { shopId: 'shop-a', userId: 'user-a' } }),
+  }];
+  const changedQueue = [{
+    id: 'purchase-receive:atomic-rollback-changed',
+    ts: '2026-11-12T11:01:00.000Z',
+    type: 'purchase_receive' as const,
+    payload: JSON.stringify({ purchaseId: 'atomic-rollback-changed' }),
+  }];
+
+  assert.equal(await idbSaveState(originalState), true);
+  assert.equal(await idbReplaceQueue(originalQueue), true);
+  assert.equal(await idbSaveRestoreCheckpoint(originalState, originalQueue), true);
+  assert.equal(await idbSaveState(changedState), true);
+  assert.equal(await idbReplaceQueue(changedQueue), true);
+
+  assert.equal(await idbRollbackRestoreCheckpoint(), true);
+  assert.equal((await idbLoadState())?.counters.bill, originalState.counters.bill);
+  assert.deepEqual(await idbListQueue(), originalQueue);
+  assert.equal(await idbLoadRestoreCheckpoint(), null);
+});
+
+test('atomic restore rollback fails closed when its queue checkpoint is missing', async () => {
+  await idbClearQueue();
+  const checkpointState = { counters: { bill: 711 } } as unknown as POSState;
+  const changedState = { counters: { bill: 712 } } as unknown as POSState;
+  const checkpointQueue = [{
+    id: 'sale:missing-queue-checkpoint',
+    ts: '2026-11-12T12:00:00.000Z',
+    type: 'sale_create' as const,
+    payload: JSON.stringify({ saleId: 'missing-queue-checkpoint' }),
+  }];
+  const changedQueue = [{
+    id: 'purchase-receive:keep-current-on-failed-rollback',
+    ts: '2026-11-12T12:01:00.000Z',
+    type: 'purchase_receive' as const,
+    payload: JSON.stringify({ purchaseId: 'keep-current-on-failed-rollback' }),
+  }];
+
+  assert.equal(await idbSaveState(checkpointState), true);
+  assert.equal(await idbReplaceQueue(checkpointQueue), true);
+  assert.equal(await idbSaveRestoreCheckpoint(checkpointState, checkpointQueue), true);
+  assert.equal(await idbSaveState(changedState), true);
+  assert.equal(await idbReplaceQueue(changedQueue), true);
+
+  const database = await new Promise<IDBDatabase>((resolve, reject) => {
+    const request = indexedDB.open('nexfix_pos_db', 1);
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error || new Error('Could not open test IndexedDB connection.'));
+  });
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const transaction = database.transaction('app_state', 'readwrite');
+      transaction.objectStore('app_state').delete('restore_checkpoint_queue');
+      transaction.oncomplete = () => resolve();
+      transaction.onerror = () => reject(transaction.error || new Error('Could not remove test queue checkpoint.'));
+      transaction.onabort = () => reject(transaction.error || new Error('Test queue checkpoint removal aborted.'));
+    });
+  } finally {
+    database.close();
+  }
+
+  assert.equal(await idbRollbackRestoreCheckpoint(), false);
+  assert.equal((await idbLoadState())?.counters.bill, changedState.counters.bill);
+  assert.deepEqual(await idbListQueue(), changedQueue);
+  assert.ok(await idbLoadRestoreCheckpoint(), 'failed rollback must leave the state checkpoint for recovery');
+  await idbClearRestoreCheckpoint();
+  await idbClearQueue();
+});
