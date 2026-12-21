@@ -1552,10 +1552,14 @@ test('queueWrite materializes only explicitly offline-created sales, never histo
   assert.ok(queueStart >= 0 && queueEnd > queueStart);
   const queueWriteSource = offlineSource.slice(queueStart, queueEnd);
   const loop = queueWriteSource.indexOf('for(const sale of state.sales)');
-  const offlineOnlyGuard = queueWriteSource.indexOf("if(sale.timeSource !== 'offline_device_unverified') continue;");
+  const reconciliationCall = queueWriteSource.indexOf('getMissingOfflineSaleQueueIds(state,await idbListQueue())');
+  const missingQueueGuard = queueWriteSource.indexOf('if(!missingSaleIds.has(sale.id)) continue;', loop);
+  const helperSource = readFileSync(new URL('../src/lib/offlineQueueReconciliation.ts', import.meta.url), 'utf8');
+  const offlineOnlyGuard = helperSource.indexOf("sale.timeSource === 'offline_device_unverified'");
   const payload = queueWriteSource.indexOf('const payload={', loop);
   const enqueue = queueWriteSource.indexOf("type:'sale_create'", loop);
-  assert.ok(loop >= 0 && offlineOnlyGuard > loop && payload > offlineOnlyGuard && enqueue > payload,
+  assert.ok(reconciliationCall >= 0 && loop >= 0 && missingQueueGuard > loop && offlineOnlyGuard >= 0
+    && payload > missingQueueGuard && enqueue > payload,
     'only explicitly offline-created sales may become individual Cloud replay jobs');
   assert.ok(queueWriteSource.includes('cloudScope: getCloudActivityScope() || undefined'),
     'an offline sale must retain the Cloud identity active when its queue entry is created');
