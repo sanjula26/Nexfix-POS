@@ -11,7 +11,7 @@ import {
 } from '../lib/driveSync';
 import { clearRecoveryKey, decryptBackupEnvelope, getBackupSecurityMessage, getRecoveryKey, hasRecoveryKey, isEncryptedBackupEnvelope, setRecoveryKey, sha256Hex } from '../lib/backupCrypto';
 import { applyBackupRestore } from '../lib/restore';
-import { downloadBackup } from '../lib/backup';
+import { downloadBackup, validateBackup } from '../lib/backup';
 import { saveVerifiedDesktopFile } from '../lib/desktopFile';
 import { queueWrite } from '../lib/offline';
 import { ensureCloudShop, getCloudShopId, registerDesktopUpdaterDevice, seedCloudSnapshotFromVerifiedDriveBackup } from '../lib/cloudSync';
@@ -796,7 +796,7 @@ export default function Settings() {
           const meta = candidate._meta as Record<string, unknown>;
           if (meta.encrypted === true && isEncryptedBackupEnvelope(candidate.payload)) {
             const decrypted = await decryptBackupEnvelope(candidate.payload);
-            restoreInput = { __nexfixCloudSafe: true, state: decrypted };
+            restoreInput = validateBackup(decrypted) ? decrypted : { __nexfixCloudSafe: true, state: decrypted };
           }
         // Google Drive multipart backup: select the manifest plus all .partNNN files.
         } else if (candidate && typeof candidate === 'object' && candidate.encrypted === true && Array.isArray(candidate.partNames)) {
