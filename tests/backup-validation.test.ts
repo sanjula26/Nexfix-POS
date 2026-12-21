@@ -177,3 +177,15 @@ test('backup validation rejects duplicate, malformed or unknown pending queue op
   };
   assert.equal(validateBackup(unknown), false);
 });
+
+
+test('backup validation rejects recovery queues larger than the 64 MB safety limit', () => {
+  const payload = JSON.stringify({ data: 'x'.repeat(13 * 1024 * 1024) });
+  const queue = Array.from({ length: 5 }, (_, index) => ({
+    id: `sale:oversized-${index}`,
+    ts: '2026-11-12T10:01:00.000Z',
+    type: 'sale_create',
+    payload,
+  }));
+  assert.equal(validateBackup({ ...validEnvelope(), _recovery: { version: 1, queue } }), false);
+});
