@@ -888,45 +888,47 @@ export default function Settings() {
       return;
     }
     try {
-    const queue = await idbListQueue();
-    setRecoveredQueueCount(queue.length);
-    if (!queue.length) {
+      const queue = await idbListQueue();
+      setRecoveredQueueCount(queue.length);
+      if (!queue.length) {
+        const cleared = await idbDeleteMetaValue('recovery_queue_hold');
+        if (cleared) {
+          setRecoveredQueueHold(false);
+          setRecoveredQueueMsg('No recovered operations are waiting.');
+        } else {
+          setRecoveredQueueMsg('Could not clear the recovery hold. Keep POS open and retry.');
+        }
+        return;
+      }
+      if (!(await confirmSensitiveAdmin('resume recovered pending Cloud operations'))) {
+        setRecoveredQueueMsg('Administrator confirmation cancelled. Recovered operations remain paused.');
+        return;
+      }
+      const approved = window.confirm(
+        `There are ${queue.length} recovered pending operation(s). Resuming will send them to Cloud. Make sure the old PC is shut down and disconnected, and check whether these operations were already committed. Tracked-unit deletion operations may not be safe to replay twice. Continue only if you have checked the old PC and Cloud records.`
+      );
+      if (!approved) {
+        setRecoveredQueueMsg('Resume cancelled. Recovered operations remain paused.');
+        return;
+      }
+      setRecoveredQueueMsg('Admin confirmed. Running one guarded Cloud sync pass…');
+      const flushed = await flushOfflineQueue(true);
+      const remaining = await idbListQueue();
+      setRecoveredQueueCount(remaining.length);
+      if (remaining.length > 0) {
+        // Keep the hold active; only this explicit Admin call may replay the queue.
+        setRecoveredQueueHold(true);
+        setRecoveredQueueMsg(`${flushed} operation(s) synced; ${remaining.length} remain paused. Review the remaining operations before trying again.`);
+        return;
+      }
       const cleared = await idbDeleteMetaValue('recovery_queue_hold');
       if (cleared) {
         setRecoveredQueueHold(false);
-        setRecoveredQueueMsg('No recovered operations are waiting.');
-      } else setRecoveredQueueMsg('Could not clear the recovery hold. Keep POS open and retry.');
-      return;
-    }
-    if (!(await confirmSensitiveAdmin('resume recovered pending Cloud operations'))) {
-      setRecoveredQueueMsg('Administrator confirmation cancelled. Recovered operations remain paused.');
-      return;
-    }
-    const approved = window.confirm(
-      `There are ${queue.length} recovered pending operation(s). Resuming will send them to Cloud. Make sure the old PC is shut down and disconnected, and check whether these operations were already committed. Tracked-unit deletion operations may not be safe to replay twice. Continue only if you have checked the old PC and Cloud records.`
-    );
-    if (!approved) {
-      setRecoveredQueueMsg('Resume cancelled. Recovered operations remain paused.');
-      return;
-    }
-    setRecoveredQueueMsg('Admin confirmed. Running one guarded Cloud sync pass…');
-    const flushed = await flushOfflineQueue(true);
-    const remaining = await idbListQueue();
-    setRecoveredQueueCount(remaining.length);
-    if (remaining.length > 0) {
-      // Keep the hold active; only this explicit Admin call may replay the queue.
-      setRecoveredQueueHold(true);
-      setRecoveredQueueMsg(`${flushed} operation(s) synced; ${remaining.length} remain paused. Review the remaining operations before trying again.`);
-      return;
-    }
-    const cleared = await idbDeleteMetaValue('recovery_queue_hold');
-    if (cleared) {
-      setRecoveredQueueHold(false);
-      setRecoveredQueueMsg('All recovered operations were accepted by Cloud. The safety hold is cleared.');
-    } else {
-      setRecoveredQueueHold(true);
-      setRecoveredQueueMsg('The queue is clear, but the safety hold could not be cleared. Keep POS open and ask support to check local storage.');
-    }
+        setRecoveredQueueMsg('All recovered operations were accepted by Cloud. The safety hold is cleared.');
+      } else {
+        setRecoveredQueueHold(true);
+        setRecoveredQueueMsg('The queue is clear, but the safety hold could not be cleared. Keep POS open and ask support to check local storage.');
+      }
     } catch (error) {
       setRecoveredQueueHold(true);
       setRecoveredQueueMsg(error instanceof Error ? error.message : 'Could not complete recovery queue review. The safety hold remains active.');
