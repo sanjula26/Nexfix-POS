@@ -105,8 +105,8 @@ jobs:
           $ErrorActionPreference = 'Stop'
           if ([string]::IsNullOrWhiteSpace($env:VITE_GOOGLE_BACKUP_API_KEY)) { throw 'VITE_GOOGLE_BACKUP_API_KEY secret is empty.' }
           $base = (Get-Content package.json -Raw | ConvertFrom-Json).version
-          $parts = $base.Split('.')
-          $env:VITE_APP_VERSION = "$($parts[0]).$($parts[1]).${{ github.run_number }}"
+          $shortSha = ($env:SOURCE_SHA).Substring(0, 8)
+          $env:VITE_APP_VERSION = "$($base)-candidate.$shortSha"
           $env:VITE_PUBLIC_APP_URL = 'https://sanjula26.github.io/Nexfix-POS/'
           npm run build
           if ($LASTEXITCODE -ne 0) { throw 'Renderer build failed.' }
@@ -119,9 +119,9 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $package = Get-Content package.json -Raw | ConvertFrom-Json
           $base = $package.version
-          $parts = $base.Split('.')
-          if ($parts.Count -lt 3) { throw 'package.json version must be MAJOR.MINOR.PATCH.' }
-          $env:BUILD_VERSION = "$($parts[0]).$($parts[1]).${{ github.run_number }}"
+          if ($base.Split('.').Count -ne 3) { throw 'package.json version must be MAJOR.MINOR.PATCH.' }
+          $shortSha = ($env:SOURCE_SHA).Substring(0, 8)
+          $env:BUILD_VERSION = "$($base)-candidate.$shortSha"
           $package.version = $env:BUILD_VERSION
           $package | ConvertTo-Json -Depth 100 | Set-Content package.json -Encoding utf8
           npx electron-builder --win --publish never
@@ -186,32 +186,65 @@ jobs:
           $env:AWS_DEFAULT_REGION = 'auto'
           $endpoint = "https://$env:R2_ACCOUNT_ID.r2.cloudflarestorage.com"
           $prefix = "candidates/$env:SOURCE_SHA"
-          # Refuse an existing candidate prefix: a source SHA is immutable and may not be silently replaced.
-          aws s3api head-object --bucket $env:R2_BUCKET --key "$prefix/metadata.json" --endpoint-url $endpoint --region auto --no-cli-pager 2>$null
-          if ($LASTEXITCODE -eq 0) { throw "Candidate metadata already exists for this SHA; refusing to overwrite an immutable candidate." }
           $installer = Get-ChildItem release -Filter '*-installer.exe' -File | Select-Object -First 1
-          if (-not $installer) { throw 'Installer artifact is missing.' }
-          aws s3api put-object --bucket $env:R2_BUCKET --key $env:INSTALLER_KEY --body $installer.FullName --endpoint-url $endpoint --region auto --content-type application/octet-stream --cache-control no-store --content-disposition "attachment; filename=$($installer.Name)" --no-cli-pager
-          if ($LASTEXITCODE -ne 0) { throw 'Candidate installer upload failed.' }
-          aws s3api put-object --bucket $env:R2_BUCKET --key "$prefix/metadata.json" --body release/candidate-metadata.json --endpoint-url $endpoint --region auto --content-type application/json --cache-control no-store --no-cli-pager
-          if ($LASTEXITCODE -ne 0) { throw 'Candidate metadata upload failed.' }
-          $head = aws s3api head-object --bucket $env:R2_BUCKET --key $env:INSTALLER_KEY --endpoint-url $endpoint --region auto --output json | ConvertFrom-Json
-          if ($LASTEXITCODE -ne 0 -or [int64]$head.ContentLength -ne [int64]$env:INSTALLER_SIZE) { throw 'Candidate R2 object size verification failed.' }
-          $metadataHead = aws s3api head-object --bucket $env:R2_BUCKET --key "$prefix/metadata.json" --endpoint-url $endpoint --region auto --output json | ConvertFrom-Json
-          if ($LASTEXITCODE -ne 0 -or [int64]$metadataHead.ContentLength -le 0 -or [int64]$metadataHead.ContentLength -gt 16384) { throw 'Candidate metadata object size verification failed.' }
+          if (-not $installer -or $installer.Length -le 0) { throw 'Installer artifact is missing or empty.' }
+          $sourceHash = (Get-FileHash -Algorithm SHA512 -Path $installer.FullName).Hash
+          $sourceHashBase64 = [Convert]::ToBase64String([Convert]::FromHexString($sourceHash))
           $verifyInstaller = Join-Path $env:RUNNER_TEMP 'nexfix-candidate-r2-verify.exe'
           $verifyMetadata = Join-Path $env:RUNNER_TEMP 'nexfix-candidate-r2-metadata.json'
           Remove-Item $verifyInstaller,$verifyMetadata -Force -ErrorAction SilentlyContinue
-          aws s3 cp "s3://$env:R2_BUCKET/$env:INSTALLER_KEY" $verifyInstaller --endpoint-url $endpoint --region auto --only-show-errors
+
+          # A completed immutable candidate is reusable only after its stored metadata and installer bytes verify.
+          $existingMetadataOutput = & aws s3api head-object --bucket $env:R2_BUCKET --key "$prefix/metadata.json" --endpoint-url $endpoint --region auto --output json --no-cli-pager 2>&1
+          $existingMetadataExit = $LASTEXITCODE
+          if ($existingMetadataExit -eq 0) {
+            aws s3 cp "s3://$env:R2_BUCKET/$prefix/metadata.json" $verifyMetadata --endpoint-url $endpoint --region auto --only-show-errors
+            if ($LASTEXITCODE -ne 0) { throw 'Existing candidate metadata could not be downloaded for verification.' }
+            $existingMetadata = Get-Content $verifyMetadata -Raw | ConvertFrom-Json
+            if ($existingMetadata.sourceSha -ne $env:SOURCE_SHA -or
+                $existingMetadata.installerKey -notmatch "^candidates/$([regex]::Escape($env:SOURCE_SHA))/[^/]+-installer\.exe$" -or
+                [int64]$existingMetadata.installerSize -le 0 -or
+                [string]::IsNullOrWhiteSpace($existingMetadata.installerSha512)) {
+              throw 'Existing candidate metadata is invalid; refusing to overwrite an immutable candidate.'
+            }
+            aws s3 cp "s3://$env:R2_BUCKET/$($existingMetadata.installerKey)" $verifyInstaller --endpoint-url $endpoint --region auto --only-show-errors
+            if ($LASTEXITCODE -ne 0) { throw 'Existing candidate installer could not be downloaded for verification.' }
+            $existingFile = Get-Item $verifyInstaller
+            $existingHash = [Convert]::ToBase64String([Convert]::FromHexString((Get-FileHash -Algorithm SHA512 -Path $verifyInstaller).Hash))
+            if ([int64]$existingFile.Length -ne [int64]$existingMetadata.installerSize -or $existingHash -ne $existingMetadata.installerSha512) {
+              throw 'Existing candidate installer failed size/SHA-512 verification; refusing to overwrite an immutable candidate.'
+            }
+            Remove-Item $verifyInstaller,$verifyMetadata -Force -ErrorAction SilentlyContinue
+            Write-Host "Existing immutable candidate for $env:SOURCE_SHA passed stored metadata, size, and SHA-512 verification. Reusing it; no R2 object was overwritten."
+            exit 0
+          }
+          $existingMetadataError = $existingMetadataOutput -join "`n"
+          if ($existingMetadataError -notmatch '(?i)(404|Not Found|NoSuchKey)') {
+            throw "Unable to inspect candidate metadata in R2 safely: $existingMetadataError"
+          }
+
+          # No completion marker exists. Upload installer first; metadata is written only after byte verification.
+          $objectKey = $env:INSTALLER_KEY
+          aws s3api put-object --bucket $env:R2_BUCKET --key $objectKey --body $installer.FullName --endpoint-url $endpoint --region auto --content-type application/octet-stream --cache-control no-store --content-disposition "attachment; filename=$($installer.Name)" --no-cli-pager
+          if ($LASTEXITCODE -ne 0) { throw 'Candidate installer upload failed.' }
+          aws s3 cp "s3://$env:R2_BUCKET/$objectKey" $verifyInstaller --endpoint-url $endpoint --region auto --only-show-errors
           if ($LASTEXITCODE -ne 0) { throw 'Candidate installer download-back verification failed.' }
+          $servedFile = Get-Item $verifyInstaller
+          $servedHash = [Convert]::ToBase64String([Convert]::FromHexString((Get-FileHash -Algorithm SHA512 -Path $verifyInstaller).Hash))
+          if ([int64]$servedFile.Length -ne [int64]$installer.Length -or $servedHash -ne $sourceHashBase64) {
+            throw "Candidate R2 installer byte verification failed (local=$($installer.Length), downloaded=$($servedFile.Length))."
+          }
+
+          aws s3api put-object --bucket $env:R2_BUCKET --key "$prefix/metadata.json" --body release/candidate-metadata.json --endpoint-url $endpoint --region auto --content-type application/json --cache-control no-store --no-cli-pager
+          if ($LASTEXITCODE -ne 0) { throw 'Candidate metadata upload failed.' }
           aws s3 cp "s3://$env:R2_BUCKET/$prefix/metadata.json" $verifyMetadata --endpoint-url $endpoint --region auto --only-show-errors
           if ($LASTEXITCODE -ne 0) { throw 'Candidate metadata download-back verification failed.' }
-          $sourceHash = (Get-FileHash -Algorithm SHA512 -Path $installer.FullName).Hash
-          $servedHash = (Get-FileHash -Algorithm SHA512 -Path $verifyInstaller).Hash
-          if ($sourceHash -ne $servedHash) { throw 'Candidate R2 download-back SHA-512 verification failed.' }
           $savedMetadata = Get-Content $verifyMetadata -Raw | ConvertFrom-Json
-          if ($savedMetadata.sourceSha -ne $env:SOURCE_SHA -or $savedMetadata.installerKey -ne $env:INSTALLER_KEY -or [int64]$savedMetadata.installerSize -ne [int64]$installer.Length -or $savedMetadata.installerSha512 -ne [Convert]::ToBase64String([Convert]::FromHexString($sourceHash))) {
-            throw 'Candidate metadata download-back content did not match the built installer.'
+          if ($savedMetadata.sourceSha -ne $env:SOURCE_SHA -or
+              $savedMetadata.installerKey -ne $objectKey -or
+              [int64]$savedMetadata.installerSize -ne [int64]$installer.Length -or
+              $savedMetadata.installerSha512 -ne $sourceHashBase64) {
+            throw 'Candidate metadata download-back content did not match the verified installer.'
           }
           Remove-Item $verifyInstaller,$verifyMetadata -Force -ErrorAction SilentlyContinue
           Write-Host "Private candidate stored and byte-verified at $prefix. No active-release metadata write, latest key, retention, tag, or public release was used."
