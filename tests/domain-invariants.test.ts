@@ -1814,3 +1814,19 @@ test('manual Recovery Key stays scoped to the local Shop Backup ID when Cloud ma
   assert.ok(settingsSource.includes('disabled={!recoveryScope || !hasRecoveryKey(recoveryScope)}'),
     'RECOVERY_KEY.txt export must not require Cloud-to-Drive mapping readiness');
 });
+
+
+test('offline Safe Exit requires a verified encrypted local recovery file and durable Cloud/Drive retry markers', () => {
+  const appLayout = readFileSync(new URL('../src/components/AppLayout.tsx', import.meta.url), 'utf8');
+  const localSave = appLayout.indexOf("downloadBackup(latestState, 'manual'");
+  const verifiedGuard = appLayout.indexOf('localBackup.verified !== true', localSave);
+  const outboxWrite = appLayout.indexOf('pendingOfflineExitSnapshot:', verifiedGuard);
+  const exitConfirmation = appLayout.indexOf('backupConfirmed = true;', outboxWrite);
+  assert.ok(localSave >= 0 && verifiedGuard > localSave && outboxWrite > verifiedGuard && exitConfirmation > outboxWrite,
+    'offline Safe Exit must verify the encrypted local file and persist the retry outbox before confirming quit');
+  assert.match(appLayout, /pendingCloud: !cloudConfirmed/);
+  assert.match(appLayout, /pendingDrive: !driveConfirmed/);
+  assert.match(appLayout, /idbSetMetaStrict\(/);
+  assert.match(appLayout, /window\.addEventListener\('online', onOnline\)/);
+  assert.match(appLayout, /pendingOfflineExitSnapshot/);
+});
