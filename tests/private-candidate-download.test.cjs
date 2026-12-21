@@ -44,7 +44,6 @@ test('OTP download page uses existing accounts and keeps bearer session in memor
   assert.doesNotMatch(page, /passwordInput|passwordField|type="password"/);
 });
 
-
 test('static candidate OTP page is deployed separately and keeps auth tokens in memory only', () => {
   const page = read('apps/candidate-download/index.html');
   const pagesWorkflow = read('.github/workflows/github-pages.yml');
@@ -61,13 +60,19 @@ test('static candidate OTP page is deployed separately and keeps auth tokens in 
   assert.match(pagesWorkflow, /publish_dir: \.\/dist/);
 });
 
-test('candidate workflow is manual, confirmed, non-main, and writes only immutable candidate objects', () => {
+test('candidate workflow is manual, explicitly confirmed, allowlisted, and writes only immutable candidate objects', () => {
   const workflow = read('.github/workflows/desktop-candidate.yml');
   assert.match(workflow, /workflow_dispatch:/);
+  assert.match(workflow, /candidate_branch:/);
+  assert.match(workflow, /type: choice/);
+  assert.match(workflow, /feat\/candidate-otp-download-page-20261220/);
   assert.match(workflow, /confirm_candidate_upload/);
-  assert.match(workflow, /refs\/heads\/main/);
-  assert.match(workflow, /SOURCE_SHA.*\[a-f0-9\]\{40\}/s);
-  assert.match(workflow, /candidates\/\$\{\{ github\.sha \}\}/);
+  assert.match(workflow, /ref: \$\{\{ inputs\.candidate_branch \}\}/);
+  assert.match(workflow, /git rev-parse HEAD/);
+  assert.ok(workflow.includes("sourceSha -notmatch '^[a-f0-9]{40}$'"));
+  assert.ok(workflow.includes('"SOURCE_SHA=$sourceSha"'));
+  assert.ok(workflow.includes('$env:SOURCE_SHA'));
+  assert.match(workflow, /candidates\/\$env:SOURCE_SHA/);
   assert.match(workflow, /metadata\.json/);
   assert.match(workflow, /installerSha512/);
   assert.match(workflow, /head-object/);
