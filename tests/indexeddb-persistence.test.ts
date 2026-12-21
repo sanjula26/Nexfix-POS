@@ -2,6 +2,8 @@ import 'fake-indexeddb/auto';
 import assert from 'node:assert/strict';
 import test, { after, before } from 'node:test';
 import type { POSState } from '../src/lib/types.ts';
+import type { QueueOp } from '../src/lib/db.ts';
+import { prepareRestore, rollbackRestore } from '../src/lib/restoreCheckpoint.ts';
 import { getCloudActivityState, setCloudActivityScope, withCloudActivity } from '../src/lib/cloudActivity.ts';
 import {
   idbAcknowledgeQueue,
@@ -10,6 +12,8 @@ import {
   idbEnqueue,
   idbDeleteMetaValue,
   idbGetMetaValue,
+  idbGetMeta,
+  idbSetMetaStrict,
   idbPutMetaValue,
   idbGetCloudSyncMeta,
   idbSetCloudSyncMeta,
@@ -18,6 +22,8 @@ import {
   idbMarkCloudRecordSyncRetry,
   idbAcknowledgeCloudRecordQueue,
   idbListQueue,
+  idbReadRecoverySnapshot,
+  idbSaveStateAndQueue,
   idbLoadRestoreCheckpoint,
   idbLoadState,
   idbSaveRestoreCheckpoint,
@@ -324,12 +330,94 @@ test('restore checkpoint can recover the previous IndexedDB state after a failed
   assert.equal((await idbLoadState())?.counters.bill, changed.counters.bill);
 
   const checkpoint = await idbLoadRestoreCheckpoint();
-  assert.ok(checkpoint);
-  assert.equal(checkpoint.counters.bill, original.counters.bill);
-  assert.equal(await idbSaveState(checkpoint), true);
+  assert.ok(checkpoint && 'state' in checkpoint);
+  assert.equal(checkpoint.state.counters.bill, original.counters.bill);
+  assert.equal(await idbSaveStateAndQueue(checkpoint.state, checkpoint.queue), true);
   assert.equal((await idbLoadState())?.counters.bill, original.counters.bill);
   assert.equal(await idbClearRestoreCheckpoint(), true);
   assert.equal(await idbLoadRestoreCheckpoint(), null);
+});
+
+
+
+
+test('strict backup metadata persists the offline-exit outbox and Recovery Key export scope', async () => {
+  const pending = {
+    snapshotId: 'snapshot-test-1',
+    savedAt: '2026-12-21T06:30:00.000Z',
+    fileName: 'nexfix-exit-recovery_test.json',
+    sha256: 'a'.repeat(64),
+    shopId: 'backup-shop-test',
+    pendingCloud: true,
+    pendingDrive: true,
+    pendingQueueCount: 2,
+    unscopedQueueCount: 1,
+  };
+  await idbSetMetaStrict({
+    pendingOfflineExitSnapshot: pending,
+    recoveryKeyExportedAt: '2026-12-21T06:00:00.000Z',
+    recoveryKeyExportedShopId: 'backup-shop-test',
+  });
+  const meta = await idbGetMeta();
+  assert.equal(meta.pendingOfflineExitSnapshot?.snapshotId, pending.snapshotId);
+  assert.equal(meta.pendingOfflineExitSnapshot?.pendingCloud, true);
+  assert.equal(meta.pendingOfflineExitSnapshot?.pendingDrive, true);
+  assert.equal(meta.recoveryKeyExportedShopId, 'backup-shop-test');
+  await idbSetMetaStrict({
+    pendingOfflineExitSnapshot: undefined,
+    recoveryKeyExportedAt: undefined,
+    recoveryKeyExportedShopId: undefined,
+  });
+});
+
+test('restore rollback returns both POS state and the original pending sync queue', async () => {
+  const original = { counters: { bill: 201 } } as unknown as POSState;
+  const originalQueue = [
+    { id: 'rollback-state', ts: '2026-12-21T06:00:00.000Z', type: 'state_write' },
+    { id: 'rollback-sale', ts: '2026-12-21T06:01:00.000Z', type: 'sale_create', payload: JSON.stringify({ saleId: 'sale-201' }) },
+  ] as QueueOp[];
+  assert.equal(await idbSaveStateAndQueue(original, originalQueue), true);
+  const snapshot = await idbReadRecoverySnapshot();
+  assert.ok(snapshot);
+  await prepareRestore(snapshot.state, snapshot.queue);
+
+  const replacement = { counters: { bill: 202 } } as unknown as POSState;
+  assert.equal(await idbSaveStateAndQueue(replacement, []), true);
+  assert.equal(await rollbackRestore(), true);
+
+  const restored = await idbReadRecoverySnapshot();
+  assert.ok(restored);
+  assert.equal(restored.state.counters.bill, 201);
+  assert.deepEqual(restored.queue.map(item => item.id), ['rollback-state', 'rollback-sale']);
+  await idbClearQueue();
+});
+
+test('recovery snapshot reads state and queue together and restores both atomically', async () => {
+  const original = { counters: { bill: 120 } } as unknown as POSState;
+  const queue = [
+    { id: 'recovery-queue-sale', ts: '2026-12-21T05:02:00.000Z', type: 'sale_create', payload: JSON.stringify({ saleId: 'sale-120' }) },
+    { id: 'recovery-queue-state', ts: '2026-12-21T05:01:00.000Z', type: 'state_write' },
+  ] as const;
+  assert.equal(await idbSaveStateAndQueue(original, [...queue]), true);
+  const snapshot = await idbReadRecoverySnapshot();
+  assert.ok(snapshot);
+  assert.equal(snapshot.state.counters.bill, 120);
+  assert.deepEqual(snapshot.queue.map(item => item.id), ['recovery-queue-state', 'recovery-queue-sale']);
+
+  assert.equal(await idbSaveRestoreCheckpoint(snapshot.state, snapshot.queue), true);
+  const changed = { ...original, counters: { bill: 121 } } as unknown as POSState;
+  assert.equal(await idbSaveStateAndQueue(changed, []), true);
+  assert.equal((await idbListQueue()).length, 0);
+
+  const checkpoint = await idbLoadRestoreCheckpoint();
+  assert.ok(checkpoint && 'state' in checkpoint);
+  assert.equal(checkpoint.state.counters.bill, 120);
+  assert.deepEqual(checkpoint.queue.map(item => item.id), ['recovery-queue-state', 'recovery-queue-sale']);
+  assert.equal(await idbSaveStateAndQueue(checkpoint.state, checkpoint.queue), true);
+  assert.equal((await idbReadRecoverySnapshot())?.state.counters.bill, 120);
+  assert.equal((await idbListQueue()).length, 2);
+  await idbClearQueue();
+  await idbClearRestoreCheckpoint();
 });
 
 test('critical exit save accepts strict IndexedDB durability and can be read back', async () => {

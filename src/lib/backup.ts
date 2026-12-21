@@ -4,9 +4,10 @@
  */
 
 import type { POSState } from './types';
-import { idbAvailable, idbGetMeta, idbListQueue, idbSetMeta } from './db';
+import { idbAvailable, idbGetMeta, idbListQueue, idbReadRecoverySnapshot, idbSetMeta, idbSetMetaStrict } from './db';
 import { encryptBackupState, sha256Hex } from './backupCrypto';
 import { getPendingBusinessQueueOperations } from './backupQueueGuard';
+import { countUnscopedBusinessQueueOperations, createRecoveryPackage } from './recoveryPackage';
 import { dkey } from './utils';
 import { backupStateToGoogle, getGoogleScriptUrl, getLocalShopId, isGoogleSyncEnabled } from './driveSync';
 import { isAutomaticBackupDue } from './backupSchedule';
@@ -38,12 +39,19 @@ export async function downloadBackup(state: POSState, kind: 'manual' | 'auto' = 
   if (wantDownload) {
     try {
       if (!idbAvailable()) throw new Error('IndexedDB is unavailable. The backup cannot verify this PC’s pending sync queue.');
-      const pending = getPendingBusinessQueueOperations(await idbListQueue());
+      const durableSnapshot = await idbReadRecoverySnapshot();
+      if (!durableSnapshot || JSON.stringify(durableSnapshot.state) !== JSON.stringify(state)) {
+        throw new Error('The latest POS state and sync queue could not be captured as one consistent IndexedDB snapshot. Retry the manual backup.');
+      }
+      const queueSnapshot = durableSnapshot.queue;
+      const pending = getPendingBusinessQueueOperations(queueSnapshot);
       pendingQueueCount = pending.length;
+      const unscopedQueueCount = countUnscopedBusinessQueueOperations(queueSnapshot);
       const shopId = getLocalShopId();
       if (!shopId) throw new Error('Shop Backup ID is missing. Reconnect this PC to the correct shop before exporting an encrypted backup.');
       const exportedAt = new Date().toISOString();
-      const encrypted = await encryptBackupState(state, shopId, 'manual', exportedAt);
+      const recoveryPackage = createRecoveryPackage(durableSnapshot.state, queueSnapshot, shopId, exportedAt);
+      const encrypted = await encryptBackupState(recoveryPackage, shopId, 'manual', exportedAt);
       const filePayload = {
         _meta: {
           app: 'Nexfix POS',
@@ -51,8 +59,8 @@ export async function downloadBackup(state: POSState, kind: 'manual' | 'auto' = 
           exportedAt,
           kind: 'manual',
           encrypted: true,
-          format: 'nexfix-encrypted-manual-backup',
-          queueIncluded: false,
+          format: 'nexfix-recovery-package-v1',
+          queueIncluded: true,
           pendingQueueCount,
         },
         payload: encrypted,
@@ -81,8 +89,8 @@ export async function downloadBackup(state: POSState, kind: 'manual' | 'auto' = 
       }
       local = true;
       warning = pendingQueueCount > 0
-        ? `Warning: ${pendingQueueCount} pending Cloud operation(s) are not included in this manual file. Keep this PC and its sync queue; reconnect and Sync before relying on another PC restore.`
-        : 'The pending Cloud queue is empty, but queue records are not included in this manual file. Cloud/Drive backup remains a separate action.';
+        ? `Included ${pendingQueueCount} pending Cloud operation(s) with their original IDs. ${unscopedQueueCount} legacy operation(s) lack a verified original Cloud shop/user scope and will remain blocked for manual review; scoped operations replay only after current device/branch authorization.`
+        : 'The complete local sync queue is included; no pending business Cloud operations were found at snapshot time.';
     } catch (error) {
       errorMessage = error instanceof Error ? error.message : 'Encrypted backup could not be saved and verified.';
     }
@@ -153,6 +161,20 @@ export async function downloadBackup(state: POSState, kind: 'manual' | 'auto' = 
       ...(successful ? { backupCount: (meta.backupCount || 0) + 1 } : {}),
       ...(cloud ? { lastCloudBackupAt: now, lastCloudBackupError: undefined } : (wantCloud && errorMessage ? { lastCloudBackupError: errorMessage } : {})),
     });
+  }
+  if (cloud) {
+    try {
+      const currentMeta = await idbGetMeta();
+      const pendingExit = currentMeta.pendingOfflineExitSnapshot;
+      if (pendingExit) {
+        const updated = { ...pendingExit, pendingDrive: false, lastError: undefined };
+        await idbSetMetaStrict({
+          pendingOfflineExitSnapshot: updated.pendingCloud ? updated : undefined,
+        });
+      }
+    } catch {
+      // Drive upload is confirmed independently; retain the outbox if its local status update fails.
+    }
   }
   return { local, cloud, ...(errorMessage ? { error: errorMessage } : {}), ...(warning ? { warning } : {}), ...(pendingQueueCount !== undefined ? { pendingQueueCount } : {}) };
 }

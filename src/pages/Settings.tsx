@@ -11,6 +11,8 @@ import {
 } from '../lib/driveSync';
 import { clearRecoveryKey, decryptBackupEnvelope, getBackupSecurityMessage, getRecoveryKey, hasRecoveryKey, isEncryptedBackupEnvelope, setRecoveryKey, sha256Hex } from '../lib/backupCrypto';
 import { applyBackupRestore } from '../lib/restore';
+import { idbListQueue, idbSetMetaStrict, type QueueOp } from '../lib/db';
+import { countUnscopedBusinessQueueOperations, isRecoveryPackage, validateRecoveryPackage } from '../lib/recoveryPackage';
 import { downloadBackup } from '../lib/backup';
 import { queueWrite } from '../lib/offline';
 import { ensureCloudShop, getCloudShopId, registerDesktopUpdaterDevice, seedCloudSnapshotFromVerifiedDriveBackup } from '../lib/cloudSync';
@@ -751,6 +753,17 @@ export default function Settings() {
       let importedRecoveryKeyApplied = false;
       let parsed: unknown;
       let candidate: Record<string, unknown> | null = null;
+      let recoveredQueue: QueueOp[] | undefined;
+      const toRestoreInput = (decrypted: unknown, expectedShopId?: string, queueIncluded?: boolean) => {
+        if (isRecoveryPackage(decrypted)) {
+          if (queueIncluded === false) throw new Error('Backup metadata conflicts with its encrypted recovery queue.');
+          const recovery = validateRecoveryPackage(decrypted, expectedShopId);
+          recoveredQueue = recovery.syncQueue;
+          return { __nexfixCloudSafe: true, state: recovery.state };
+        }
+        if (queueIncluded === true) throw new Error('Backup says it contains a sync queue, but the encrypted payload does not. Restore was cancelled.');
+        return { __nexfixCloudSafe: true, state: decrypted };
+      };
       const adoptImportedShop = (shopId: unknown) => {
         if (typeof shopId !== 'string' || !shopId.trim()) throw new Error('Backup does not contain a valid Shop Backup ID.');
         const result = adoptBackupShopId(shopId);
@@ -795,7 +808,7 @@ export default function Settings() {
           const meta = candidate._meta as Record<string, unknown>;
           if (meta.encrypted === true && isEncryptedBackupEnvelope(candidate.payload)) {
             const decrypted = await decryptBackupEnvelope(candidate.payload);
-            restoreInput = { __nexfixCloudSafe: true, state: decrypted };
+            restoreInput = toRestoreInput(decrypted, candidate.payload.shopId, meta.queueIncluded === true ? true : meta.queueIncluded === false ? false : undefined);
           }
         // Google Drive multipart backup: select the manifest plus all .partNNN files.
         } else if (candidate && typeof candidate === 'object' && candidate.encrypted === true && Array.isArray(candidate.partNames)) {
@@ -817,13 +830,21 @@ export default function Settings() {
           try { envelope = JSON.parse(rawPayload); } catch { throw new Error('Multipart encrypted payload is not valid JSON.'); }
           if (!isEncryptedBackupEnvelope(envelope)) throw new Error('Multipart encrypted backup envelope is invalid.');
           const decrypted = await decryptBackupEnvelope(envelope);
-          restoreInput = { __nexfixCloudSafe: true, state: decrypted };
+          restoreInput = toRestoreInput(decrypted, (envelope as { shopId?: string }).shopId);
         } else if (isEncryptedBackupEnvelope(parsed)) {
           const decrypted = await decryptBackupEnvelope(parsed);
-          restoreInput = { __nexfixCloudSafe: true, state: decrypted };
+          restoreInput = toRestoreInput(decrypted, parsed.shopId);
         }
 
-        await applyBackupRestore(state, restoreInput);
+        if (recoveredQueue) {
+          const currentQueue = await idbListQueue();
+          if (currentQueue.length > 0 && !window.confirm(
+            `This recovery package contains ${recoveredQueue.length} pending sync operation(s). Replacing the current ${currentQueue.length} local queued operation(s) is part of this restore. Continue?`,
+          )) {
+            throw new Error('Restore cancelled. Current POS data and sync queue were left unchanged.');
+          }
+        }
+        await applyBackupRestore(state, restoreInput, recoveredQueue);
       } catch (error) {
         rollbackImportedRecoveryKey(error);
       }
@@ -851,7 +872,10 @@ export default function Settings() {
       }
 
       await queueWrite('backup_restore');
-      setImportMsg('Backup restored safely. Reloading…');
+      const unscopedRecoveredCount = recoveredQueue ? countUnscopedBusinessQueueOperations(recoveredQueue) : 0;
+      setImportMsg(recoveredQueue
+        ? `Backup restored safely. ${recoveredQueue.length} pending sync operation(s) restored. ${unscopedRecoveredCount} legacy operation(s) lack verified Cloud scope and will remain blocked for manual review; scoped operations require current shop/device authorization. Reloading…`
+        : 'Backup restored safely. Reloading…');
       window.setTimeout(() => window.location.reload(), 450);
     };
 
@@ -898,6 +922,7 @@ export default function Settings() {
         setRecoveryScope(scope);
         setRecoveryScopeReady(true);
       }
+      await idbSetMetaStrict({ recoveryKeyExportedAt: new Date().toISOString(), recoveryKeyExportedShopId: scope });
       setRecoveryKeyReady(true);
       setRecoveryKeyMsg(
         idMatch?.[1]
@@ -936,7 +961,8 @@ export default function Settings() {
       if (saved.ok !== true || saved.size !== expectedSize || saved.sha256 !== expectedHash) {
         throw new Error(saved.error || 'Recovery Key file did not pass read-back verification.');
       }
-      setRecoveryKeyMsg('RECOVERY_KEY.txt saved and SHA-256 verified. Keep it in a separate safe place from the backup.');
+      await idbSetMetaStrict({ recoveryKeyExportedAt: new Date().toISOString(), recoveryKeyExportedShopId: recoveryScope });
+      setRecoveryKeyMsg('RECOVERY_KEY.txt saved and SHA-256 verified. Keep it in a separate safe place from the backup and outside this PC.');
     } catch (error) {
       setRecoveryKeyMsg(error instanceof Error ? error.message : 'Recovery Key export failed.');
     }
@@ -1378,8 +1404,19 @@ export default function Settings() {
                 <button type="button" className="btn btn-soft" onClick={() => recoveryKeyFileRef.current?.click()}><Upload size={14} /> Import RECOVERY_KEY.txt</button>
               </div>
               <p className="text-[11px] text-faint mt-2">If Backup now says “Recovery Key mismatch”, import the original RECOVERY_KEY.txt from this shop instead of generating a new key.</p>
+              <p className="text-[11px] text-faint mt-2">Save RECOVERY_KEY.txt separately from the encrypted backup, preferably on a USB drive or another safe location outside this PC. Offline Safe Exit stays open until this shop’s Recovery Key has been exported or imported and verified.</p>
             </div>
             {recoveryKeyMsg && <p className="text-[12px] font-medium mt-3 text-emerald-500">{recoveryKeyMsg}</p>}
+            {backupMeta.pendingOfflineExitSnapshot && (
+              <div className="rounded-xl border border-amber-500/25 bg-amber-500/[0.06] px-3 py-3 mt-3 text-[12px]">
+                <p className="font-semibold text-amber-600 dark:text-amber-400">Offline Safe Exit recovery is waiting for Cloud/Drive confirmation.</p>
+                <p className="text-faint mt-1">Local file: {backupMeta.pendingOfflineExitSnapshot.fileName}</p>
+                <p className="text-faint mt-1">Cloud: {backupMeta.pendingOfflineExitSnapshot.pendingCloud ? 'Pending retry' : 'Confirmed'} · Google Drive: {backupMeta.pendingOfflineExitSnapshot.pendingDrive ? 'Pending retry' : 'Confirmed'}</p>
+                <p className="text-faint mt-1">Pending business operations: {backupMeta.pendingOfflineExitSnapshot.pendingQueueCount} · Legacy items needing manual review: {backupMeta.pendingOfflineExitSnapshot.unscopedQueueCount}</p>
+                {backupMeta.pendingOfflineExitSnapshot.lastError && <p className="text-rose-500 mt-1">Last retry: {backupMeta.pendingOfflineExitSnapshot.lastError}</p>}
+              </div>
+            )}
+
             <p className="text-[11px] text-faint mt-3">{recoveryKeyReady ? 'Encrypted manual and Google Drive backups are ready on this PC.' : 'The Recovery Key is generated when the first encrypted manual or Google Drive backup is created.'}</p>
           </div>
 
