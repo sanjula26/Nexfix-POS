@@ -1840,9 +1840,9 @@ test('Safe Exit Recovery Key proof is invalidated whenever the active key change
   assert.match(settings, /importedRecoveryKey !== previousRecoveryKey/);
   const appLayout = readFileSync(new URL('../src/components/AppLayout.tsx', import.meta.url), 'utf8');
   assert.match(appLayout, /recoveryKeyExportedShopId === shopId/);
+  const recoveryKeyGateIndex = appLayout.indexOf('if (!shopId || !recoveryKeyAvailable || !recoveryKeyExported)');
   const remoteAttemptIndex = appLayout.indexOf('if (online && supabase && cloudShopIdAtStart)');
-  const localFallbackKeyGateIndex = appLayout.indexOf('if (!shopId || !recoveryKeyAvailable || !recoveryKeyExported)');
-  assert.ok(remoteAttemptIndex >= 0 && localFallbackKeyGateIndex > remoteAttemptIndex, 'Recovery Key export must gate only the local fallback, not a fully confirmed online exit');
+  assert.ok(recoveryKeyGateIndex >= 0 && recoveryKeyGateIndex < remoteAttemptIndex, 'Safe Exit must verify the exported Recovery Key before attempting remote or local backup');
   assert.match(appLayout, /document\.documentElement\.inert = true/);
   assert.match(appLayout, /document\.documentElement\.inert = false/);
   assert.match(appLayout, /flushCloudSyncForExit\(snapshot, cloudShopIdAtStart\)/);
