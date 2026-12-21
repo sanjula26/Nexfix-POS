@@ -18,6 +18,12 @@ const mainSource = fs.readFileSync(
   path.join(__dirname, '..', 'electron', 'main.cjs'),
   'utf8',
 );
+
+const backupSource = fs.readFileSync(
+  path.join(__dirname, '..', 'src', 'lib', 'backup.ts'),
+  'utf8',
+);
+
 const crystalHelperSource = fs.readFileSync(
   path.join(__dirname, '..', 'crystal-helper', 'Program.cs'),
   'utf8',
@@ -74,6 +80,23 @@ test('privileged clipboard, external-open and exit IPC handlers reject untrusted
 });
 
 
+
+
+test('manual backup encrypts the POS state and verifies native file bytes before success', () => {
+  const start = backupSource.indexOf('if (wantDownload) {');
+  const end = backupSource.indexOf('if (wantCloud', start);
+  assert.ok(start >= 0 && end > start);
+  const localExport = backupSource.slice(start, end);
+  assert.ok(localExport.includes("encryptBackupState(state, shopId, 'manual', exportedAt)"));
+  assert.ok(localExport.includes('saveVerifiedBackupFile'));
+  assert.ok(localExport.includes('saved.sha256 !== expectedHash'));
+  assert.ok(localExport.includes('queueIncluded: false'));
+  assert.equal(localExport.includes('downloadFile('), false);
+
+  const metadata = backupSource.slice(backupSource.indexOf('const successful = local || cloud'));
+  assert.ok(metadata.includes('successful || (wantCloud && errorMessage)'));
+  assert.ok(metadata.includes('...(local ? { lastManualBackupAt: now } : {})'));
+});
 
 test('verified backup IPC uses a native save dialog and verifies renderer requests', () => {
   const marker = "ipcMain.handle('backup:save-verified'";
