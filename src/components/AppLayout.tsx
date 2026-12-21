@@ -659,6 +659,7 @@ export default function AppLayout() {
       let pendingCloud = pending.pendingCloud;
       let pendingDrive = pending.pendingDrive;
       let lastError = '';
+      // Both remote retries must use one immutable POS snapshot; if it changes, keep both services pending.
       const retrySnapshot = await flushLocalPersistence();
       if (!retrySnapshot) throw new Error('The current POS state could not be verified before retrying pending backups.');
 
