@@ -952,7 +952,7 @@ export default function Settings() {
         return;
       }
       const approved = window.confirm(
-        `There are ${queue.length} recovered pending operation(s). Resuming will send them to Cloud. Make sure the old PC is shut down and disconnected, and check whether these operations were already committed. Tracked-unit deletion operations may not be safe to replay twice. Continue only if you have checked the old PC and Cloud records.`
+        `There are ${queue.length} recovered pending operation(s), including ${queue.filter(op => op.type === 'inventory_unit_delete').length} tracked-unit deletion(s). The read-only list above shows their types, references and queue IDs. Make sure the old PC is fully shut down and disconnected before resuming. Already-applied tracked-unit deletes are treated as completed without recreating the unit. Continue?`
       );
       if (!approved) {
         setRecoveredQueueMsg('Resume cancelled. Recovered operations remain paused.');
