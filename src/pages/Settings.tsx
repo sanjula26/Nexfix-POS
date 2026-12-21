@@ -1546,6 +1546,7 @@ export default function Settings() {
             )}
 
             <p className="text-[11px] text-faint mt-3">{recoveryKeyReady ? 'Encrypted backups are ready for this shop on this device.' : 'The Recovery Key will be generated automatically when the first encrypted backup is created.'}</p>
+            <p className="text-[11px] text-faint mt-2">Importing a key alone does not authorize Safe Exit. Export the active key to RECOVERY_KEY.txt and wait for the file read-back verification to finish first.</p>
           </div>
 
           <div className="card p-6 border border-violet-500/20">
