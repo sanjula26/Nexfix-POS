@@ -8,7 +8,7 @@ import type { QueueOp } from './db';
 import { idbAvailable, idbGetMeta, idbListQueue, idbSaveRecoverySnapshot, idbSetMeta } from './db';
 import { getPendingBusinessQueueOperations } from './backupQueueGuard';
 import { dkey } from './utils';
-import { encryptBackupState } from './backupCrypto';
+import { encryptBackupState, sha256Hex } from './backupCrypto';
 import { saveVerifiedDesktopFile } from './desktopFile';
 import { backupStateToGoogle, getGoogleScriptUrl, getLocalShopId, isGoogleSyncEnabled } from './driveSync';
 import { validateBackup, type BackupEnvelope } from './backupValidation';
@@ -24,6 +24,61 @@ export function buildBackupFilename(prefix = 'nexfix-backup'): string {
 export interface BackupOptions { download?: boolean; cloud?: boolean; recoveryQueue?: readonly QueueOp[]; }
 
 export interface BackupResult { local: boolean; cloud: boolean; verified?: boolean; size?: number; sha256?: string; pendingQueueCount?: number; warning?: string; error?: string; }
+
+export interface EncryptedRecoverySnapshot {
+  content: string;
+  fileName: string;
+  shopId: string;
+  snapshotId: string;
+  createdAt: string;
+  sha256: string;
+  queueCount: number;
+}
+
+/** Build the same encrypted v3 recovery file used by manual Export, without opening a Save dialog. */
+export async function createEncryptedRecoverySnapshot(
+  state: POSState,
+  recoveryQueue?: readonly QueueOp[],
+): Promise<EncryptedRecoverySnapshot> {
+  const shopId = getLocalShopId();
+  if (!shopId) throw new Error('Shop Backup ID is not available. Encrypted local recovery was stopped.');
+  if (!idbAvailable()) throw new Error('IndexedDB is not available. Encrypted local recovery was stopped.');
+  const pendingQueue = recoveryQueue ?? await idbSaveRecoverySnapshot(state, 'strict');
+  if (!pendingQueue) throw new Error('POS state and pending queue could not be captured together.');
+  if (pendingQueue.length > 10000) throw new Error('Too many pending offline operations for one recovery package.');
+  const queuePayloadBytes = pendingQueue.reduce(
+    (total, operation) => total + new TextEncoder().encode(JSON.stringify(operation)).byteLength,
+    0,
+  );
+  if (queuePayloadBytes > 64 * 1024 * 1024) throw new Error('Pending offline queue is too large for one recovery file.');
+  const createdAt = new Date().toISOString();
+  const recoveryPackage: BackupEnvelope = {
+    _meta: { app: 'Nexfix POS', version: 2, exportedAt: createdAt, kind: 'manual' },
+    state,
+    _recovery: { version: 1, queue: [...pendingQueue] },
+  };
+  if (!validateBackup(recoveryPackage)) throw new Error('POS data or pending offline queue failed recovery validation.');
+  const encrypted = await encryptBackupState(recoveryPackage, shopId, 'manual', createdAt);
+  const filePayload = {
+    _meta: {
+      app: 'Nexfix POS',
+      version: 3,
+      exportedAt: createdAt,
+      kind: 'manual',
+      encrypted: true,
+      format: 'nexfix-encrypted-manual-backup',
+      queueIncluded: true,
+      queueVersion: 1,
+      pendingQueueCount: pendingQueue.length,
+    },
+    payload: encrypted,
+  };
+  const content = JSON.stringify(filePayload, null, 2);
+  const sha256 = await sha256Hex(content);
+  const snapshotId = sha256.slice(0, 32);
+  const fileName = `nexfix-safe-exit_${dkey(new Date())}_${snapshotId.slice(0, 12)}.json`;
+  return { content, fileName, shopId, snapshotId, createdAt, sha256, queueCount: pendingQueue.length };
+}
 
 function pendingCloudOperationMessage(count: number): string {
   return `Google Drive backup is waiting for ${count} pending Cloud operation(s). Keep this PC online and run Sync; the backup will retry after those operations are confirmed.`;
@@ -48,37 +103,9 @@ export async function downloadBackup(state: POSState, kind: 'manual' | 'auto' = 
       const shopId = getLocalShopId();
       if (!shopId) throw new Error('Shop Backup ID is not available. Manual backup was stopped.');
       if (!idbAvailable()) throw new Error('IndexedDB is not available. The full local recovery package could not be read.');
-      const pendingQueue = options.recoveryQueue ?? await idbSaveRecoverySnapshot(state, 'strict');
-      if (!pendingQueue) throw new Error('POS state and pending queue could not be captured together. Manual backup was stopped.');
-      if (pendingQueue.length > 10000) throw new Error('Too many pending offline operations for one recovery package. Sync or review the queue first.');
-      const queueEncoder = new TextEncoder();
-      const queuePayloadBytes = pendingQueue.reduce((total, operation) => total + queueEncoder.encode(JSON.stringify(operation)).byteLength, 0);
-      if (queuePayloadBytes > 64 * 1024 * 1024) throw new Error('Pending offline queue is too large for one manual recovery file. Sync or review the queue first.');
-      pendingQueueCount = pendingQueue.length;
-      const recoveryPackage: BackupEnvelope = {
-        ...payload,
-        _recovery: { version: 1, queue: [...pendingQueue] },
-      };
-      if (!validateBackup(recoveryPackage)) throw new Error('The POS data or pending offline queue failed recovery-package validation. No backup file was created.');
-      // Keep the established v3 encrypted-backup wrapper so existing Nexfix
-      // importers can identify the format; the encrypted payload now contains
-      // both POSState and the exact durable pending queue snapshot.
-      const encrypted = await encryptBackupState(recoveryPackage, shopId, 'manual', exportedAt);
-      const filePayload = {
-        _meta: {
-          app: 'Nexfix POS',
-          version: 3,
-          exportedAt,
-          kind: 'manual',
-          encrypted: true,
-          format: 'nexfix-encrypted-manual-backup',
-          queueIncluded: true,
-          queueVersion: 1,
-          pendingQueueCount,
-        },
-        payload: encrypted,
-      };
-      const saved = await saveVerifiedDesktopFile(buildBackupFilename('nexfix-backup'), JSON.stringify(filePayload, null, 2), 'backup');
+      const recovery = await createEncryptedRecoverySnapshot(state, options.recoveryQueue);
+      pendingQueueCount = recovery.queueCount;
+      const saved = await saveVerifiedDesktopFile(buildBackupFilename('nexfix-backup'), recovery.content, 'backup');
       if (!saved.ok || saved.verified !== true) {
         throw new Error(saved.error || 'Encrypted backup was not saved and verified.');
       }
