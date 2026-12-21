@@ -145,13 +145,13 @@ export async function downloadBackup(state: POSState, kind: 'manual' | 'auto' = 
       // owns retry timing and will keep the pending marker alive.
       await idbSetMeta({ lastCloudBackupError: errorMessage });
     }
-  } else if (successful || errorMessage) {
+  } else if (successful || (wantCloud && errorMessage)) {
     const now = new Date().toISOString();
     const meta = await idbGetMeta();
     await idbSetMeta({
-      lastManualBackupAt: now,
-      backupCount: (meta.backupCount || 0) + 1,
-      ...(cloud ? { lastCloudBackupAt: now, lastCloudBackupError: undefined } : (errorMessage ? { lastCloudBackupError: errorMessage } : {})),
+      ...(local ? { lastManualBackupAt: now } : {}),
+      ...(successful ? { backupCount: (meta.backupCount || 0) + 1 } : {}),
+      ...(cloud ? { lastCloudBackupAt: now, lastCloudBackupError: undefined } : (wantCloud && errorMessage ? { lastCloudBackupError: errorMessage } : {})),
     });
   }
   return { local, cloud, ...(errorMessage ? { error: errorMessage } : {}), ...(warning ? { warning } : {}), ...(pendingQueueCount !== undefined ? { pendingQueueCount } : {}) };
