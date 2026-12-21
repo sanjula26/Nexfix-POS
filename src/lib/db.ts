@@ -435,6 +435,32 @@ export async function idbGetMetaValue<T>(key: string): Promise<T | null> {
   return row?.value ?? null;
 }
 
+export async function idbPutMetaValueStrict<T>(key: string, value: T): Promise<boolean> {
+  if (!key) return false;
+  try {
+    const db = await getDB();
+    const tx = idbReadWriteTransaction(db, [STORE_META], 'strict');
+    tx.objectStore(STORE_META).put({ key, value, updatedAt: new Date().toISOString() });
+    await idbTransactionComplete(tx, 'Strict local metadata save failed');
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function idbDeleteMetaValueStrict(key: string): Promise<boolean> {
+  if (!key) return false;
+  try {
+    const db = await getDB();
+    const tx = idbReadWriteTransaction(db, [STORE_META], 'strict');
+    tx.objectStore(STORE_META).delete(key);
+    await idbTransactionComplete(tx, 'Strict local metadata delete failed');
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function idbPutMetaValue<T>(key: string, value: T): Promise<boolean> {
   if (!key) return false;
   try {
