@@ -58,11 +58,29 @@ async function saveVerifiedBuffer(targetPath, bytes) {
   } catch (error) {
     if (handle) await handle.close().catch(() => {});
     await fs.promises.rm(temporary, { force: true }).catch(() => {});
+    let rollbackError;
     if (previousMoved) {
-      if (newFileMoved) await fs.promises.rm(destination, { force: true }).catch(() => {});
-      await fs.promises.rename(previous, destination).catch(() => {});
+      if (newFileMoved) {
+        try { await fs.promises.rm(destination, { force: true }); } catch (cleanupError) { rollbackError = cleanupError; }
+      }
+      try {
+        await fs.promises.rename(previous, destination);
+      } catch (restoreError) {
+        rollbackError = restoreError;
+      }
+      if (rollbackError) {
+        const originalMessage = error instanceof Error ? error.message : String(error);
+        const rollbackMessage = rollbackError instanceof Error ? rollbackError.message : String(rollbackError);
+        throw new Error(`${originalMessage} The previous verified backup is preserved at "${previous}" because automatic rollback failed: ${rollbackMessage}`, { cause: error });
+      }
     } else if (newFileMoved) {
-      await fs.promises.rm(destination, { force: true }).catch(() => {});
+      try {
+        await fs.promises.rm(destination, { force: true });
+      } catch (cleanupError) {
+        const originalMessage = error instanceof Error ? error.message : String(error);
+        const cleanupMessage = cleanupError instanceof Error ? cleanupError.message : String(cleanupError);
+        throw new Error(`${originalMessage} The unverified replacement could not be removed from "${destination}": ${cleanupMessage}`, { cause: error });
+      }
     }
     throw error;
   }
