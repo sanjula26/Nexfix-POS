@@ -415,6 +415,7 @@ export default function Settings() {
         setRecoveredQueueHold(hold === true);
         setRecoveredQueueCount(queue.length);
         setRecoveredQueueItems(queue);
+        setRecoveredQueueItems(queue);
       })
       .catch(() => {
         if (!active) return;
@@ -891,6 +892,7 @@ export default function Settings() {
         const [hold, queue] = await Promise.all([idbGetMetaValue('recovery_queue_hold'), idbListQueue()]);
         setRecoveredQueueHold(hold === true);
         setRecoveredQueueCount(queue.length);
+        setRecoveredQueueItems(queue);
       } catch {
         setRecoveredQueueHold(null);
       }
@@ -1175,6 +1177,7 @@ export default function Settings() {
         const [hold, queue] = await Promise.all([idbGetMetaValue('recovery_queue_hold'), idbListQueue()]);
         setRecoveredQueueHold(hold === true);
         setRecoveredQueueCount(queue.length);
+        setRecoveredQueueItems(queue);
       } catch {
         setRecoveredQueueHold(null);
       }
