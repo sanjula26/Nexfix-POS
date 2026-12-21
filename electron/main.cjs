@@ -757,6 +757,75 @@ function createWindow(){
     win.loadFile(indexPath).catch(error=>console.error('[Nexfix] Failed to load packaged renderer:',error));
   }
 }
+async function saveVerifiedFile({targetPath,content}){
+  if(typeof targetPath!=='string'||!path.isAbsolute(targetPath)||typeof content!=='string')throw new Error('Invalid backup save request.');
+  const expectedBytes=Buffer.byteLength(content,'utf8');
+  if(expectedBytes<=0||expectedBytes>512*1024*1024)throw new Error('Backup file size is outside the allowed range.');
+  const expectedHash=crypto.createHash('sha256').update(content,'utf8').digest('hex');
+  const resolved=path.resolve(targetPath);
+  const tempPath=resolved+'.partial-'+process.pid+'-'+crypto.randomUUID();
+  const previousPath=resolved+'.previous-'+process.pid+'-'+crypto.randomUUID();
+  let handle=null;
+  let movedPrevious=false;
+  try{
+    handle=await fs.promises.open(tempPath,'wx',0o600);
+    await handle.writeFile(content,'utf8');
+    await handle.sync();
+    await handle.close();
+    handle=null;
+    if(fs.existsSync(resolved)){
+      await fs.promises.rename(resolved,previousPath);
+      movedPrevious=true;
+    }
+    await fs.promises.rename(tempPath,resolved);
+    const saved=await fs.promises.readFile(resolved);
+    const actualHash=crypto.createHash('sha256').update(saved).digest('hex');
+    if(saved.length!==expectedBytes||actualHash!==expectedHash)throw new Error('Saved backup read-back verification failed.');
+    if(movedPrevious){try{await fs.promises.rm(previousPath,{force:true});}catch{}}
+    return {ok:true,bytes:expectedBytes,sha256:expectedHash};
+  }catch(error){
+    try{if(handle)await handle.close();}catch{}
+    try{await fs.promises.rm(tempPath,{force:true});}catch{}
+    if(movedPrevious){
+      try{
+        if(fs.existsSync(resolved))await fs.promises.rm(resolved,{force:true});
+        await fs.promises.rename(previousPath,resolved);
+      }catch(restoreError){
+        throw new Error((error?.message||String(error))+' The previous backup could not be restored automatically: '+(restoreError?.message||String(restoreError)));
+      }
+    }
+    throw error;
+  }
+}
+
+ipcMain.handle('backup:save-verified',async(event,payload)=>{
+  if(!isTrustedRenderer(event))return {ok:false,error:'Untrusted renderer'};
+  const kind=payload?.kind;
+  if(kind!=='backup'&&kind!=='recovery-key')return {ok:false,error:'Invalid backup file type'};
+  const content=payload?.content;
+  if(typeof content!=='string')return {ok:false,error:'Backup content is invalid'};
+  const expectedBytes=Buffer.byteLength(content,'utf8');
+  if(expectedBytes<=0||expectedBytes>512*1024*1024)return {ok:false,error:'Backup file size is outside the allowed range'};
+  const requestedName=typeof payload?.fileName==='string'?path.basename(payload.fileName):'';
+  const extension=kind==='recovery-key'?'txt':'json';
+  const safeName=requestedName.replace(/[^A-Za-z0-9._-]/g,'_');
+  const defaultName=(safeName&&path.extname(safeName).toLowerCase()==='.'+extension?safeName:'nexfix-'+(kind==='recovery-key'?'RECOVERY_KEY':'backup')+'.'+extension);
+  const chosen=await dialog.showSaveDialog(getMainWindow(),{
+    title:kind==='recovery-key'?'Save Nexfix Recovery Key':'Save encrypted Nexfix POS backup',
+    defaultPath:path.join(app.getPath('documents'),defaultName),
+    buttonLabel:'Save verified file',
+    filters:[{name:kind==='recovery-key'?'Recovery Key text':'Encrypted POS backup',extensions:[extension]}],
+  });
+  if(chosen.canceled||!chosen.filePath)return {ok:false,canceled:true};
+  try{
+    const saved=await saveVerifiedFile({targetPath:chosen.filePath,content});
+    if(saved.bytes!==Buffer.byteLength(content,'utf8'))throw new Error('Saved backup byte count verification failed.');
+    return {ok:true,path:chosen.filePath,bytes:saved.bytes,sha256:saved.sha256};
+  }catch(error){
+    return {ok:false,error:error instanceof Error?error.message:'Could not save and verify backup'};
+  }
+});
+
 ipcMain.handle('app:version',()=>app.getVersion());
 ipcMain.handle('app:exit-cancel',(event)=>{ if(!isTrustedRenderer(event)) return false; return exitGuard.cancel(); });
 ipcMain.handle('app:copy-text',(event,text)=>{if(!isTrustedRenderer(event))return false;if(typeof text!=='string'||!text.trim()||text.length>10000)return false;try{clipboard.writeText(text);return true;}catch{return false;}});
