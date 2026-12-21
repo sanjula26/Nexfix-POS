@@ -960,6 +960,7 @@ export default function Settings() {
         if (cleared) {
           setRecoveredQueueHold(false);
           setRecoveredQueueMsg('No recovered operations are waiting.');
+          window.dispatchEvent(new Event('nexfix:recovered-queue-resumed'));
         } else {
           setRecoveredQueueMsg('Could not clear the recovery hold. Keep POS open and retry.');
         }
@@ -994,6 +995,7 @@ export default function Settings() {
         if (cleared) {
           setRecoveredQueueHold(false);
           setRecoveredQueueMsg('All recovered operations were accepted by Cloud. The safety hold is cleared.');
+          window.dispatchEvent(new Event('nexfix:recovered-queue-resumed'));
         } else {
           setRecoveredQueueHold(true);
           setRecoveredQueueMsg('The queue is clear, but the safety hold could not be cleared. Keep POS open and ask support to check local storage.');
