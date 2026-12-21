@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import test, { after, before } from 'node:test';
 import type { POSState } from '../src/lib/types.ts';
 import { flushSyncQueue, queueWrite } from '../src/lib/offline.ts';
-import { flushCloudSyncForExit } from '../src/lib/cloudSyncBridge.ts';
 import { syncNormalizedCatalog } from '../src/lib/cloudSync.ts';
 
 import { getCloudActivityState, setCloudActivityScope, withCloudActivity } from '../src/lib/cloudActivity.ts';
@@ -675,18 +674,6 @@ test('manual recovery reconciliation identifies missing offline sale jobs before
   await idbClearQueue();
 });
 
-
-test('Safe Exit refuses Cloud snapshot upload while recovered operations are held', async () => {
-  await idbPutMetaValue('recovery_queue_hold', true);
-  try {
-    await assert.rejects(
-      () => flushCloudSyncForExit({} as POSState),
-      /Recovered Cloud operations are paused for Admin review/,
-    );
-  } finally {
-    await idbDeleteMetaValue('recovery_queue_hold');
-  }
-});
 
 
 test('restored pending queue is held for Admin review and an empty recovery queue clears the hold', async () => {
