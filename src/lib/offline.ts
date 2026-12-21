@@ -164,10 +164,13 @@ export function flushSyncQueue():Promise<{flushed:number;pending:number;synced:b
             if(!catalog.ok) break;
           }
           if(!isCurrentQueuedCloudScopeValid(parsed.cloudScope,shop)) break;
-          const restored=await addInventoryUnitsAtomic({shopId:shop.shopId,branchId:parsed.branchId,deviceId:parsed.deviceId,units:[parsed.unit]});
+          // Replayed records use the currently authorized PC identity. This lets a verified
+          // recovery restore resume after Windows reinstall; each RPC still enforces
+          // the new device's registered shop/branch permissions.
+          const restored=await addInventoryUnitsAtomic({shopId:shop.shopId,branchId:parsed.branchId,deviceId:getMachineIdentity().id,units:[parsed.unit]});
           if(!restored.ok) break;
           if(!isCurrentQueuedCloudScopeValid(parsed.cloudScope,shop)) break;
-          const deleted=await deleteInventoryUnitAtomic({shopId:shop.shopId,branchId:parsed.branchId,deviceId:parsed.deviceId,unitId:parsed.unit.id});
+          const deleted=await deleteInventoryUnitAtomic({shopId:shop.shopId,branchId:parsed.branchId,deviceId:getMachineIdentity().id,unitId:parsed.unit.id});
           if(!deleted.ok) break;
           acknowledged.push(op.id); flushed++;
           continue;
@@ -187,7 +190,7 @@ export function flushSyncQueue():Promise<{flushed:number;pending:number;synced:b
             if(!catalog.ok) break;
           }
           if(!isCurrentQueuedCloudScopeValid(parsed.cloudScope,shop)) break;
-          const result=await addInventoryUnitsAtomic({...parsed,shopId:shop.shopId});
+          const result=await addInventoryUnitsAtomic({...parsed,shopId:shop.shopId,deviceId:getMachineIdentity().id});
           if(!result.ok) break;
           acknowledged.push(op.id); flushed++;
           continue;
@@ -204,7 +207,7 @@ export function flushSyncQueue():Promise<{flushed:number;pending:number;synced:b
             if(!catalog.ok) break;
           }
           if(!isCurrentQueuedCloudScopeValid(parsed.cloudScope,shop)) break;
-          const result=await adjustBranchStockAtomic({...parsed,shopId:shop.shopId});
+          const result=await adjustBranchStockAtomic({...parsed,shopId:shop.shopId,deviceId:getMachineIdentity().id});
           if(!result.ok && result.error?.includes('Product is not synced to this cloud shop yet') && state){
             if(!isCurrentQueuedCloudScopeValid(parsed.cloudScope,shop)) break;
             const catalog=await syncCatalogOnce(state,shop.shopId);
@@ -382,7 +385,7 @@ export function flushSyncQueue():Promise<{flushed:number;pending:number;synced:b
           const result = await receivePurchaseAtomic({
             shopId: shop.shopId,
             branchId: parsed.input.purchase.branchId || state?.settings.branchId || 'local-main',
-            deviceId: parsed.input.deviceId, purchaseId: parsed.purchaseId, purchase: parsed.input.purchase,
+            deviceId: getMachineIdentity().id, purchaseId: parsed.purchaseId, purchase: parsed.input.purchase,
           });
           if (!result.ok) { await markRetry(result.error || 'Cloud did not confirm this GRN. The same GRN ID will be retried safely.'); break; }
           const activeScope = getCloudActivityScope();
@@ -412,7 +415,7 @@ export function flushSyncQueue():Promise<{flushed:number;pending:number;synced:b
           const parsed=JSON.parse(op.payload) as {repairId:string;repair:unknown;deviceId:string;cloudScope?:{shopId?:string;userId?:string}};
           const shop=await ensureCloudShop('Nexfix Shop');
           if(!shop.ok || !shop.shopId) break; if(!isCurrentQueuedCloudScopeValid(parsed.cloudScope,shop)) break;
-          const result=await processRepairDeliveryAtomic({shopId:shop.shopId,repairId:parsed.repairId,deviceId:parsed.deviceId,repair:parsed.repair});
+          const result=await processRepairDeliveryAtomic({shopId:shop.shopId,repairId:parsed.repairId,deviceId:getMachineIdentity().id,repair:parsed.repair});
           if(!result.ok) break;
           acknowledged.push(op.id); flushed++;
           continue;
