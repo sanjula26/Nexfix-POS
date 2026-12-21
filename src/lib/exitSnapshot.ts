@@ -1,3 +1,19 @@
+export interface PendingSafeExitBackup {
+  snapshotId: string;
+  fileName: string;
+  sha256: string;
+  shopId: string;
+  createdAt: string;
+  queueCount: number;
+  folderPath: string;
+  locationKind: 'selected-folder' | 'app-data-fallback';
+  sameVolume: boolean;
+  cloudPending: boolean;
+  drivePending: boolean;
+  lastError?: string;
+  lastAttemptAt?: string;
+}
+
 export interface ExitSyncResult {
   status: string;
   pending: number;
