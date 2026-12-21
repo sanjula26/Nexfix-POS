@@ -11,6 +11,8 @@ import {
 } from '../lib/driveSync';
 import { clearRecoveryKey, decryptBackupEnvelope, getBackupSecurityMessage, getRecoveryKey, hasRecoveryKey, isEncryptedBackupEnvelope, setRecoveryKey, sha256Hex } from '../lib/backupCrypto';
 import { applyBackupRestore } from '../lib/restore';
+import { idbListQueue, type QueueOp } from '../lib/db';
+import { isRecoveryPackage, validateRecoveryPackage } from '../lib/recoveryPackage';
 import { downloadBackup } from '../lib/backup';
 import { queueWrite } from '../lib/offline';
 import { ensureCloudShop, getCloudShopId, registerDesktopUpdaterDevice, seedCloudSnapshotFromVerifiedDriveBackup } from '../lib/cloudSync';
@@ -751,6 +753,17 @@ export default function Settings() {
       let importedRecoveryKeyApplied = false;
       let parsed: unknown;
       let candidate: Record<string, unknown> | null = null;
+      let recoveredQueue: QueueOp[] | undefined;
+      const toRestoreInput = (decrypted: unknown, expectedShopId?: string, queueIncluded?: boolean) => {
+        if (isRecoveryPackage(decrypted)) {
+          if (queueIncluded === false) throw new Error('Backup metadata conflicts with its encrypted recovery queue.');
+          const recovery = validateRecoveryPackage(decrypted, expectedShopId);
+          recoveredQueue = recovery.syncQueue;
+          return { __nexfixCloudSafe: true, state: recovery.state };
+        }
+        if (queueIncluded === true) throw new Error('Backup says it contains a sync queue, but the encrypted payload does not. Restore was cancelled.');
+        return { __nexfixCloudSafe: true, state: decrypted };
+      };
       const adoptImportedShop = (shopId: unknown) => {
         if (typeof shopId !== 'string' || !shopId.trim()) throw new Error('Backup does not contain a valid Shop Backup ID.');
         const result = adoptBackupShopId(shopId);
@@ -795,7 +808,7 @@ export default function Settings() {
           const meta = candidate._meta as Record<string, unknown>;
           if (meta.encrypted === true && isEncryptedBackupEnvelope(candidate.payload)) {
             const decrypted = await decryptBackupEnvelope(candidate.payload);
-            restoreInput = { __nexfixCloudSafe: true, state: decrypted };
+            restoreInput = toRestoreInput(decrypted, candidate.payload.shopId, meta.queueIncluded === true ? true : meta.queueIncluded === false ? false : undefined);
           }
         // Google Drive multipart backup: select the manifest plus all .partNNN files.
         } else if (candidate && typeof candidate === 'object' && candidate.encrypted === true && Array.isArray(candidate.partNames)) {
@@ -817,13 +830,21 @@ export default function Settings() {
           try { envelope = JSON.parse(rawPayload); } catch { throw new Error('Multipart encrypted payload is not valid JSON.'); }
           if (!isEncryptedBackupEnvelope(envelope)) throw new Error('Multipart encrypted backup envelope is invalid.');
           const decrypted = await decryptBackupEnvelope(envelope);
-          restoreInput = { __nexfixCloudSafe: true, state: decrypted };
+          restoreInput = toRestoreInput(decrypted, (envelope as { shopId?: string }).shopId);
         } else if (isEncryptedBackupEnvelope(parsed)) {
           const decrypted = await decryptBackupEnvelope(parsed);
-          restoreInput = { __nexfixCloudSafe: true, state: decrypted };
+          restoreInput = toRestoreInput(decrypted, parsed.shopId);
         }
 
-        await applyBackupRestore(state, restoreInput);
+        if (recoveredQueue) {
+          const currentQueue = await idbListQueue();
+          if (currentQueue.length > 0 && !window.confirm(
+            `This recovery package contains ${recoveredQueue.length} pending sync operation(s). Replacing the current ${currentQueue.length} local queued operation(s) is part of this restore. Continue?`,
+          )) {
+            throw new Error('Restore cancelled. Current POS data and sync queue were left unchanged.');
+          }
+        }
+        await applyBackupRestore(state, restoreInput, recoveredQueue);
       } catch (error) {
         rollbackImportedRecoveryKey(error);
       }
@@ -851,7 +872,9 @@ export default function Settings() {
       }
 
       await queueWrite('backup_restore');
-      setImportMsg('Backup restored safely. Reloading…');
+      setImportMsg(recoveredQueue
+        ? `Backup restored safely. ${recoveredQueue.length} pending sync operation(s) restored; Cloud replay will wait for shop and device authorization. Reloading…`
+        : 'Backup restored safely. Reloading…');
       window.setTimeout(() => window.location.reload(), 450);
     };
 
