@@ -922,7 +922,7 @@ export default function Settings() {
         setRecoveryScope(scope);
         setRecoveryScopeReady(true);
       }
-      await idbSetMetaStrict({ recoveryKeyExportedAt: new Date().toISOString() });
+      await idbSetMetaStrict({ recoveryKeyExportedAt: new Date().toISOString(), recoveryKeyExportedShopId: scope });
       setRecoveryKeyReady(true);
       setRecoveryKeyMsg(
         idMatch?.[1]
@@ -961,7 +961,7 @@ export default function Settings() {
       if (saved.ok !== true || saved.size !== expectedSize || saved.sha256 !== expectedHash) {
         throw new Error(saved.error || 'Recovery Key file did not pass read-back verification.');
       }
-      await idbSetMetaStrict({ recoveryKeyExportedAt: new Date().toISOString() });
+      await idbSetMetaStrict({ recoveryKeyExportedAt: new Date().toISOString(), recoveryKeyExportedShopId: recoveryScope });
       setRecoveryKeyMsg('RECOVERY_KEY.txt saved and SHA-256 verified. Keep it in a separate safe place from the backup and outside this PC.');
     } catch (error) {
       setRecoveryKeyMsg(error instanceof Error ? error.message : 'Recovery Key export failed.');
