@@ -669,7 +669,9 @@ export default function AppLayout() {
         lastError = [lastError, 'Google Drive is not configured or the original shop Recovery Key is unavailable.'].filter(Boolean).join(' | ');
       }
 
-      if (pendingCloud && supabase) {
+      if (pendingCloud && (!pending.cloudShopId || getCloudShopId() !== pending.cloudShopId)) {
+        lastError = 'Cloud retry paused: the original shop identity cannot be verified. Sign in to the original Cloud shop; no backup was sent to another shop.';
+      } else if (pendingCloud && supabase) {
         try {
           const auth = await supabase.auth.getSession();
           if (!auth.error && auth.data.session && getCloudShopId()) {
@@ -917,6 +919,7 @@ export default function AppLayout() {
                 fileName: localBackup.fileName,
                 sha256: localBackup.sha256,
                 shopId,
+                cloudShopId: getCloudShopId() || undefined,
                 pendingCloud: !cloudConfirmed,
                 pendingDrive: !driveConfirmed,
                 pendingQueueCount: localQueue.length,
