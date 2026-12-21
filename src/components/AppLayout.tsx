@@ -10,7 +10,9 @@ import {
 } from 'lucide-react';
 import { usePOS } from '../lib/store';
 import { fmtNum } from '../lib/utils';
-import { downloadBackup } from '../lib/backup';
+import { createEncryptedRecoverySnapshot, downloadBackup } from '../lib/backup';
+import { saveVerifiedSafeExitFile } from '../lib/desktopFile';
+import { queueWrite } from '../lib/offline';
 import { getLocalShopId, getGoogleScriptUrl, isGoogleSyncEnabled } from '../lib/driveSync';
 import { hasRecoveryKey } from '../lib/backupCrypto';
 import { Avatar, Modal } from './ui';
@@ -21,8 +23,8 @@ import { getSyncManagerState, subscribeSyncManager, runSyncNow } from '../lib/sy
 import { getCloudShopId } from '../lib/cloudSync';
 import { flushCloudSyncForExit } from '../lib/cloudSyncBridge';
 import { supabase } from '../lib/supabase';
-import { idbGetMeta } from '../lib/db';
-import { syncStableExitSnapshot } from '../lib/exitSnapshot';
+import { idbDeleteMetaValue, idbGetMeta, idbGetMetaValue, idbPutMetaValue, idbSaveRecoverySnapshot } from '../lib/db';
+import { syncStableExitSnapshot, type PendingSafeExitBackup } from '../lib/exitSnapshot';
 
 interface NavDef {
   to: string; label: string; icon: React.ElementType; perm?: string; group: string; adminOnly?: boolean; badge?: boolean;
@@ -499,7 +501,7 @@ function AdminUnlockModal() {
 }
 
 export default function AppLayout() {
-  const { user, viewingAs, state, toggleTheme, dark, adminPrompt, connectivity, ready, flushLocalPersistence, refreshPOS, unlockSession, sensitiveAdminPrompt, resolveSensitiveAdmin, cancelSensitiveAdmin } = usePOS();
+  const { user, viewingAs, state, toggleTheme, dark, adminPrompt, connectivity, ready, flushLocalPersistence, refreshPOS, unlockSession, sensitiveAdminPrompt, resolveSensitiveAdmin, cancelSensitiveAdmin, confirmSensitiveAdmin, flushCloudSyncForExit: flushCloudSyncForExitFromStore } = usePOS();
   const location = useLocation();
   const navigate = useNavigate();
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -521,6 +523,7 @@ export default function AppLayout() {
   const [cloudActivity, setCloudActivity] = useState(getCloudActivityState);
   const [syncManagerState, setSyncManagerState] = useState(getSyncManagerState);
   const [cloudDetailsOpen, setCloudDetailsOpen] = useState(false);
+  const pendingSafeExitRetryRef = useRef(false);
   const lastActivityRef = useRef(Date.now());
 
   const title = TITLES.find(([re]) => re.test(location.pathname))?.[1] || 'Dashboard';
