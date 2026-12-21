@@ -1364,7 +1364,7 @@ export default function Settings() {
               <p className="text-[11px] text-faint mt-2">If Backup now says “Recovery Key mismatch”, import the original RECOVERY_KEY.txt from this shop instead of generating a new key.</p>
             </div>
             {recoveryKeyMsg && <p className="text-[12px] font-medium mt-3 text-emerald-500">{recoveryKeyMsg}</p>}
-            <p className="text-[11px] text-faint mt-3">{recoveryKeyReady ? 'Automatic encrypted Google backup is ready on this browser.' : 'The Recovery Key will be generated automatically when the first encrypted Google backup is created.'}</p>
+            <p className="text-[11px] text-faint mt-3">{recoveryKeyReady ? 'Encrypted backups are ready for this shop on this device.' : 'The Recovery Key will be generated automatically when the first encrypted Google backup is created.'}</p>
           </div>
 
           <div className="card p-6 border border-violet-500/20">
