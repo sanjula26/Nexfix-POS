@@ -4,6 +4,7 @@ import test, { after, before } from 'node:test';
 import type { POSState } from '../src/lib/types.ts';
 import { flushSyncQueue, queueWrite } from '../src/lib/offline.ts';
 import { flushCloudSyncForExit } from '../src/lib/cloudSyncBridge.ts';
+import { syncNormalizedCatalog } from '../src/lib/cloudSync.ts';
 
 import { getCloudActivityState, setCloudActivityScope, withCloudActivity } from '../src/lib/cloudActivity.ts';
 import {
@@ -706,4 +707,16 @@ test('restored pending queue is held for Admin review and an empty recovery queu
   assert.equal(await idbApplyRestoreSnapshot(state, []), true);
   assert.equal(await idbGetMetaValue('recovery_queue_hold'), null);
   assert.deepEqual(await idbListQueue(), []);
+});
+
+
+test('normalized Cloud catalog sync is blocked while recovered queue requires review', async () => {
+  await idbPutMetaValue('recovery_queue_hold', true);
+  try {
+    const result = await syncNormalizedCatalog({} as POSState, 'shop-a');
+    assert.equal(result.ok, false);
+    assert.match(result.error || '', /paused until an Admin reviews the recovered pending operations/i);
+  } finally {
+    await idbDeleteMetaValue('recovery_queue_hold');
+  }
 });
