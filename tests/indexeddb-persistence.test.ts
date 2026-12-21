@@ -698,6 +698,25 @@ test('restored pending queue is held for Admin review and an empty recovery queu
 });
 
 
+test('legacy backup restore preserves and holds an existing pending queue for Admin review', async () => {
+  await idbClearQueue();
+  await idbDeleteMetaValue('recovery_queue_hold');
+  const state = { counters: { bill: 904 } } as unknown as POSState;
+  const existingQueue = [{
+    id: 'sale:legacy-restore-existing-queue',
+    ts: '2026-12-21T15:10:00.000Z',
+    type: 'sale_create' as const,
+    payload: JSON.stringify({ saleId: 'legacy-restore-existing-queue', cloudScope: { shopId: 'shop-a', userId: 'user-a' } }),
+  }];
+  assert.equal(await idbEnqueue(existingQueue[0]), true);
+
+  // Legacy plaintext / Cloud backups have no queue field; preserve, but never auto-replay it.
+  assert.equal(await idbApplyRestoreSnapshot(state, undefined), true);
+  assert.deepEqual(await idbListQueue(), existingQueue);
+  assert.equal(await idbGetMetaValue('recovery_queue_hold'), true);
+  await idbClearQueue();
+});
+
 test('normalized Cloud catalog sync is blocked while recovered queue requires review', async () => {
   await idbPutMetaValue('recovery_queue_hold', true);
   try {
