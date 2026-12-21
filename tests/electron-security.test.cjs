@@ -61,7 +61,7 @@ test('Electron keeps the renderer sandboxed and isolated', () => {
 });
 
 test('privileged clipboard, external-open and exit IPC handlers reject untrusted frames', () => {
-  for (const channel of ['app:copy-text', 'app:open-external', 'app:exit', 'app:exit-ready']) {
+  for (const channel of ['app:copy-text', 'app:open-external', 'app:exit', 'app:exit-ready', 'backup:save-verified']) {
     const marker = `ipcMain.handle('${channel}'`;
     const start = mainSource.indexOf(marker);
     assert.notEqual(start, -1, `Missing IPC handler: ${channel}`);
@@ -73,6 +73,19 @@ test('privileged clipboard, external-open and exit IPC handlers reject untrusted
   }
 });
 
+
+
+test('verified backup IPC uses a native save dialog and verifies renderer requests', () => {
+  const marker = "ipcMain.handle('backup:save-verified'";
+  const start = mainSource.indexOf(marker);
+  assert.notEqual(start, -1);
+  const handler = mainSource.slice(start, start + 2200);
+  assert.match(handler, /isTrustedRenderer\\(event\\)/);
+  assert.match(handler, /dialog\\.showSaveDialog/);
+  assert.match(handler, /saveVerifiedFile\\(\\{targetPath:chosen\\.filePath,content\\}\\)/);
+  assert.match(handler, /Buffer\\.byteLength\\(content,'utf8'\\)/);
+  assert.match(handler, /kind!=='backup'&&kind!=='recovery-key'/);
+});
 
 test('private updater writes every streamed installer byte despite partial file writes', async () => {
   const source = Buffer.from('nexfix-installer-bytes');
