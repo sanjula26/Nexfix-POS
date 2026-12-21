@@ -81,9 +81,9 @@ test('verified backup IPC uses a native save dialog and verifies renderer reques
   assert.notEqual(start, -1);
   const handler = mainSource.slice(start, start + 2200);
   assert.match(handler, /isTrustedRenderer\(event\)/);
-  assert.match(handler, /dialog\\.showSaveDialog/);
+  assert.match(handler, /dialog\.showSaveDialog/);
   assert.match(handler, /saveVerifiedFile\(\{targetPath:chosen\.filePath,content\}\)/);
-  assert.match(handler, /Buffer\\.byteLength\\(content,'utf8'\\)/);
+  assert.match(handler, /Buffer\.byteLength\(content,'utf8'\)/);
   assert.match(handler, /kind!=='backup'&&kind!=='recovery-key'/);
 });
 
@@ -215,7 +215,7 @@ test('Crystal bridge IPC handlers reject untrusted renderers and do not expose a
     assert.notEqual(start, -1, 'Missing Crystal IPC handler: ' + channel);
     assert.match(mainSource.slice(start, start + 500), /isTrustedRenderer\(event\)/);
   }
-  assert.match(mainSource, /dialog\.showSaveDialog/);
+  assert.match(handler, /dialog\.showSaveDialog/);
   assert.match(crystalHelperSource, /CrystalReportViewer/);
   assert.match(crystalHelperSource, /ExportToDisk/);
   assert.match(crystalHelperSource, /Application\.Run\(form\)/);
