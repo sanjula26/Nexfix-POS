@@ -55,7 +55,6 @@ function validateBusinessPayload(type: string, payloadText: string, expectedClou
     throw new Error('Recovery queue contains a malformed original Cloud identity.');
   }
   const scopeShopId = scope && isRecord(scope) && typeof scope.shopId === 'string' ? scope.shopId.trim() : '';
-  const scopeUserId = scope && isRecord(scope) && typeof scope.userId === 'string' ? scope.userId.trim() : '';
   if (scopeShopId && expectedCloudShopId && scopeShopId !== expectedCloudShopId) {
     throw new Error('Recovery queue contains an operation from a different Cloud shop. Restore was cancelled.');
   }
