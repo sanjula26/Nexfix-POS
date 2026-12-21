@@ -182,8 +182,9 @@ export function countUnscopedBusinessQueueOperations(queue: QueueOp[]): number {
   ]);
   return queue.filter(operation => {
     if (!businessTypes.has(operation.type)) return false;
+    if (!('payload' in operation) || typeof operation.payload !== 'string') return true;
     try {
-      const payload = JSON.parse(operation.payload || '') as { cloudScope?: { shopId?: string; userId?: string } };
+      const payload = JSON.parse(operation.payload) as { cloudScope?: { shopId?: string; userId?: string } };
       return !payload.cloudScope?.shopId?.trim() || !payload.cloudScope?.userId?.trim();
     } catch {
       return true;
