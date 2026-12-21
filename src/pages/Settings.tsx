@@ -863,7 +863,7 @@ export default function Settings() {
       }
 
       if (importedRecoveryKey && importedRecoveryKey !== previousRecoveryKey) {
-        await idbSetMetaStrict({ recoveryKeyExportedAt: undefined, recoveryKeyExportedShopId: undefined });
+        await idbSetMetaStrict({ recoveryKeyExportedAt: undefined, recoveryKeyExportedShopId: undefined, recoveryKeyExportedHash: undefined });
         await refreshBackupMeta();
       }
       if (importedRecoveryKey) setRecoveryKeyReady(true);
@@ -1537,6 +1537,7 @@ export default function Settings() {
                   await idbSetMetaStrict({
                     recoveryKeyExportedAt: new Date().toISOString(),
                     recoveryKeyExportedShopId: recoveryScope,
+                    recoveryKeyExportedHash: await sha256Hex(key),
                   });
                   await refreshBackupMeta();
                   setRecoveryKeyMsg('RECOVERY_KEY.txt saved and verified. Store it separately from the encrypted backup and outside this PC.');
