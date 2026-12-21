@@ -723,7 +723,7 @@ export default function AppLayout() {
 
       const afterRetrySnapshot = await flushLocalPersistence();
       const afterRetryQueue = await idbListQueue();
-      if (!afterRetrySnapshot || afterRetrySnapshot !== retrySnapshot || afterRetryQueue.length > 0) {
+      if (!afterRetrySnapshot || JSON.stringify(afterRetrySnapshot) !== JSON.stringify(retrySnapshot) || afterRetryQueue.length > 0) {
         pendingCloud = true;
         pendingDrive = true;
         lastError = 'POS data or pending operations changed during backup retry. Both online backups remain pending.';
