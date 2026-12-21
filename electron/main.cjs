@@ -802,7 +802,12 @@ function readConfiguredSafeExitBackupFolder() {
 }
 
 function safeExitFolderInfo(folderPath) {
-  const available = Boolean(folderPath && fs.existsSync(folderPath) && fs.statSync(folderPath).isDirectory());
+  let available = false;
+  try {
+    available = Boolean(folderPath && fs.existsSync(folderPath) && fs.statSync(folderPath).isDirectory());
+  } catch {
+    available = false;
+  }
   const appDataRoot = path.parse(path.resolve(app.getPath('userData'))).root.toLowerCase();
   const folderRoot = folderPath ? path.parse(path.resolve(folderPath)).root.toLowerCase() : '';
   return { folderPath: folderPath || null, available, sameVolume: available ? folderRoot === appDataRoot : null };
@@ -834,7 +839,7 @@ ipcMain.handle('safe-exit:save-verified', (event, payload) => {
   if (!isTrustedRenderer(event)) return { ok: false, error: 'Untrusted renderer' };
   const fileName = typeof payload?.fileName === 'string' ? payload.fileName : '';
   const content = typeof payload?.content === 'string' ? payload.content : '';
-  if (!/^[A-Za-z0-9._-]{1,120}\\.json$/i.test(fileName) || fileName.includes('..')) {
+  if (!/^[A-Za-z0-9._-]{1,120}\.json$/i.test(fileName) || fileName.includes('..')) {
     return { ok: false, error: 'Invalid recovery file name.' };
   }
   if (!content || Buffer.byteLength(content, 'utf8') > 256 * 1024 * 1024) {
