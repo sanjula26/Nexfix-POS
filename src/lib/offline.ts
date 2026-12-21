@@ -7,6 +7,7 @@ import { acknowledgeCloudRecordQueue, isCloudRecordReplayScopeValid, markCloudRe
 import { getMachineIdentity } from './machine';
 import { getClientTimeZone, DEFAULT_BUSINESS_TIMEZONE } from './utils';
 import { createNormalizedCatalogSyncCache } from './cloudSyncFingerprint';
+import { getMissingOfflineSaleQueueIds } from './offlineQueueReconciliation';
 import { completeSaleAtomic, addInventoryUnitsAtomic, deleteInventoryUnitAtomic, adjustBranchStockAtomic, resolveCloudSalesmanId, registerTradeInAtomic, processSaleReturnAtomic, resolveSaleReturnLines, syncStateSnapshot, downloadStateSnapshot, ensureCloudShop, syncNormalizedCatalog, requestSaleReversal, approveSaleReversal, rejectSaleReversal, receivePurchaseAtomic, processRepairDeliveryAtomic } from './cloudSync';
 
 export type Connectivity = 'online' | 'offline' | 'unknown';
@@ -26,16 +27,11 @@ export async function queueWrite(note?:string, options:{enqueueSnapshot?:boolean
   }
   const state=await idbLoadState();
   if(!state) return;
-  const existingSaleIds=new Set(
-    (await idbListQueue())
-      .filter(op=>op.type==='sale_create')
-      .map(op=>op.id.slice('sale:'.length)),
-  );
+  const missingSaleIds=new Set(getMissingOfflineSaleQueueIds(state,await idbListQueue()));
   for(const sale of state.sales){
     // Only replay sales explicitly created offline. Historical/server-confirmed
     // receipts must never be re-attributed to whichever Cloud shop is signed in now.
-    if(sale.timeSource !== 'offline_device_unverified') continue;
-    if(existingSaleIds.has(sale.id)) continue;
+    if(!missingSaleIds.has(sale.id)) continue;
     const payload={
       cloudScope: getCloudActivityScope() || undefined,
       saleId:sale.id,
