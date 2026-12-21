@@ -141,6 +141,7 @@ export function flushSyncQueue(allowRecoveredResume = false):Promise<{flushed:nu
     }
     let flushed=0;
     let blockedLegacyCloudRecord = false;
+    let blockedUnsafeInventoryDelete = false;
     const acknowledged:string[]=[];
     const state=await idbLoadState();
     const catalogSyncCache = createNormalizedCatalogSyncCache<Awaited<ReturnType<typeof syncNormalizedCatalog>>>();
@@ -157,23 +158,10 @@ export function flushSyncQueue(allowRecoveredResume = false):Promise<{flushed:nu
 
     for(const op of ops){
       if(op.type==='inventory_unit_delete'){
-        try{
-          const parsed=JSON.parse(op.payload) as {shopId?:string;branchId:string;deviceId:string;unit:InventoryUnit;operationId:string;cloudScope?:{shopId?:string;userId?:string}};
-          const shop=await ensureCloudShop('Nexfix Shop');
-          if(!shop.ok || !shop.shopId) break; if(!isCurrentQueuedCloudScopeValid(parsed.cloudScope,shop)) break;
-          if(state){
-            const catalog=await syncCatalogOnce({...state,units:[]},shop.shopId);
-            if(!catalog.ok) break;
-          }
-          if(!isCurrentQueuedCloudScopeValid(parsed.cloudScope,shop)) break;
-          const restored=await addInventoryUnitsAtomic({shopId:shop.shopId,branchId:parsed.branchId,deviceId:parsed.deviceId,units:[parsed.unit]});
-          if(!restored.ok) break;
-          if(!isCurrentQueuedCloudScopeValid(parsed.cloudScope,shop)) break;
-          const deleted=await deleteInventoryUnitAtomic({shopId:shop.shopId,branchId:parsed.branchId,deviceId:parsed.deviceId,unitId:parsed.unit.id});
-          if(!deleted.ok) break;
-          acknowledged.push(op.id); flushed++;
-          continue;
-        }catch{break;}
+        // This operation currently requires two separate Cloud RPCs (re-add then delete).
+        // A crash between them can resurrect a unit, so never replay it automatically.
+        blockedUnsafeInventoryDelete = true;
+        break;
       }
       if(op.type==='inventory_units_add'){
         try{
@@ -479,6 +467,9 @@ export function flushSyncQueue(allowRecoveredResume = false):Promise<{flushed:nu
       if (typeof window !== 'undefined') window.setTimeout(() => window.alert(
         'Nexfix POS: A pending Cloud operation has no saved original Cloud shop and user identity. It was kept safely on this PC and was NOT sent to the currently signed-in shop. Sign in to the original Cloud account or contact support to review the pending record.'
       ), 0);
+      return { flushed, pending: remaining.length, synced: false, conflict: true };
+    }
+    if (blockedUnsafeInventoryDelete) {
       return { flushed, pending: remaining.length, synced: false, conflict: true };
     }
     const latestState=await idbLoadState();
