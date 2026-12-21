@@ -168,6 +168,7 @@ export function flushSyncQueue(allowRecoveredResume = false):Promise<{flushed:nu
           // the delete but lost its local acknowledgement, "not found" is already
           // the desired state; never recreate the unit during a retry.
           if(state){
+            if(!isCurrentQueuedCloudScopeValid(parsed.cloudScope,shop)) break;
             const catalog=await syncCatalogOnce({...state,units:[]},shop.shopId);
             if(!catalog.ok) break;
           }
