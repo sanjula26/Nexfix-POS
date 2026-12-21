@@ -676,6 +676,7 @@ export default function AppLayout() {
           const auth = await supabase.auth.getSession();
           if (!auth.error && auth.data.session && getCloudShopId()) {
             const sync = await flushCloudSyncForExit(retrySnapshot);
+            if (getCloudShopId() !== pending.cloudShopId) throw new Error('Cloud shop changed during retry. The pending backup remains paused to prevent cross-shop upload.');
             const queue = await idbListQueue();
             if (sync.status === 'synced' && sync.pending === 0 && queue.length === 0) pendingCloud = false;
             else lastError = sync.lastError || 'Cloud has not confirmed the pending offline-exit backup yet.';
@@ -691,6 +692,7 @@ export default function AppLayout() {
         && getLocalShopId() === pending.shopId && hasRecoveryKey(pending.shopId)) {
         try {
           const drive = await downloadBackup(retrySnapshot, 'auto', { download: false, cloud: true });
+          if (getLocalShopId() !== pending.shopId) throw new Error('Drive shop identity changed during retry. The pending backup remains paused.');
           if (drive.cloud) pendingDrive = false;
           else lastError = [lastError, drive.error || 'Google Drive has not confirmed the pending offline-exit backup yet.'].filter(Boolean).join(' | ');
         } catch (error) {
@@ -704,6 +706,12 @@ export default function AppLayout() {
         pendingCloud = true;
         pendingDrive = true;
         lastError = 'POS data or pending operations changed during backup retry. Both online backups remain pending.';
+      }
+      if (pendingCloud && pending.cloudShopId && getCloudShopId() !== pending.cloudShopId) {
+        lastError = 'Cloud shop changed during retry. Cloud backup remains pending for the original shop.';
+      }
+      if (pendingDrive && getLocalShopId() !== pending.shopId) {
+        lastError = [lastError, 'Drive shop identity changed; switch back to the original shop before retrying.'].filter(Boolean).join(' | ');
       }
 
       if (!pendingCloud && !pendingDrive) {
@@ -771,6 +779,7 @@ export default function AppLayout() {
           if (!ready) throw new Error('POS data is still loading from local storage. Wait until the POS is ready, then retry Exit.');
           const online = typeof navigator !== 'undefined' && navigator.onLine;
           const shopId = getLocalShopId();
+          const cloudShopIdAtStart = getCloudShopId();
           const recoveryKeyAvailable = Boolean(shopId && hasRecoveryKey(shopId));
           const recoveryMeta = await idbGetMeta();
           const activeRecoveryKey = shopId ? getRecoveryKey(shopId) : null;
@@ -793,30 +802,35 @@ export default function AppLayout() {
           let exitSnapshot: typeof state | null = null;
           let driveSnapshot: typeof state | null = null;
 
-          if (online && supabase) {
+          if (online && supabase && cloudShopIdAtStart) {
             try {
               const auth = await supabase.auth.getSession();
-              if (!auth.error && auth.data.session && getCloudShopId()) {
+              if (!auth.error && auth.data.session && getCloudShopId() === cloudShopIdAtStart) {
                 exitSnapshot = await syncStableExitSnapshot(
                   flushLocalPersistence,
                   snapshot => flushCloudSyncForExit(snapshot),
                 );
+                if (getCloudShopId() !== cloudShopIdAtStart) throw new Error('Cloud shop changed during Safe Exit. Cloud confirmation is not valid for the original shop.');
                 cloudConfirmed = true;
                 cloudFailure = '';
               } else if (auth.error) cloudFailure = auth.error.message || 'Cloud session could not be verified.';
+              else cloudFailure = 'Original Cloud shop identity is not selected or changed during Safe Exit.';
             } catch (error) {
               cloudFailure = error instanceof Error ? error.message : 'Cloud sync could not be confirmed.';
             }
           } else if (!supabase) cloudFailure = 'Cloud service is not configured.';
+          else if (online && !cloudShopIdAtStart) cloudFailure = 'Original Cloud shop identity is unavailable.';
 
           if (online && isGoogleSyncEnabled() && getGoogleScriptUrl() && shopId && recoveryKeyAvailable) {
             try {
+              if (getLocalShopId() !== shopId) throw new Error('Drive shop identity changed during Safe Exit. Switch back to the original shop before retrying.');
               const stateForDrive = exitSnapshot || await flushLocalPersistence();
               if (!stateForDrive) throw new Error('Latest POS state could not be saved locally before Google Drive backup.');
               driveSnapshot = stateForDrive;
               const backupStartedAt = Date.now();
               const drive = await downloadBackup(stateForDrive, 'auto', { download: false, cloud: true });
               if (!drive.cloud) throw new Error(drive.error || 'Google Drive did not confirm the encrypted backup.');
+              if (getLocalShopId() !== shopId) throw new Error('Drive shop identity changed during upload. The confirmation is not valid for the original shop.');
               const meta = await idbGetMeta();
               const confirmedAt = Date.parse(meta.lastAutoBackupAt || '');
               if (!Number.isFinite(confirmedAt) || confirmedAt < backupStartedAt - 5000) {
@@ -830,6 +844,14 @@ export default function AppLayout() {
           } else if (!online) driveFailure = 'Internet connection is offline.';
           else if (!recoveryKeyAvailable) driveFailure = 'The shop Recovery Key is unavailable.';
 
+          if (cloudConfirmed && getCloudShopId() !== cloudShopIdAtStart) {
+            cloudConfirmed = false;
+            cloudFailure = 'Cloud shop identity changed during backup; retry is required for the original shop.';
+          }
+          if (driveConfirmed && getLocalShopId() !== shopId) {
+            driveConfirmed = false;
+            driveFailure = 'Drive shop identity changed during backup; retry is required for the original shop.';
+          }
           const latestStateBeforeDecision = await flushLocalPersistence();
           const queueBeforeDecision = await idbListQueue();
           if (!latestStateBeforeDecision) throw new Error('The latest POS state could not be verified before Safe Exit.');
@@ -894,6 +916,7 @@ export default function AppLayout() {
               throw new Error('POS data or sync queue changed during offline-exit preparation. Keep the POS open and retry.');
             }
 
+            if (getLocalShopId() !== shopId) throw new Error('Shop Backup ID changed before local recovery save. Reconnect the original shop and retry.');
             const localBackup = await downloadBackup(latestState, 'manual', {
               download: true,
               cloud: false,
@@ -904,6 +927,7 @@ export default function AppLayout() {
               throw new Error(localBackup.error || 'Verified encrypted local recovery backup was not saved. POS remains open.');
             }
 
+            if (getLocalShopId() !== shopId) throw new Error('Shop Backup ID changed while saving the local recovery file. The file cannot be confirmed for the original shop.');
             const afterSaveState = await flushLocalPersistence();
             const afterSaveQueue = await idbListQueue();
             if (!afterSaveState || JSON.stringify(afterSaveState) !== JSON.stringify(latestState)
@@ -919,7 +943,7 @@ export default function AppLayout() {
                 fileName: localBackup.fileName,
                 sha256: localBackup.sha256,
                 shopId,
-                cloudShopId: getCloudShopId() || undefined,
+                cloudShopId: cloudShopIdAtStart || undefined,
                 pendingCloud: !cloudConfirmed,
                 pendingDrive: !driveConfirmed,
                 pendingQueueCount: localQueue.length,
