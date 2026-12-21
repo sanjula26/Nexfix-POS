@@ -1875,4 +1875,5 @@ test('deferred Google Drive uploads are pinned to the original Drive shop partit
   assert.match(backup, /backupStateToGoogle\(state, kind, expectedShopId\)/);
   assert.match(appLayout, /expectedShopId: pending\.shopId/);
   assert.match(appLayout, /expectedShopId: shopId/);
+  assert.match(appLayout, /JSON\.stringify\(afterRetrySnapshot\) !== JSON\.stringify\(retrySnapshot\)/);
 });
