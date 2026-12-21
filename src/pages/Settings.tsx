@@ -992,6 +992,7 @@ export default function Settings() {
       const removed = await idbAcknowledgeQueue([op.id]);
       if (!removed) throw new Error('Could not remove the quarantined operation. It remains pending.');
       pushAudit('RECOVERY_QUEUE_MANUAL_RECONCILE', 'Recovery Queue', `Admin manually reconciled quarantined ${op.type} operation ${op.id}; verify the corresponding Cloud tracked-unit record separately.`);
+      await queueWrite('recovery_queue_manual_reconcile');
       const remaining = await idbListQueue();
       setRecoveredQueueItems(remaining);
       setRecoveredQueueCount(remaining.length);
