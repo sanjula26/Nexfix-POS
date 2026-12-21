@@ -397,6 +397,7 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
   stateRef.current = state;
   const previousBackupStateRef = useRef(state);
   const persistTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const manualBackupLockRef = useRef(false);
   /** Blocks accidental signOut for a few seconds after successful login (boot/effect race). */
   const loginAtRef = useRef(0);
   const stockAdjustmentLockRef = useRef(false);
@@ -4202,7 +4203,12 @@ const deletePurchase = useCallback((id: string) => {
       pushAudit('DENIED', 'Settings', 'Blocked manual backup without export permission');
       return { ok: false, error: 'Backup export permission is required.' };
     }
+    if (manualBackupLockRef.current) return { ok: false, error: 'A manual backup is already running.' };
     if (!(await confirmSensitiveAdmin('full local backup export'))) return { ok: false, error: 'Backup export cancelled.' };
+    manualBackupLockRef.current = true;
+    const root = typeof document !== 'undefined' ? document.documentElement : null;
+    const wasInert = root?.inert === true;
+    if (root) root.inert = true;
     try {
       const snapshot = stateRef.current;
       if (!idbAvailable()) {
@@ -4214,6 +4220,9 @@ const deletePurchase = useCallback((id: string) => {
       if (!recoveryQueue) {
         throw new Error('The latest POS data and pending queue could not be durably captured together. Manual backup was stopped.');
       }
+      if (stateRef.current !== snapshot) {
+        throw new Error('POS data changed while the recovery snapshot was being captured. No backup file was created; retry after changes stop.');
+      }
       const result = await downloadBackup(snapshot, 'manual', { download: true, cloud: false, recoveryQueue });
       const meta = await idbGetMeta();
       setBackupMeta(meta);
@@ -4222,12 +4231,20 @@ const deletePurchase = useCallback((id: string) => {
         pushAudit('DENIED', 'Settings', 'Manual backup download failed');
         return { ok: false, error };
       }
+      if (stateRef.current !== snapshot) {
+        const warning = 'A verified encrypted recovery file was saved, but POS data changed while export was running. It may not include the latest changes. Run Export backup again after activity stops.';
+        pushAudit('BACKUP-WARNING', 'Settings', 'Manual backup verified, but POS changed during export');
+        return { ok: false, error: warning };
+      }
       pushAudit('BACKUP', 'Settings', 'Encrypted manual backup saved and verified');
       return { ok: true };
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Backup download failed.';
       pushAudit('DENIED', 'Settings', 'Manual backup download failed');
       return { ok: false, error: message };
+    } finally {
+      if (root) root.inert = wasInert;
+      manualBackupLockRef.current = false;
     }
   }, [state, pushAudit, user, can, confirmSensitiveAdmin]);
 
