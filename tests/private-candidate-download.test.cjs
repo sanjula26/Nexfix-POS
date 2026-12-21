@@ -76,7 +76,13 @@ test('candidate workflow is manual, explicitly confirmed, allowlisted, and write
   assert.match(workflow, /metadata\.json/);
   assert.match(workflow, /installerSha512/);
   assert.match(workflow, /head-object/);
-  assert.match(workflow, /refusing to overwrite an immutable candidate/i);
+  assert.match(workflow, /Existing immutable candidate/);
+  assert.match(workflow, /Existing candidate installer failed size\/SHA-512 verification/);
+  assert.match(workflow, /Reusing it; no R2 object was overwritten/);
+  assert.match(workflow, /Get-FileHash -Algorithm SHA512 -Path \$verifyInstaller/);
+  assert.match(workflow, /BUILD_VERSION = "\$base-candidate\.\$shortSha"/);
+  assert.match(workflow, /VITE_APP_VERSION = "\$base-candidate\.\$shortSha"/);
+  assert.doesNotMatch(workflow, /github\.run_number/);
   assert.doesNotMatch(workflow, /SUPABASE_SERVICE_ROLE_KEY/);
   assert.doesNotMatch(workflow, /publish_desktop_release|desktop_releases/);
   assert.doesNotMatch(workflow, /win32\/latest|retain-private-r2-installers|git tag|gh release/);
