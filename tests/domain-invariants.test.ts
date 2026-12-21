@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
-import { findUnsafeCloudRecordQueueEntry } from '../src/lib/cloudQueueSafety.ts';
+import { findUnsafeCloudRecordQueueEntry, isAlreadyAbsentInventoryUnitError } from '../src/lib/cloudQueueSafety.ts';
 import { canScheduleCloudSnapshot } from '../src/lib/cloudSnapshotAccess.ts';
 import type { POSState } from '../src/lib/types.ts';
 import { parseGrnUnitIdentifiers, serializeGrnUnitIdentifiers } from '../src/lib/grnUnitText.ts';
@@ -123,7 +123,6 @@ test('offline replay re-verifies the queued Cloud scope after resolving the shop
       `${type} must re-check identity before ${write}`);
   };
   for (const [type, write] of [
-    ['inventory_unit_delete', 'addInventoryUnitsAtomic('],
     ['inventory_unit_delete', 'deleteInventoryUnitAtomic('],
     ['inventory_units_add', 'addInventoryUnitsAtomic('],
     ['branch_stock_adjustment', 'adjustBranchStockAtomic('],
@@ -135,6 +134,27 @@ test('offline replay re-verifies the queued Cloud scope after resolving the shop
     ['return_create', 'resolveSaleReturnLines('],
     ['return_create', 'processSaleReturnAtomic('],
   ] as const) assertGuardBefore(type, write);
+});
+
+test('tracked-unit delete replay never recreates a unit and reconciles catalog after deletion', () => {
+  const start = offlineSource.indexOf("if(op.type==='inventory_unit_delete')");
+  const next = offlineSource.indexOf("if(op.type==='inventory_units_add')", start + 1);
+  const body = offlineSource.slice(start, next < 0 ? undefined : next);
+  const deleteIndex = body.indexOf('deleteInventoryUnitAtomic(');
+  const catalogIndex = body.indexOf('syncCatalogOnce({...state,units:[]},shop.shopId)');
+  assert.ok(deleteIndex >= 0 && catalogIndex > deleteIndex,
+    'delete must happen before catalog/stock reconciliation');
+  assert.equal(body.includes('addInventoryUnitsAtomic('), false,
+    'retrying a delete must never recreate the tracked unit');
+  assert.ok(body.includes('isAlreadyAbsentInventoryUnitError(deleted.error)'),
+    'an already-absent unit must be acknowledged as the desired delete state');
+});
+
+test('only the exact missing-unit response is treated as an already-applied delete', () => {
+  assert.equal(isAlreadyAbsentInventoryUnitError('Inventory unit was not found in this shop'), true);
+  assert.equal(isAlreadyAbsentInventoryUnitError('Cannot delete a unit from another branch'), false);
+  assert.equal(isAlreadyAbsentInventoryUnitError('permission denied'), false);
+  assert.equal(isAlreadyAbsentInventoryUnitError(undefined), false);
 });
 
 test('all queued Cloud mutations require the original shop and user scope before replay', () => {
