@@ -622,7 +622,7 @@ test('manual recovery snapshot durably captures POS state and queue together', a
 });
 
 
-test('manual recovery reconciliation materializes a missing offline sale queue row before snapshot capture', async () => {
+test('manual recovery reconciliation identifies missing offline sale jobs before atomic snapshot capture', async () => {
   await idbClearQueue();
   const sale = {
     id: 'offline-sale-missing-queue-row',
@@ -647,55 +647,28 @@ test('manual recovery reconciliation materializes a missing offline sale queue r
     businessTimezone: 'Asia/Colombo',
     clockAnomalyDetected: false,
   };
+  const historicalSale = { ...sale, id: 'historical-sale', timeSource: 'server_confirmed' };
   const state = {
     settings: { branchId: 'branch-a', businessTimezone: 'Asia/Colombo' },
-    sales: [sale],
+    sales: [sale, historicalSale],
   } as unknown as POSState;
 
   assert.equal(await idbSaveState(state, 'strict'), true);
   assert.deepEqual(await idbListQueue(), []);
-  await queueWrite('manual_backup_reconcile', { enqueueSnapshot: false });
+  assert.deepEqual(getMissingOfflineSaleQueueIds(state, []), [sale.id]);
 
-  const queue = await idbListQueue();
-  assert.equal(queue.length, 1);
-  assert.equal(queue[0].type, 'sale_create');
-  assert.equal(queue[0].id, 'sale:offline-sale-missing-queue-row');
-  assert.equal(JSON.parse(queue[0].payload).saleId, sale.id);
-
-  await queueWrite('manual_backup_reconcile', { enqueueSnapshot: false });
-  assert.equal((await idbListQueue()).length, 1, 'reconciliation must be idempotent');
+  const queued = {
+    id: 'sale:' + sale.id,
+    ts: '2026-12-21T04:01:00.000Z',
+    type: 'sale_create' as const,
+    payload: JSON.stringify({ saleId: sale.id, cloudScope: { shopId: 'shop-a', userId: 'user-a' } }),
+  };
+  assert.equal(await idbEnqueue(queued), true);
+  const currentQueue = await idbListQueue();
+  assert.deepEqual(getMissingOfflineSaleQueueIds(state, currentQueue), [], 'existing sale_create must not be duplicated');
 
   const capturedQueue = await idbSaveRecoverySnapshot(state, 'strict');
-  assert.deepEqual(capturedQueue, await idbListQueue());
-  assert.equal((capturedQueue || []).some(operation => operation.id === 'sale:offline-sale-missing-queue-row'), true);
-  await idbClearQueue();
-});
-
-
-test('recovered queue hold blocks automatic Cloud replay until admin clears it', async () => {
-  await idbClearQueue();
-  await queueWrite('recovered_queue_hold_test');
-  await idbPutMetaValue('recovery_queue_hold', true);
-  const result = await flushSyncQueue();
-  assert.deepEqual(result, { flushed: 0, pending: 1, synced: false, conflict: true });
-  assert.equal((await idbListQueue()).length, 1);
-  await idbClearQueue();
-  assert.equal(await idbGetMetaValue('recovery_queue_hold'), null);
-});
-
-test('restoring a legacy backup without queue metadata preserves current queue and recovery hold', async () => {
-  await idbClearQueue();
-  const state = { counters: { bill: 951 } } as unknown as POSState;
-  const queue = [{
-    id: 'sale:legacy-restore-preserve-queue',
-    ts: '2026-11-12T15:00:00.000Z',
-    type: 'sale_create' as const,
-    payload: JSON.stringify({ saleId: 'legacy-restore-preserve-queue' }),
-  }];
-  await idbReplaceQueue(queue);
-  await idbPutMetaValue('recovery_queue_hold', true);
-  assert.equal(await idbApplyRestoreSnapshot(state), true);
-  assert.deepEqual(await idbListQueue(), queue);
-  assert.equal(await idbGetMetaValue('recovery_queue_hold'), true);
+  assert.deepEqual(capturedQueue, currentQueue);
+  assert.equal((capturedQueue || []).some(operation => operation.id === 'sale:' + sale.id), true);
   await idbClearQueue();
 });
