@@ -106,7 +106,7 @@ export async function downloadBackup(state: POSState, kind: 'manual' | 'auto' = 
         if (pendingBefore.length) {
           errorMessage = pendingCloudOperationMessage(pendingBefore.length);
         } else {
-          const result = await runCloudBackupSerialized(state, kind);
+          const result = await runCloudBackupSerialized(state, kind, options.expectedShopId);
           cloud = result.ok;
           if (!result.ok) {
             const rawError = result.error || 'Google Drive backup failed';
@@ -172,13 +172,14 @@ let cloudBackupQueue: Promise<void> = Promise.resolve();
 async function runCloudBackupSerialized(
   state: POSState,
   kind: 'manual' | 'auto',
+  expectedShopId?: string,
 ): Promise<{ ok: boolean; error?: string }> {
   const previous = cloudBackupQueue;
   let release!: () => void;
   cloudBackupQueue = new Promise<void>((resolve) => { release = resolve; });
   await previous;
   try {
-    return await backupStateToGoogle(state, kind, options.expectedShopId);
+    return await backupStateToGoogle(state, kind, expectedShopId);
   } finally {
     release();
   }
