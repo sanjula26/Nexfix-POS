@@ -23,7 +23,7 @@ export function buildBackupFilename(prefix = 'nexfix-backup'): string {
 
 export interface BackupOptions { download?: boolean; cloud?: boolean; recoveryQueue?: readonly QueueOp[]; }
 
-export interface BackupResult { local: boolean; cloud: boolean; verified?: boolean; size?: number; sha256?: string; pendingQueueCount?: number; warning?: string; error?: string; }
+export interface BackupResult { local: boolean; cloud: boolean; verified?: boolean; fileName?: string; size?: number; sha256?: string; pendingQueueCount?: number; warning?: string; error?: string; }
 
 function pendingCloudOperationMessage(count: number): string {
   return `Google Drive backup is waiting for ${count} pending Cloud operation(s). Keep this PC online and run Sync; the backup will retry after those operations are confirmed.`;
@@ -41,6 +41,7 @@ export async function downloadBackup(state: POSState, kind: 'manual' | 'auto' = 
   const exportedAt = new Date().toISOString();
   const payload: BackupEnvelope = { _meta: { app: 'Nexfix POS', version: 2, exportedAt, kind }, state };
   let verified = false;
+  let fileName: string | undefined;
   let size: number | undefined;
   let sha256: string | undefined;
   if (wantDownload) {
@@ -84,6 +85,7 @@ export async function downloadBackup(state: POSState, kind: 'manual' | 'auto' = 
       }
       local = true;
       verified = true;
+      fileName = saved.fileName || buildBackupFilename('nexfix-backup');
       size = saved.size;
       sha256 = saved.sha256;
       if (pendingQueueCount > 0) {
@@ -160,7 +162,7 @@ export async function downloadBackup(state: POSState, kind: 'manual' | 'auto' = 
       ...(cloud ? { lastCloudBackupAt: now, lastCloudBackupError: undefined } : (errorMessage ? { lastCloudBackupError: errorMessage } : {})),
     });
   }
-  return { local, cloud, ...(verified ? { verified, size, sha256 } : {}), ...(pendingQueueCount ? { pendingQueueCount } : {}), ...(warning ? { warning } : {}), ...(errorMessage ? { error: errorMessage } : {}) };
+  return { local, cloud, ...(verified ? { verified, fileName, size, sha256 } : {}), ...(pendingQueueCount ? { pendingQueueCount } : {}), ...(warning ? { warning } : {}), ...(errorMessage ? { error: errorMessage } : {}) };
 }
 
 type GoogleBackupReason = 'settings' | 'sale' | 'interval' | 'manual';
