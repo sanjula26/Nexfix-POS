@@ -84,6 +84,20 @@ export async function idbLoadRestoreCheckpoint():Promise<POSState|null>{try{cons
 export async function idbLoadRestoreQueueCheckpoint():Promise<QueueOp[]|null|undefined>{try{const db=await getDB();const row=await idbReq<{key:string;value:QueueOp[]}|undefined>(db.transaction(STORE_STATE,'readonly').objectStore(STORE_STATE).get('restore_checkpoint_queue'));return Array.isArray(row?.value)?row.value:null;}catch{return undefined;}}
 export async function idbReplaceQueue(operations:readonly QueueOp[]):Promise<boolean>{try{const db=await getDB();const tx=db.transaction(STORE_QUEUE,'readwrite');const store=tx.objectStore(STORE_QUEUE);store.clear();for(const operation of operations)store.put(operation);await idbTransactionComplete(tx,'Offline queue restore failed');return true;}catch{return false;}}
 
+/** Persist one POS state and capture its durable queue from the same IndexedDB transaction. */
+export async function idbSaveRecoverySnapshot(state:POSState,durability:IDBTransactionDurability='strict'):Promise<QueueOp[]|null>{
+  try{
+    const db=await getDB();
+    const tx=db.transaction([STORE_STATE,STORE_QUEUE],'readwrite',{durability});
+    const complete=idbTransactionComplete(tx,'Recovery snapshot persistence failed');
+    tx.objectStore(STORE_STATE).put({key:'main',value:state,updatedAt:new Date().toISOString()});
+    const queueRequest=tx.objectStore(STORE_QUEUE).getAll();
+    const queue=await idbReq<QueueOp[]>(queueRequest);
+    await complete;
+    return (queue||[]).sort((a,b)=>a.ts.localeCompare(b.ts));
+  }catch{return null;}
+}
+
 /** Commit restored POS state, optional queue snapshot, and checkpoint cleanup in one IDB transaction. */
 export async function idbApplyRestoreSnapshot(state:POSState,queue?:readonly QueueOp[]):Promise<boolean>{
   try{
