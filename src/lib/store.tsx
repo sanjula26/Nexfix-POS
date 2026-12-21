@@ -177,7 +177,7 @@ interface StoreCtx {
   connectivity: Connectivity;
   ready: boolean; // false while IndexedDB is loading
   backupMeta: BackupMeta;
-  runManualBackup: () => Promise<{ ok: boolean; error?: string }>;
+  runManualBackup: () => Promise<{ ok: boolean; error?: string; warning?: string }>;
   refreshBackupMeta: () => Promise<void>;
   setAutoBackupHours: (hours: number) => Promise<void>;
   flushOfflineQueue: () => Promise<number>;
@@ -4197,14 +4197,30 @@ const deletePurchase = useCallback((id: string) => {
     scheduleGoogleBackup(() => stateRef.current, 'settings');
   }, [user, can, pushAudit]);
 
-  const runManualBackup = useCallback(async (): Promise<{ ok: boolean; error?: string }> => {
+  const flushLocalPersistence = useCallback(async (): Promise<POSState | null> => {
+    if (!ready || !idbAvailable()) return null;
+    if (persistTimer.current) clearTimeout(persistTimer.current);
+    persistTimer.current = null;
+    // Return the exact immutable snapshot that was durably committed. Exit
+    // orchestration rechecks this reference after Cloud/Drive work so a state
+    // change during a long upload cannot be mistaken for a backed-up snapshot.
+    const snapshot = stateRef.current;
+    try { return await persistState(snapshot, true) ? snapshot : null; } catch { return null; }
+  }, [ready]);
+
+  const runManualBackup = useCallback(async (): Promise<{ ok: boolean; error?: string; warning?: string }> => {
     if (!user || !can('act:export')) {
       pushAudit('DENIED', 'Settings', 'Blocked manual backup without export permission');
       return { ok: false, error: 'Backup export permission is required.' };
     }
     if (!(await confirmSensitiveAdmin('full local backup export'))) return { ok: false, error: 'Backup export cancelled.' };
     try {
-      const result = await downloadBackup(stateRef.current, 'manual', { download: true, cloud: false });
+      const snapshot = await flushLocalPersistence();
+      if (!snapshot) {
+        pushAudit('DENIED', 'Settings', 'Manual backup stopped because strict IndexedDB persistence was not confirmed');
+        return { ok: false, error: 'The latest POS data could not be saved and verified in IndexedDB. No backup file was created; keep the POS open and retry.' };
+      }
+      const result = await downloadBackup(snapshot, 'manual', { download: true, cloud: false });
       const meta = await idbGetMeta();
       setBackupMeta(meta);
       if (!result.local) {
@@ -4212,14 +4228,14 @@ const deletePurchase = useCallback((id: string) => {
         pushAudit('DENIED', 'Settings', 'Manual backup download failed');
         return { ok: false, error };
       }
-      pushAudit('BACKUP', 'Settings', 'Manual backup downloaded');
-      return { ok: true };
+      pushAudit('BACKUP', 'Settings', result.pendingQueueCount ? `Manual encrypted backup verified; ${result.pendingQueueCount} pending Cloud operation(s) were not included` : 'Manual encrypted backup saved and verified');
+      return { ok: true, ...(result.warning ? { warning: result.warning } : {}) };
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Backup download failed.';
       pushAudit('DENIED', 'Settings', 'Manual backup download failed');
       return { ok: false, error: message };
     }
-  }, [state, pushAudit, user, can, confirmSensitiveAdmin]);
+  }, [flushLocalPersistence, pushAudit, user, can, confirmSensitiveAdmin]);
 
   const refreshBackupMeta = useCallback(async () => {
     const meta = await idbGetMeta();
@@ -4244,16 +4260,7 @@ const deletePurchase = useCallback((id: string) => {
     return flushed;
   }, [pushAudit]);
 
-  const flushLocalPersistence = useCallback(async (): Promise<POSState | null> => {
-    if (!ready || !idbAvailable()) return null;
-    if (persistTimer.current) clearTimeout(persistTimer.current);
-    persistTimer.current = null;
-    // Return the exact immutable snapshot that was durably committed. Exit
-    // orchestration rechecks this reference after Cloud/Drive work so a state
-    // change during a long upload cannot be mistaken for a backed-up snapshot.
-    const snapshot = stateRef.current;
-    try { return await persistState(snapshot, true) ? snapshot : null; } catch { return null; }
-  }, [ready]);
+
 
   const value: StoreCtx = {
     state, user, viewingAs, dark, toggleTheme, can,

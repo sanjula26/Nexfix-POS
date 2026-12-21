@@ -18,6 +18,12 @@ const mainSource = fs.readFileSync(
   path.join(__dirname, '..', 'electron', 'main.cjs'),
   'utf8',
 );
+
+const backupSource = fs.readFileSync(
+  path.join(__dirname, '..', 'src', 'lib', 'backup.ts'),
+  'utf8',
+);
+
 const crystalHelperSource = fs.readFileSync(
   path.join(__dirname, '..', 'crystal-helper', 'Program.cs'),
   'utf8',
@@ -61,7 +67,7 @@ test('Electron keeps the renderer sandboxed and isolated', () => {
 });
 
 test('privileged clipboard, external-open and exit IPC handlers reject untrusted frames', () => {
-  for (const channel of ['app:copy-text', 'app:open-external', 'app:exit', 'app:exit-ready']) {
+  for (const channel of ['app:copy-text', 'app:open-external', 'app:exit', 'app:exit-ready', 'backup:save-verified']) {
     const marker = `ipcMain.handle('${channel}'`;
     const start = mainSource.indexOf(marker);
     assert.notEqual(start, -1, `Missing IPC handler: ${channel}`);
@@ -73,6 +79,36 @@ test('privileged clipboard, external-open and exit IPC handlers reject untrusted
   }
 });
 
+
+
+
+test('manual backup encrypts the POS state and verifies native file bytes before success', () => {
+  const start = backupSource.indexOf('if (wantDownload) {');
+  const end = backupSource.indexOf('if (wantCloud', start);
+  assert.ok(start >= 0 && end > start);
+  const localExport = backupSource.slice(start, end);
+  assert.ok(localExport.includes("encryptBackupState(state, shopId, 'manual', exportedAt)"));
+  assert.ok(localExport.includes('saveVerifiedBackupFile'));
+  assert.ok(localExport.includes('saved.sha256 !== expectedHash'));
+  assert.ok(localExport.includes('queueIncluded: false'));
+  assert.equal(localExport.includes('downloadFile('), false);
+
+  const metadata = backupSource.slice(backupSource.indexOf('const successful = local || cloud'));
+  assert.ok(metadata.includes('successful || (wantCloud && errorMessage)'));
+  assert.ok(metadata.includes('...(local ? { lastManualBackupAt: now } : {})'));
+});
+
+test('verified backup IPC uses a native save dialog and verifies renderer requests', () => {
+  const marker = "ipcMain.handle('backup:save-verified'";
+  const start = mainSource.indexOf(marker);
+  assert.notEqual(start, -1);
+  const handler = mainSource.slice(start, start + 2200);
+  assert.ok(handler.includes('isTrustedRenderer(event)'));
+  assert.ok(handler.includes('dialog.showSaveDialog'));
+  assert.ok(handler.includes('saveVerifiedFile({targetPath:chosen.filePath,content})'));
+  assert.ok(handler.includes("Buffer.byteLength(content,'utf8')"));
+  assert.ok(handler.includes("kind!=='backup'&&kind!=='recovery-key'"));
+});
 
 test('private updater writes every streamed installer byte despite partial file writes', async () => {
   const source = Buffer.from('nexfix-installer-bytes');
