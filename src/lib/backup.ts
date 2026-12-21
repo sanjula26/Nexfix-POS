@@ -10,7 +10,7 @@ import { dkey } from './utils';
 import { encryptBackupState } from './backupCrypto';
 import { saveVerifiedDesktopFile } from './desktopFile';
 import { backupStateToGoogle, getGoogleScriptUrl, getLocalShopId, isGoogleSyncEnabled } from './driveSync';
-import type { BackupEnvelope } from './backupValidation';
+import { validateBackup, type BackupEnvelope } from './backupValidation';
 import { isAutomaticBackupDue } from './backupSchedule';
 export { parseBackup, validateBackup, validateBackupForRestore, type BackupEnvelope } from './backupValidation';
 
@@ -46,10 +46,12 @@ export async function downloadBackup(state: POSState, kind: 'manual' | 'auto' = 
       if (!shopId) throw new Error('Shop Backup ID is not available. Manual backup was stopped.');
       if (!idbAvailable()) throw new Error('IndexedDB is not available. The full local recovery package could not be read.');
       const pendingQueue = await idbListQueue();
+      if (pendingQueue.length > 10000) throw new Error('Too many pending offline operations for one recovery package. Sync or review the queue first.');
       const recoveryPackage: BackupEnvelope = {
         ...payload,
         _recovery: { version: 1, queue: pendingQueue },
       };
+      if (!validateBackup(recoveryPackage)) throw new Error('The POS data or pending offline queue failed recovery-package validation. No backup file was created.');
       // Manual exports use the same shop-scoped AES-256-GCM Recovery Key as
       // Drive backups. Pending offline business operations are preserved with
       // their original IDs and Cloud scope so normal guarded sync can resume.
