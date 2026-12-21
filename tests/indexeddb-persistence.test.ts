@@ -707,3 +707,13 @@ test('normalized Cloud catalog sync is blocked while recovered queue requires re
     await idbDeleteMetaValue('recovery_queue_hold');
   }
 });
+
+
+test('restoring an empty recovery queue clears an old recovery hold', async () => {
+  await idbClearQueue();
+  await idbPutMetaValue('recovery_queue_hold', true);
+  const state = { counters: { bill: 961 } } as unknown as POSState;
+  assert.equal(await idbApplyRestoreSnapshot(state, []), true);
+  assert.equal(await idbGetMetaValue('recovery_queue_hold'), null);
+  assert.deepEqual(await idbListQueue(), []);
+});
