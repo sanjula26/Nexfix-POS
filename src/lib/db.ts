@@ -218,7 +218,15 @@ export async function idbDeleteQueue(id:string):Promise<void>{if(!id)return;try{
 export async function idbClearQueue():Promise<void>{const ops=await idbListQueue();await idbAcknowledgeQueue(ops.map(op=>op.id));if((await idbListQueue()).length===0)await idbDeleteMetaValue('recovery_queue_hold');}
 const DEFAULT_META:BackupMeta={autoBackupHours:24,backupCount:0};
 export async function idbGetMeta():Promise<BackupMeta>{try{const db=await getDB();const row=await idbReq<{key:string;value:BackupMeta}|undefined>(db.transaction(STORE_META,'readonly').objectStore(STORE_META).get('backup'));return{...DEFAULT_META,...(row?.value||{}),autoBackupHours:(row?.value?.autoBackupHours ?? 24) === 0 ? 0 : 24};}catch{return{...DEFAULT_META};}}
-export async function idbSetMeta(patch:Partial<BackupMeta>):Promise<BackupMeta>{const current=await idbGetMeta();const next={...current,...patch};try{const db=await getDB();const tx=db.transaction(STORE_META,'readwrite');tx.objectStore(STORE_META).put({key:'backup',value:next});await idbTransactionComplete(tx,'Backup metadata write failed');}catch{/* metadata is best-effort */}return next;}
+export async function idbSetMeta(patch: Partial<BackupMeta>): Promise<BackupMeta> {
+  try {
+    // Use one read/write transaction so concurrent best-effort and strict
+    // metadata patches cannot overwrite each other's fields.
+    return await idbSetMetaStrict(patch);
+  } catch {
+    return idbGetMeta();
+  }
+}
 
 /** Strict metadata write used by Safe Exit: failure must prevent closing the POS. */
 export async function idbSetMetaStrict(patch: Partial<BackupMeta>): Promise<BackupMeta> {
