@@ -777,6 +777,7 @@ ipcMain.handle('backup:save-verified',async(event,payload)=>{
     filters:[{name:kind==='recovery-key'?'Recovery Key text':'Encrypted POS backup',extensions:[extension]}],
   });
   if(chosen.canceled||!chosen.filePath)return {ok:false,canceled:true};
+  if(path.extname(chosen.filePath).toLowerCase()!=='.'+extension)return {ok:false,error:'Please save this file with a .'+extension+' extension'};
   try{
     const saved=await saveVerifiedFile({targetPath:chosen.filePath,content});
     if(saved.bytes!==Buffer.byteLength(content,'utf8'))throw new Error('Saved backup byte count verification failed.');
