@@ -862,6 +862,10 @@ export default function Settings() {
         rollbackImportedRecoveryKey(error);
       }
 
+      if (importedRecoveryKey && importedRecoveryKey !== previousRecoveryKey) {
+        await idbSetMetaStrict({ recoveryKeyExportedAt: undefined, recoveryKeyExportedShopId: undefined });
+        await refreshBackupMeta();
+      }
       if (importedRecoveryKey) setRecoveryKeyReady(true);
 
       // Bind a recovered PC to the imported shop only after the restore has
@@ -1042,6 +1046,10 @@ export default function Settings() {
         setDriveShopId(scope);
         setRecoveryScope(scope);
         setRecoveryScopeReady(true);
+      }
+      if (previousRecoveryKey !== keyMatch[1]) {
+        await idbSetMetaStrict({ recoveryKeyExportedAt: undefined, recoveryKeyExportedShopId: undefined });
+        await refreshBackupMeta();
       }
       setRecoveryKeyReady(true);
       setRecoveryKeyMsg(
@@ -1494,8 +1502,13 @@ export default function Settings() {
                   <input type="text" className="input flex-1 font-mono text-xs" value={recoveryKeyInput} onChange={e => { setRecoveryKeyInput(e.target.value.trim()); setRecoveryKeyMsg(''); }} placeholder="Paste the existing Recovery Key" maxLength={64} />
                   <button type="button" className="btn btn-primary shrink-0" disabled={!recoveryScope || !recoveryKeyInput} onClick={async () => {
                     if (!(await confirmSensitiveAdmin('Recovery Key reconnect'))) { setRecoveryKeyMsg('Administrator confirmation cancelled.'); return; }
+                    const previousKey = getRecoveryKey(recoveryScope);
                     const result = setRecoveryKey(recoveryKeyInput, recoveryScope);
                     if (!result.ok) { setRecoveryKeyMsg(result.error || 'Invalid Recovery Key'); return; }
+                    if (previousKey !== recoveryKeyInput) {
+                      await idbSetMetaStrict({ recoveryKeyExportedAt: undefined, recoveryKeyExportedShopId: undefined });
+                      await refreshBackupMeta();
+                    }
                     setRecoveryKeyInput('');
                     setRecoveryKeyReady(true);
                     setRecoveryKeyMsg('Recovery Key saved. Automatic encryption and restore are ready.');
