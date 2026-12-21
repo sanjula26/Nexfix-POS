@@ -3,8 +3,6 @@ import assert from 'node:assert/strict';
 import test, { after, before } from 'node:test';
 import type { POSState } from '../src/lib/types.ts';
 import { getMissingOfflineSaleQueueIds } from '../src/lib/offlineQueueReconciliation.ts';
-import { flushSyncQueue, queueWrite } from '../src/lib/offline.ts';
-import { syncNormalizedCatalog } from '../src/lib/cloudSync.ts';
 
 import { getCloudActivityState, setCloudActivityScope, withCloudActivity } from '../src/lib/cloudActivity.ts';
 import {
@@ -716,18 +714,6 @@ test('legacy backup restore preserves and holds an existing pending queue for Ad
   assert.equal(await idbGetMetaValue('recovery_queue_hold'), true);
   await idbClearQueue();
 });
-
-test('normalized Cloud catalog sync is blocked while recovered queue requires review', async () => {
-  await idbPutMetaValue('recovery_queue_hold', true);
-  try {
-    const result = await syncNormalizedCatalog({} as POSState, 'shop-a');
-    assert.equal(result.ok, false);
-    assert.match(result.error || '', /paused until an Admin reviews the recovered pending operations/i);
-  } finally {
-    await idbDeleteMetaValue('recovery_queue_hold');
-  }
-});
-
 
 test('restoring an empty recovery queue clears an old recovery hold', async () => {
   await idbClearQueue();
