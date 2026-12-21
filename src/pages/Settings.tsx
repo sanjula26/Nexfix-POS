@@ -11,7 +11,7 @@ import {
 } from '../lib/driveSync';
 import { clearRecoveryKey, decryptBackupEnvelope, getBackupSecurityMessage, getRecoveryKey, hasRecoveryKey, isEncryptedBackupEnvelope, setRecoveryKey, sha256Hex } from '../lib/backupCrypto';
 import { applyBackupRestore } from '../lib/restore';
-import { idbListQueue, type QueueOp } from '../lib/db';
+import { idbListQueue, idbSetMetaStrict, type QueueOp } from '../lib/db';
 import { countUnscopedBusinessQueueOperations, isRecoveryPackage, validateRecoveryPackage } from '../lib/recoveryPackage';
 import { downloadBackup } from '../lib/backup';
 import { queueWrite } from '../lib/offline';
@@ -922,6 +922,7 @@ export default function Settings() {
         setRecoveryScope(scope);
         setRecoveryScopeReady(true);
       }
+      await idbSetMetaStrict({ recoveryKeyExportedAt: new Date().toISOString() });
       setRecoveryKeyReady(true);
       setRecoveryKeyMsg(
         idMatch?.[1]
@@ -960,7 +961,8 @@ export default function Settings() {
       if (saved.ok !== true || saved.size !== expectedSize || saved.sha256 !== expectedHash) {
         throw new Error(saved.error || 'Recovery Key file did not pass read-back verification.');
       }
-      setRecoveryKeyMsg('RECOVERY_KEY.txt saved and SHA-256 verified. Keep it in a separate safe place from the backup.');
+      await idbSetMetaStrict({ recoveryKeyExportedAt: new Date().toISOString() });
+      setRecoveryKeyMsg('RECOVERY_KEY.txt saved and SHA-256 verified. Keep it in a separate safe place from the backup and outside this PC.');
     } catch (error) {
       setRecoveryKeyMsg(error instanceof Error ? error.message : 'Recovery Key export failed.');
     }
