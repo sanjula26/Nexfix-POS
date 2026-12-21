@@ -676,7 +676,7 @@ export default function AppLayout() {
       } else if (pendingCloud && supabase) {
         try {
           const auth = await supabase.auth.getSession();
-          if (!auth.error && auth.data.session && getCloudShopId()) {
+          if (!auth.error && auth.data.session && getCloudShopId() === pending.cloudShopId) {
             const sync = await flushCloudSyncForExit(retrySnapshot, pending.cloudShopId);
             if (getCloudShopId() !== pending.cloudShopId) throw new Error('Cloud shop changed during retry. The pending backup remains paused to prevent cross-shop upload.');
             const queue = await idbListQueue();
