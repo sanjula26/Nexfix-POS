@@ -23,7 +23,7 @@ import { getMachineIdentity } from '../lib/machine';
 import { clearUpdaterCredentialsForRecovery, isUpdaterAuthorizationError } from '../lib/updaterErrors';
 import OwnerPhonePairingPanel from '../components/OwnerPhonePairingPanel';
 import { uid } from '../lib/utils';
-import { idbGetMetaValue, idbDeleteMetaValue, idbPutMetaValue, idbListQueue } from '../lib/db';
+import { idbGetMetaValue, idbDeleteMetaValue, idbListQueue } from '../lib/db';
 import { isValidReceiptLogoDataUrl } from '../lib/receiptBranding';
 
 export default function Settings() {
@@ -908,29 +908,23 @@ export default function Settings() {
       setRecoveredQueueMsg('Resume cancelled. Recovered operations remain paused.');
       return;
     }
-    const cleared = await idbDeleteMetaValue('recovery_queue_hold');
-    if (!cleared) {
-      setRecoveredQueueMsg('Could not release the recovery hold. Pending operations are still paused.');
-      return;
-    }
-    setRecoveredQueueHold(false);
-    setRecoveredQueueMsg('Recovery hold released. Cloud sync is starting…');
-    const flushed = await flushOfflineQueue();
+    setRecoveredQueueMsg('Admin confirmed. Running one guarded Cloud sync pass…');
+    const flushed = await flushOfflineQueue(true);
     const remaining = await idbListQueue();
     setRecoveredQueueCount(remaining.length);
     if (remaining.length > 0) {
-      // A failed/partial replay must not silently retry in the background.
-      const reheld = await idbPutMetaValue('recovery_queue_hold', true);
-      if (reheld) {
-        setRecoveredQueueHold(true);
-        setRecoveredQueueMsg(`${flushed} operation(s) synced; ${remaining.length} remain. They have been paused again for Admin review.`);
-      } else {
-        setRecoveredQueueHold(null);
-        setRecoveredQueueMsg(`${remaining.length} operation(s) remain and the safety hold could not be re-applied. Keep POS open and ask support to check local storage.`);
-      }
-    } else {
+      // Keep the hold active; only this explicit Admin call may replay the queue.
+      setRecoveredQueueHold(true);
+      setRecoveredQueueMsg(`${flushed} operation(s) synced; ${remaining.length} remain paused. Review the remaining operations before trying again.`);
+      return;
+    }
+    const cleared = await idbDeleteMetaValue('recovery_queue_hold');
+    if (cleared) {
       setRecoveredQueueHold(false);
-      setRecoveredQueueMsg('All recovered operations were accepted by Cloud.');
+      setRecoveredQueueMsg('All recovered operations were accepted by Cloud. The safety hold is cleared.');
+    } else {
+      setRecoveredQueueHold(true);
+      setRecoveredQueueMsg('The queue is clear, but the safety hold could not be cleared. Keep POS open and ask support to check local storage.');
     }
   };
 
