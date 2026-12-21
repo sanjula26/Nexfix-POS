@@ -767,6 +767,7 @@ export default function AppLayout() {
           let cloudFailure = online ? 'Cloud sign-in or shop binding is not ready.' : 'Internet connection is offline.';
           let driveFailure = online ? 'Google Drive backup is not configured or did not confirm.' : 'Internet connection is offline.';
           let exitSnapshot: typeof state | null = null;
+          let driveSnapshot: typeof state | null = null;
 
           if (online && supabase) {
             try {
@@ -788,6 +789,7 @@ export default function AppLayout() {
             try {
               const stateForDrive = exitSnapshot || await flushLocalPersistence();
               if (!stateForDrive) throw new Error('Latest POS state could not be saved locally before Google Drive backup.');
+              driveSnapshot = stateForDrive;
               const backupStartedAt = Date.now();
               const drive = await downloadBackup(stateForDrive, 'auto', { download: false, cloud: true });
               if (!drive.cloud) throw new Error(drive.error || 'Google Drive did not confirm the encrypted backup.');
@@ -803,6 +805,26 @@ export default function AppLayout() {
             }
           } else if (!online) driveFailure = 'Internet connection is offline.';
           else if (!recoveryKeyAvailable) driveFailure = 'The shop Recovery Key is unavailable.';
+
+          const latestStateBeforeDecision = await flushLocalPersistence();
+          const queueBeforeDecision = await idbListQueue();
+          if (!latestStateBeforeDecision) throw new Error('The latest POS state could not be verified before Safe Exit.');
+          if (cloudConfirmed && exitSnapshot && latestStateBeforeDecision !== exitSnapshot) {
+            cloudConfirmed = false;
+            cloudFailure = 'POS data changed after Cloud confirmation; Cloud backup must be retried.';
+          }
+          if (driveConfirmed && driveSnapshot && latestStateBeforeDecision !== driveSnapshot) {
+            driveConfirmed = false;
+            driveFailure = 'POS data changed after Google Drive confirmation; Drive backup must be retried.';
+          }
+          if (cloudConfirmed && queueBeforeDecision.length > 0) {
+            cloudConfirmed = false;
+            cloudFailure = 'Pending POS operations appeared after Cloud confirmation.';
+          }
+          if (driveConfirmed && getPendingBusinessQueueOperations(queueBeforeDecision).length > 0) {
+            driveConfirmed = false;
+            driveFailure = 'Pending business operations appeared after Google Drive confirmation.';
+          }
 
           if (cloudConfirmed && driveConfirmed && exitSnapshot) {
             document.documentElement.inert = true;
