@@ -4,7 +4,7 @@ name: Windows Desktop QA (No Publish)
 # changes updater metadata, creates tags/releases, or deletes old releases.
 on:
   pull_request:
-    branches: [main]
+    branches: [main, feat/manual-backup-queue-recovery-mainline-20261221]
     paths:
       - 'src/**'
       - 'tests/**'
