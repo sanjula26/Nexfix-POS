@@ -1,4 +1,5 @@
 import type { POSState } from './types';
+import type { QueueOp } from './db';
 import { idbClearRestoreCheckpoint, idbLoadRestoreCheckpoint, idbLoadRestoreQueueCheckpoint, idbListQueue, idbReplaceQueue, idbSaveRestoreCheckpoint, idbSaveState } from './db';
 import { validateBackupForRestore, type BackupEnvelope } from './backup';
 import { isCloudSafeBackup } from './driveSync';
@@ -25,8 +26,9 @@ function requireAdminRestoreAccess(state: POSState): void {
   }
 }
 
-export async function prepareRestore(current: POSState, queue = await idbListQueue()): Promise<void> {
-  const saved = await idbSaveRestoreCheckpoint(current, queue);
+export async function prepareRestore(current: POSState, queue?: QueueOp[]): Promise<void> {
+  const queueSnapshot = queue ?? await idbListQueue();
+  const saved = await idbSaveRestoreCheckpoint(current, queueSnapshot);
   if (!saved) throw new Error('Could not create restore checkpoint. Restore cancelled.');
 }
 
