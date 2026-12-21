@@ -1759,3 +1759,25 @@ test('Safe Exit blocks Cloud catalog and queue work while recovered operations r
   assert.ok(offlineSource.includes('syncNormalizedCatalog(catalogState, shopId, { allowDuringRecovery: allowRecoveredResume })'),
     'only the explicit recovered queue replay may upload the final catalog snapshot');
 });
+
+
+test('manual backup reconciles offline sales before capturing the atomic recovery snapshot', () => {
+  const storeSource = readFileSync(new URL('../src/lib/store.tsx', import.meta.url), 'utf8');
+  const backupStart = storeSource.indexOf('const runManualBackup');
+  const reconcile = storeSource.indexOf("queueWrite('manual_backup_reconcile', { enqueueSnapshot: false })", backupStart);
+  const capture = storeSource.indexOf("idbSaveRecoverySnapshot(snapshot, 'strict')", backupStart);
+  assert.ok(backupStart >= 0 && reconcile > backupStart && capture > reconcile,
+    'manual backup must materialize missing offline sale jobs before capturing state + queue');
+  assert.ok(storeSource.includes('stateRef.current !== snapshot'),
+    'manual backup must reject a stale in-memory state snapshot');
+});
+
+test('restore pauses Cloud sync and locks POS input before replacing local data', () => {
+  const settingsSource = readFileSync(new URL('../src/pages/Settings.tsx', import.meta.url), 'utf8');
+  const hold = settingsSource.indexOf("idbPutMetaValue('recovery_queue_hold', true)");
+  const apply = settingsSource.indexOf('await applyBackupRestore(state, restoreInput)');
+  assert.ok(hold >= 0 && apply > hold,
+    'Cloud sync must be held before restore checkpoint and state replacement');
+  assert.ok(settingsSource.includes('if (root) root.inert = true'),
+    'POS input must be locked during restore to prevent concurrent edits');
+});
