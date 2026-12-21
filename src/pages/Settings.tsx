@@ -425,6 +425,47 @@ export default function Settings() {
       });
     return () => { active = false; };
   }, []);
+
+  useEffect(() => {
+    let active = true;
+    const refreshSafeExitStatus = async () => {
+      try {
+        const [folder, pending] = await Promise.all([
+          getSafeExitBackupFolder(),
+          idbGetMetaValue<PendingSafeExitBackup>('pending_safe_exit_backup'),
+        ]);
+        if (!active) return;
+        setSafeExitFolder(folder);
+        setPendingSafeExitBackup(pending);
+      } catch {
+        if (!active) return;
+        setSafeExitFolder({ ok: false, folderPath: null, available: false, sameVolume: null, error: 'Could not read local recovery settings.' });
+      }
+    };
+    void refreshSafeExitStatus();
+    const onStatus = () => { void refreshSafeExitStatus(); };
+    window.addEventListener('nexfix:safe-exit-backup-status', onStatus);
+    return () => {
+      active = false;
+      window.removeEventListener('nexfix:safe-exit-backup-status', onStatus);
+    };
+  }, []);
+
+  const chooseLocalSafeExitFolder = async () => {
+    setSafeExitFolderMsg('Opening the Windows folder picker…');
+    const result = await chooseSafeExitBackupFolder();
+    if (result.ok) {
+      setSafeExitFolder(result);
+      setSafeExitFolderMsg(result.sameVolume
+        ? 'Folder saved. It is on the same drive as Nexfix; an external drive is safer.'
+        : 'Local recovery folder saved.');
+    } else if (!result.canceled) {
+      setSafeExitFolderMsg(result.error || 'Could not save the recovery folder.');
+    } else {
+      setSafeExitFolderMsg('');
+    }
+  };
+
   useEffect(() => {
     if (!desktopApi) return;
     void desktopApi.getVersion?.().then(v=>{if(v)setAppVersion(v);}).catch(()=>{});
