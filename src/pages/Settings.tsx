@@ -1355,7 +1355,7 @@ export default function Settings() {
                   'Recovery Key: ' + key,
                   'Keep this file separate from encrypted backup files. Anyone with both can read the shop backup.',
                   '',
-                ].join('\\n');
+                ].join('\n');
                 const saved = await saveVerifiedDesktopFile('RECOVERY_KEY.txt', content);
                 setRecoveryKeyMsg(saved.ok && saved.verified
                   ? 'RECOVERY_KEY.txt saved and verified. Store it separately from the encrypted backup.'
@@ -1364,7 +1364,7 @@ export default function Settings() {
               <p className="text-[11px] text-faint mt-2">If Backup now says “Recovery Key mismatch”, import the original RECOVERY_KEY.txt from this shop instead of generating a new key.</p>
             </div>
             {recoveryKeyMsg && <p className="text-[12px] font-medium mt-3 text-emerald-500">{recoveryKeyMsg}</p>}
-            <p className="text-[11px] text-faint mt-3">{recoveryKeyReady ? 'Encrypted backups are ready for this shop on this device.' : 'The Recovery Key will be generated automatically when the first encrypted Google backup is created.'}</p>
+            <p className="text-[11px] text-faint mt-3">{recoveryKeyReady ? 'Encrypted backups are ready for this shop on this device.' : 'The Recovery Key will be generated automatically when the first encrypted backup is created.'}</p>
           </div>
 
           <div className="card p-6 border border-violet-500/20">
