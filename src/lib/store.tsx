@@ -4204,15 +4204,19 @@ const deletePurchase = useCallback((id: string) => {
     }
     if (!(await confirmSensitiveAdmin('full local backup export'))) return { ok: false, error: 'Backup export cancelled.' };
     try {
-      const result = await downloadBackup(stateRef.current, 'manual', { download: true, cloud: false });
+      const snapshot = stateRef.current;
+      if (!idbAvailable() || !(await persistState(snapshot, true))) {
+        throw new Error('The latest POS data could not be durably saved to IndexedDB. Manual backup was stopped.');
+      }
+      const result = await downloadBackup(snapshot, 'manual', { download: true, cloud: false });
       const meta = await idbGetMeta();
       setBackupMeta(meta);
       if (!result.local) {
-        const error = result.error || 'Backup file could not be downloaded to this PC.';
+        const error = result.error || 'Encrypted backup file could not be saved and verified on this PC.';
         pushAudit('DENIED', 'Settings', 'Manual backup download failed');
         return { ok: false, error };
       }
-      pushAudit('BACKUP', 'Settings', 'Manual backup downloaded');
+      pushAudit('BACKUP', 'Settings', 'Encrypted manual backup saved and verified');
       return { ok: true };
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Backup download failed.';
