@@ -61,13 +61,16 @@ test('static candidate OTP page is deployed separately and keeps auth tokens in 
   assert.match(pagesWorkflow, /publish_dir: \.\/dist/);
 });
 
-test('candidate workflow is manual, confirmed, non-main, and writes only immutable candidate objects', () => {
+test('candidate workflow is manual, explicitly confirmed, allowlisted, and writes only immutable candidate objects', () => {
   const workflow = read('.github/workflows/desktop-candidate.yml');
   assert.match(workflow, /workflow_dispatch:/);
+  assert.match(workflow, /candidate_branch:/);
+  assert.match(workflow, /type: choice/);
+  assert.match(workflow, /feat\/candidate-otp-download-page-20261220/);
   assert.match(workflow, /confirm_candidate_upload/);
-  assert.match(workflow, /refs\/heads\/main/);
+  assert.match(workflow, /ref: \$\{\{ inputs\.candidate_branch \}\}/);
   assert.match(workflow, /SOURCE_SHA.*\[a-f0-9\]\{40\}/s);
-  assert.match(workflow, /candidates\/\$\{\{ github\.sha \}\}/);
+  assert.match(workflow, /candidates\/\$env:SOURCE_SHA/);
   assert.match(workflow, /metadata\.json/);
   assert.match(workflow, /installerSha512/);
   assert.match(workflow, /head-object/);
