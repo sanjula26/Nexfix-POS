@@ -1465,6 +1465,7 @@ export default function Settings() {
               <p className="text-[11px] text-rose-500 mb-3">{recoveredQueueMsg || 'Checking recovered queue safety status…'}</p>
             )}
             <div className="rounded-xl border border-line bg-raised/40 p-3.5 mb-4"><div className="text-[12px] font-bold text-ink mb-2">Daily automatic backup</div><div className="flex flex-wrap items-center gap-2">{[0, 24].map(h => <button key={h} type="button" className={`btn !py-1.5 !px-3 text-[12px] ${autoHours === h ? 'btn-primary' : 'btn-soft'}`} onClick={async () => { setAutoHours(h); await setAutoBackupHours(h); setBackupMsg(h === 0 ? 'Auto-backup disabled' : 'Daily automatic backup enabled'); }}>{h === 0 ? 'OFF' : h === 24 ? 'Daily' : h < 1 ? `${Math.round(h * 60)}m` : `${h}h`}</button>)}</div><p className="text-[11px] text-faint mt-2">An encrypted backup is saved once per shop per calendar day. Repeated automatic runs on the same day safely update that day's existing Drive file. POS Exit is allowed only after Cloud sync and Google Drive both confirm success.</p></div>
+            <p className="text-[11px] text-faint mb-3">Encrypted manual backups include the current POS data and pending offline queue. When restored on another PC, recovered queue items stay paused until an Admin reviews the old-PC and Cloud status.</p>
             <div className="flex flex-wrap gap-2.5">
               {can('act:export') && (
                 <button
