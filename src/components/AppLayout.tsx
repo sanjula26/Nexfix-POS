@@ -914,6 +914,16 @@ export default function AppLayout() {
             if (!afterState || JSON.stringify(afterState) !== JSON.stringify(exitSnapshot) || afterQueue.length !== 0) {
               throw new Error('POS data or pending queue changed while Cloud/Drive backup was running. The POS is still open; retry Exit.');
             }
+            // A fresh, confirmed pair of backups supersedes an older pending outbox
+            // only when both saved shop identities match this exact exit.
+            await idbUpdateMetaStrict(current => {
+              const previousPending = current.pendingOfflineExitSnapshot;
+              if (previousPending?.shopId === shopId && previousPending.cloudShopId === cloudShopIdAtStart) {
+                return { ...current, pendingOfflineExitSnapshot: undefined };
+              }
+              return current;
+            });
+            await refreshBackupMeta();
             backupConfirmed = true;
           } else {
             const previewState = await flushLocalPersistence();
