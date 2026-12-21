@@ -2,7 +2,7 @@
 import type { InventoryUnit, Product, Purchase } from './types';
 import { idbAcknowledgeQueue, idbEnqueue, idbListQueue, idbLoadState, idbGetMetaValue } from './db';
 import { getCloudActivityScope } from './cloudActivity';
-import { findUnsafeCloudRecordQueueEntry } from './cloudQueueSafety';
+import { findUnsafeCloudRecordQueueEntry, isAlreadyAbsentInventoryUnitError } from './cloudQueueSafety';
 import { acknowledgeCloudRecordQueue, isCloudRecordReplayScopeValid, markCloudRecordSyncRetry, notifyCloudRecordSyncChanged } from './cloudRecordSync';
 import { getMachineIdentity } from './machine';
 import { getClientTimeZone, DEFAULT_BUSINESS_TIMEZONE } from './utils';
@@ -161,16 +161,16 @@ export function flushSyncQueue(allowRecoveredResume = false):Promise<{flushed:nu
           const parsed=JSON.parse(op.payload) as {shopId?:string;branchId:string;deviceId:string;unit:InventoryUnit;operationId:string;cloudScope?:{shopId?:string;userId?:string}};
           const shop=await ensureCloudShop('Nexfix Shop');
           if(!shop.ok || !shop.shopId) break; if(!isCurrentQueuedCloudScopeValid(parsed.cloudScope,shop)) break;
+          if(!isCurrentQueuedCloudScopeValid(parsed.cloudScope,shop)) break;
+          const deleted=await deleteInventoryUnitAtomic({shopId:shop.shopId,branchId:parsed.branchId,deviceId:parsed.deviceId,unitId:parsed.unit.id});
+          if(!deleted.ok && !isAlreadyAbsentInventoryUnitError(deleted.error)) break;
+          // Reconcile catalog only after the delete. If a prior attempt committed
+          // the delete but lost its local acknowledgement, "not found" is already
+          // the desired state; never recreate the unit during a retry.
           if(state){
             const catalog=await syncCatalogOnce({...state,units:[]},shop.shopId);
             if(!catalog.ok) break;
           }
-          if(!isCurrentQueuedCloudScopeValid(parsed.cloudScope,shop)) break;
-          const restored=await addInventoryUnitsAtomic({shopId:shop.shopId,branchId:parsed.branchId,deviceId:parsed.deviceId,units:[parsed.unit]});
-          if(!restored.ok) break;
-          if(!isCurrentQueuedCloudScopeValid(parsed.cloudScope,shop)) break;
-          const deleted=await deleteInventoryUnitAtomic({shopId:shop.shopId,branchId:parsed.branchId,deviceId:parsed.deviceId,unitId:parsed.unit.id});
-          if(!deleted.ok) break;
           acknowledged.push(op.id); flushed++;
           continue;
         }catch{break;}
