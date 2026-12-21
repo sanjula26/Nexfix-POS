@@ -1415,8 +1415,8 @@ export default function Settings() {
                   onClick={async () => {
                     setBackupMsg('Preparing secure backup…');
                     const result = await runManualBackup();
+                    setRecoveryKeyReady(hasRecoveryKey(recoveryScope));
                     if (result.ok) {
-                      setRecoveryKeyReady(hasRecoveryKey(recoveryScope));
                       setBackupMsg(result.warning
                         ? 'Encrypted manual backup saved and SHA-256 verified. ' + result.warning
                         : 'Encrypted manual backup saved and SHA-256 verified. Export RECOVERY_KEY.txt separately for disaster recovery.');

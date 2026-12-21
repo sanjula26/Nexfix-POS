@@ -1,6 +1,6 @@
 /**
  * Auto + Manual backup helpers for Nexfix POS.
- * Local JSON backup works offline; cloud backup is optional when configured.
+ * Local manual backups are encrypted and verified by Electron; cloud backup is optional when configured.
  */
 
 import type { POSState } from './types';
@@ -51,7 +51,7 @@ export async function downloadBackup(state: POSState, kind: 'manual' | 'auto' = 
           exportedAt,
           kind: 'manual',
           encrypted: true,
-          format: 'nexfix-local-recovery',
+          format: 'nexfix-encrypted-manual-backup',
           queueIncluded: false,
           pendingQueueCount,
         },
@@ -70,7 +70,7 @@ export async function downloadBackup(state: POSState, kind: 'manual' | 'auto' = 
       }
       const saved = await desktop.saveVerifiedBackupFile({
         kind: 'backup',
-        fileName: buildBackupFilename('nexfix-backup').replace(/\.json$/i, '.json'),
+        fileName: buildBackupFilename('nexfix-backup'),
         content: serialized,
       });
       if (saved.canceled) throw new Error('Backup save was cancelled. No backup was recorded.');
