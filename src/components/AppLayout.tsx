@@ -696,7 +696,7 @@ export default function AppLayout() {
       if (pendingDrive && isGoogleSyncEnabled() && getGoogleScriptUrl()
         && getLocalShopId() === pending.shopId && hasRecoveryKey(pending.shopId)) {
         try {
-          const drive = await downloadBackup(retrySnapshot, 'auto', { download: false, cloud: true });
+          const drive = await downloadBackup(retrySnapshot, 'auto', { download: false, cloud: true, expectedShopId: pending.shopId });
           if (getLocalShopId() !== pending.shopId) throw new Error('Drive shop identity changed during retry. The pending backup remains paused.');
           if (drive.cloud) {
             pendingDrive = false;
@@ -848,7 +848,7 @@ export default function AppLayout() {
               if (!stateForDrive) throw new Error('Latest POS state could not be saved locally before Google Drive backup.');
               driveSnapshot = stateForDrive;
               const backupStartedAt = Date.now();
-              const drive = await downloadBackup(stateForDrive, 'auto', { download: false, cloud: true });
+              const drive = await downloadBackup(stateForDrive, 'auto', { download: false, cloud: true, expectedShopId: shopId });
               if (!drive.cloud) throw new Error(drive.error || 'Google Drive did not confirm the encrypted backup.');
               if (getLocalShopId() !== shopId) throw new Error('Drive shop identity changed during upload. The confirmation is not valid for the original shop.');
               const meta = await idbGetMeta();
