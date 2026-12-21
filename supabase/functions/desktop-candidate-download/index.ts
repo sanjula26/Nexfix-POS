@@ -1,5 +1,6 @@
 /* Candidate-only private installer lookup. This endpoint never reads active release metadata or falls back to latest. */
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
+import { renderCandidateDownloadPage } from "./page.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { S3Client, GetObjectCommand, HeadObjectCommand } from "npm:@aws-sdk/client-s3@3.901.0";
 import { getSignedUrl } from "npm:@aws-sdk/s3-request-presigner@3.901.0";
@@ -41,7 +42,14 @@ Deno.serve(async (req) => {
   try {
     const url = new URL(req.url);
     if (!url.searchParams.has("sha")) {
-      return Response.redirect("https://sanjula26.github.io/Nexfix-POS-Public/candidate-download/", 302);
+      const pageResponse = new Response(renderCandidateDownloadPage(), { status: 200 });
+      pageResponse.headers.set("content-type", "text/html; charset=utf-8");
+      pageResponse.headers.set("cache-control", "no-store, no-cache, must-revalidate");
+      pageResponse.headers.set("pragma", "no-cache");
+      pageResponse.headers.set("referrer-policy", "no-referrer");
+      pageResponse.headers.set("x-content-type-options", "nosniff");
+      pageResponse.headers.set("content-security-policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src https://ocmzgamnehwbkuwkjdrr.supabase.co; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; object-src 'none'");
+      return pageResponse;
     }
     const sha = (url.searchParams.get("sha") || "").trim().toLowerCase();
     if (!isSha(sha)) return json({ ok: false, error: "A full 40-character candidate commit SHA is required" }, 400);
