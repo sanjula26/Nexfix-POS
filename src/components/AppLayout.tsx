@@ -25,6 +25,19 @@ import { idbGetMeta, idbListQueue, idbSaveRecoverySnapshot, idbSetMetaStrict, id
 import { getPendingBusinessQueueOperations } from '../lib/backupQueueGuard';
 import { syncStableExitSnapshot } from '../lib/exitSnapshot';
 
+const SAFE_EXIT_CLOUD_TIMEOUT_MS = 20_000;
+const SAFE_EXIT_DRIVE_TIMEOUT_MS = 30_000;
+
+function withSafeExitTimeout<T>(promise: Promise<T>, timeoutMs: number, label: string): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const timeout = setTimeout(() => reject(new Error(label + ' timed out. The verified local recovery fallback will be used.')), timeoutMs);
+    promise.then(
+      value => { clearTimeout(timeout); resolve(value); },
+      error => { clearTimeout(timeout); reject(error); },
+    );
+  });
+}
+
 interface NavDef {
   to: string; label: string; icon: React.ElementType; perm?: string; group: string; adminOnly?: boolean; badge?: boolean;
 }
@@ -677,7 +690,7 @@ export default function AppLayout() {
         try {
           const auth = await supabase.auth.getSession();
           if (!auth.error && auth.data.session && getCloudShopId() === pending.cloudShopId) {
-            const sync = await flushCloudSyncForExit(retrySnapshot, pending.cloudShopId);
+            const sync = await withSafeExitTimeout(flushCloudSyncForExit(retrySnapshot, pending.cloudShopId), SAFE_EXIT_CLOUD_TIMEOUT_MS, 'Cloud backup retry');
             if (getCloudShopId() !== pending.cloudShopId) throw new Error('Cloud shop changed during retry. The pending backup remains paused to prevent cross-shop upload.');
             const queue = await idbListQueue();
             if (sync.status === 'synced' && sync.pending === 0 && queue.length === 0) {
@@ -696,7 +709,7 @@ export default function AppLayout() {
       if (pendingDrive && isGoogleSyncEnabled() && getGoogleScriptUrl()
         && getLocalShopId() === pending.shopId && hasRecoveryKey(pending.shopId)) {
         try {
-          const drive = await downloadBackup(retrySnapshot, 'auto', { download: false, cloud: true, expectedShopId: pending.shopId });
+          const drive = await withSafeExitTimeout(downloadBackup(retrySnapshot, 'auto', { download: false, cloud: true, expectedShopId: pending.shopId }), SAFE_EXIT_DRIVE_TIMEOUT_MS, 'Google Drive backup retry');
           if (getLocalShopId() !== pending.shopId) throw new Error('Drive shop identity changed during retry. The pending backup remains paused.');
           if (drive.cloud) {
             pendingDrive = false;
@@ -827,10 +840,10 @@ export default function AppLayout() {
             try {
               const auth = await supabase.auth.getSession();
               if (!auth.error && auth.data.session && getCloudShopId() === cloudShopIdAtStart) {
-                exitSnapshot = await syncStableExitSnapshot(
+                exitSnapshot = await withSafeExitTimeout(syncStableExitSnapshot(
                   flushLocalPersistence,
                   snapshot => flushCloudSyncForExit(snapshot, cloudShopIdAtStart),
-                );
+                ), SAFE_EXIT_CLOUD_TIMEOUT_MS, 'Cloud Safe Exit backup');
                 if (getCloudShopId() !== cloudShopIdAtStart) throw new Error('Cloud shop changed during Safe Exit. Cloud confirmation is not valid for the original shop.');
                 cloudConfirmed = true;
                 cloudFailure = '';
@@ -849,7 +862,7 @@ export default function AppLayout() {
               if (!stateForDrive) throw new Error('Latest POS state could not be saved locally before Google Drive backup.');
               driveSnapshot = stateForDrive;
               const backupStartedAt = Date.now();
-              const drive = await downloadBackup(stateForDrive, 'auto', { download: false, cloud: true, expectedShopId: shopId });
+              const drive = await withSafeExitTimeout(downloadBackup(stateForDrive, 'auto', { download: false, cloud: true, expectedShopId: shopId }), SAFE_EXIT_DRIVE_TIMEOUT_MS, 'Google Drive Safe Exit backup');
               if (!drive.cloud) throw new Error(drive.error || 'Google Drive did not confirm the encrypted backup.');
               if (getLocalShopId() !== shopId) throw new Error('Drive shop identity changed during upload. The confirmation is not valid for the original shop.');
               const meta = await idbGetMeta();
