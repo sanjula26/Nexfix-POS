@@ -449,7 +449,7 @@ test('atomic restore rollback restores POS state and pending queue together', as
 
   assert.equal(await idbSaveState(originalState), true);
   assert.equal(await idbReplaceQueue(originalQueue), true);
-  assert.equal(await idbSaveRestoreCheckpoint(originalState, originalQueue), true);
+  assert.equal(await idbSaveRestoreCheckpoint(originalState), true);
   assert.equal(await idbSaveState(changedState), true);
   assert.equal(await idbReplaceQueue(changedQueue), true);
 
@@ -478,7 +478,7 @@ test('atomic restore rollback fails closed when its queue checkpoint is missing'
 
   assert.equal(await idbSaveState(checkpointState), true);
   assert.equal(await idbReplaceQueue(checkpointQueue), true);
-  assert.equal(await idbSaveRestoreCheckpoint(checkpointState, checkpointQueue), true);
+  assert.equal(await idbSaveRestoreCheckpoint(checkpointState), true);
   assert.equal(await idbSaveState(changedState), true);
   assert.equal(await idbReplaceQueue(changedQueue), true);
 
