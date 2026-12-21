@@ -993,8 +993,8 @@ export async function ensureCloudCustomerForSale(
   return { ok: false, error: inserted.error.message };
 }
 
-export async function syncNormalizedCatalog(state: POSState, shopId = getCloudShopId()): Promise<{ ok: boolean; error?: string; customerIdMap?: Record<string, string> }> {
-  if (await idbGetMetaValue('recovery_queue_hold') === true) {
+export async function syncNormalizedCatalog(state: POSState, shopId = getCloudShopId(), options: { allowDuringRecovery?: boolean } = {}): Promise<{ ok: boolean; error?: string; customerIdMap?: Record<string, string> }> {
+  if (await idbGetMetaValue('recovery_queue_hold') === true && !options.allowDuringRecovery) {
     return { ok: false, error: 'Cloud catalog sync is paused until an Admin reviews the recovered pending operations.' };
   }
   const cache = normalizedCatalogSyncCache;
