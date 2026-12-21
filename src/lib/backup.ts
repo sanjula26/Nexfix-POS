@@ -52,7 +52,7 @@ export async function downloadBackup(state: POSState, kind: 'manual' | 'auto' = 
       if (queuePayloadBytes > 64 * 1024 * 1024) throw new Error('Pending offline queue is too large for one manual recovery file. Sync or review the queue first.');
       const recoveryPackage: BackupEnvelope = {
         ...payload,
-        _recovery: { version: 1, queue: pendingQueue },
+        _recovery: { version: 1, queue: [...pendingQueue] },
       };
       if (!validateBackup(recoveryPackage)) throw new Error('The POS data or pending offline queue failed recovery-package validation. No backup file was created.');
       // Manual exports use the same shop-scoped AES-256-GCM Recovery Key as
