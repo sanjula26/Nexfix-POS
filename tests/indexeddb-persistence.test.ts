@@ -25,7 +25,6 @@ import {
   idbSaveRestoreCheckpoint,
   idbReplaceQueue,
   idbRollbackRestoreCheckpoint,
-  idbApplyRestoreSnapshot,
   idbSaveState,
 } from '../src/lib/db.ts';
 
