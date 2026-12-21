@@ -71,3 +71,9 @@ export function findUnsafeCloudRecordQueueEntry(
   }
   return null;
 }
+
+/** A missing tracked unit is the desired final state for a queued delete retry. */
+export function isAlreadyAbsentInventoryUnitError(error: unknown): boolean {
+  return typeof error === 'string'
+    && error.trim().toLowerCase() === 'inventory unit was not found in this shop';
+}
