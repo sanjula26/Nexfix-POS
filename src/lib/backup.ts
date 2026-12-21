@@ -7,7 +7,7 @@ import type { POSState } from './types';
 import { idbAvailable, idbGetMeta, idbListQueue, idbSetMeta } from './db';
 import { encryptBackupState, sha256Hex } from './backupCrypto';
 import { getPendingBusinessQueueOperations } from './backupQueueGuard';
-import { createRecoveryPackage } from './recoveryPackage';
+import { countUnscopedBusinessQueueOperations, createRecoveryPackage } from './recoveryPackage';
 import { dkey } from './utils';
 import { backupStateToGoogle, getGoogleScriptUrl, getLocalShopId, isGoogleSyncEnabled } from './driveSync';
 import { isAutomaticBackupDue } from './backupSchedule';
@@ -42,6 +42,7 @@ export async function downloadBackup(state: POSState, kind: 'manual' | 'auto' = 
       const queueSnapshot = await idbListQueue();
       const pending = getPendingBusinessQueueOperations(queueSnapshot);
       pendingQueueCount = pending.length;
+      const unscopedQueueCount = countUnscopedBusinessQueueOperations(queueSnapshot);
       const shopId = getLocalShopId();
       if (!shopId) throw new Error('Shop Backup ID is missing. Reconnect this PC to the correct shop before exporting an encrypted backup.');
       const exportedAt = new Date().toISOString();
@@ -84,7 +85,7 @@ export async function downloadBackup(state: POSState, kind: 'manual' | 'auto' = 
       }
       local = true;
       warning = pendingQueueCount > 0
-        ? `Included ${pendingQueueCount} pending Cloud operation(s) with their original IDs. On restore, they will replay only after the original Cloud shop/user scope and this PC’s current device/branch authorization are verified.`
+        ? \`Included ${pendingQueueCount} pending Cloud operation(s) with their original IDs. ${unscopedQueueCount} legacy operation(s) lack a verified original Cloud shop/user scope and will remain blocked for manual review; scoped operations replay only after current device/branch authorization.\`
         : 'The complete local sync queue is included; no pending business Cloud operations were found at snapshot time.';
     } catch (error) {
       errorMessage = error instanceof Error ? error.message : 'Encrypted backup could not be saved and verified.';

@@ -12,7 +12,7 @@ import {
 import { clearRecoveryKey, decryptBackupEnvelope, getBackupSecurityMessage, getRecoveryKey, hasRecoveryKey, isEncryptedBackupEnvelope, setRecoveryKey, sha256Hex } from '../lib/backupCrypto';
 import { applyBackupRestore } from '../lib/restore';
 import { idbListQueue, type QueueOp } from '../lib/db';
-import { isRecoveryPackage, validateRecoveryPackage } from '../lib/recoveryPackage';
+import { countUnscopedBusinessQueueOperations, isRecoveryPackage, validateRecoveryPackage } from '../lib/recoveryPackage';
 import { downloadBackup } from '../lib/backup';
 import { queueWrite } from '../lib/offline';
 import { ensureCloudShop, getCloudShopId, registerDesktopUpdaterDevice, seedCloudSnapshotFromVerifiedDriveBackup } from '../lib/cloudSync';
@@ -872,8 +872,9 @@ export default function Settings() {
       }
 
       await queueWrite('backup_restore');
+      const unscopedRecoveredCount = recoveredQueue ? countUnscopedBusinessQueueOperations(recoveredQueue) : 0;
       setImportMsg(recoveredQueue
-        ? `Backup restored safely. ${recoveredQueue.length} pending sync operation(s) restored; Cloud replay will wait for shop and device authorization. Reloading…`
+        ? `Backup restored safely. ${recoveredQueue.length} pending sync operation(s) restored. ${unscopedRecoveredCount} legacy operation(s) lack verified Cloud scope and will remain blocked for manual review; scoped operations require current shop/device authorization. Reloading…`
         : 'Backup restored safely. Reloading…');
       window.setTimeout(() => window.location.reload(), 450);
     };

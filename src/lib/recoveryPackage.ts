@@ -174,6 +174,24 @@ export function validateRecoveryQueue(input: unknown, expectedCloudShopId?: stri
   return result.sort((a, b) => a.ts.localeCompare(b.ts));
 }
 
+export function countUnscopedBusinessQueueOperations(queue: QueueOp[]): number {
+  const businessTypes = new Set([
+    'sale_create', 'return_create', 'sale_reversal_request',
+    'sale_reversal_approve', 'sale_reversal_reject', 'purchase_receive',
+    'repair_delivery', 'branch_stock_adjustment', 'inventory_units_add',
+    'inventory_unit_delete',
+  ]);
+  return queue.filter(operation => {
+    if (!businessTypes.has(operation.type)) return false;
+    try {
+      const payload = JSON.parse(operation.payload || '') as { cloudScope?: { shopId?: string; userId?: string } };
+      return !payload.cloudScope?.shopId?.trim() || !payload.cloudScope?.userId?.trim();
+    } catch {
+      return true;
+    }
+  }).length;
+}
+
 export function isRecoveryPackage(input: unknown): input is RecoveryPackageV1 {
   return isRecord(input)
     && input.format === RECOVERY_PACKAGE_FORMAT
