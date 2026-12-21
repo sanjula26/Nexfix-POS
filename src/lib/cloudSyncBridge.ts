@@ -38,14 +38,20 @@ export function scheduleCloudSync(note = 'state_change'): void {
  * the latest snapshot/catalog changes yet. Flush those boundaries explicitly,
  * then drain the durable queue and require a confirmed zero-pending result.
  */
-export async function flushCloudSyncForExit(state: POSState): Promise<SyncManagerState> {
+export async function flushCloudSyncForExit(state: POSState, expectedShopId?: string): Promise<SyncManagerState> {
   cancelScheduledCloudSync();
+  if (expectedShopId && getCloudShopId() !== expectedShopId) {
+    throw new Error('Cloud shop identity changed before Exit sync. The original shop was not modified.');
+  }
   if (await idbGetMetaValue('recovery_queue_hold') === true) {
     throw new Error('Recovered Cloud operations are paused for Admin review. Review and resume them in Settings before Cloud sync or Exit.');
   }
   const shop = await ensureCloudShop('Nexfix Shop');
   if (!shop.ok || !shop.shopId) {
     throw new Error(shop.error || 'Cloud shop could not be verified before Exit.');
+  }
+  if (expectedShopId && shop.shopId !== expectedShopId) {
+    throw new Error('Cloud shop returned by the authenticated session does not match the original pending shop.');
   }
 
   const queued = await idbListQueue();
