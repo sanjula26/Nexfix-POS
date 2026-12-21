@@ -658,6 +658,8 @@ export default function AppLayout() {
       if (!pending) return;
       let pendingCloud = pending.pendingCloud;
       let pendingDrive = pending.pendingDrive;
+      let cloudRetryConfirmed = false;
+      let driveRetryConfirmed = false;
       let lastError = '';
       // Both remote retries must use one immutable POS snapshot; if it changes, keep both services pending.
       const retrySnapshot = await flushLocalPersistence();
@@ -678,7 +680,10 @@ export default function AppLayout() {
             const sync = await flushCloudSyncForExit(retrySnapshot);
             if (getCloudShopId() !== pending.cloudShopId) throw new Error('Cloud shop changed during retry. The pending backup remains paused to prevent cross-shop upload.');
             const queue = await idbListQueue();
-            if (sync.status === 'synced' && sync.pending === 0 && queue.length === 0) pendingCloud = false;
+            if (sync.status === 'synced' && sync.pending === 0 && queue.length === 0) {
+              pendingCloud = false;
+              cloudRetryConfirmed = true;
+            }
             else lastError = sync.lastError || 'Cloud has not confirmed the pending offline-exit backup yet.';
           } else {
             lastError = auth.error?.message || 'Cloud sign-in or shop binding is not ready for the pending retry.';
@@ -693,7 +698,10 @@ export default function AppLayout() {
         try {
           const drive = await downloadBackup(retrySnapshot, 'auto', { download: false, cloud: true });
           if (getLocalShopId() !== pending.shopId) throw new Error('Drive shop identity changed during retry. The pending backup remains paused.');
-          if (drive.cloud) pendingDrive = false;
+          if (drive.cloud) {
+            pendingDrive = false;
+            driveRetryConfirmed = true;
+          }
           else lastError = [lastError, drive.error || 'Google Drive has not confirmed the pending offline-exit backup yet.'].filter(Boolean).join(' | ');
         } catch (error) {
           lastError = [lastError, error instanceof Error ? error.message : 'Google Drive pending backup retry failed.'].filter(Boolean).join(' | ');
@@ -706,6 +714,14 @@ export default function AppLayout() {
         pendingCloud = true;
         pendingDrive = true;
         lastError = 'POS data or pending operations changed during backup retry. Both online backups remain pending.';
+      }
+      if (cloudRetryConfirmed && getCloudShopId() !== pending.cloudShopId) {
+        pendingCloud = true;
+        lastError = 'Cloud shop changed after upload confirmation. Cloud backup remains pending for the original shop.';
+      }
+      if (driveRetryConfirmed && getLocalShopId() !== pending.shopId) {
+        pendingDrive = true;
+        lastError = [lastError, 'Drive shop identity changed after upload confirmation; switch back to the original shop before retrying.'].filter(Boolean).join(' | ');
       }
       if (pendingCloud && pending.cloudShopId && getCloudShopId() !== pending.cloudShopId) {
         lastError = 'Cloud shop changed during retry. Cloud backup remains pending for the original shop.';
