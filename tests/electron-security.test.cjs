@@ -101,15 +101,17 @@ test('restored branch-scoped queue writes use the currently authorized PC device
   assert.ok(offlineSource.includes('isCurrentQueuedCloudScopeValid(parsed.cloudScope,shop)'));
 });
 
-test('manual backup encrypts the POS state and verifies native file bytes before success', () => {
+test('manual backup encrypts the complete state and sync queue and verifies native file bytes before success', () => {
   const start = backupSource.indexOf('if (wantDownload) {');
   const end = backupSource.indexOf('if (wantCloud', start);
   assert.ok(start >= 0 && end > start);
   const localExport = backupSource.slice(start, end);
-  assert.ok(localExport.includes("encryptBackupState(state, shopId, 'manual', exportedAt)"));
+  assert.ok(localExport.includes('idbReadRecoverySnapshot()'));
+  assert.ok(localExport.includes('createRecoveryPackage(durableSnapshot.state, queueSnapshot, shopId, exportedAt)'));
+  assert.ok(localExport.includes("encryptBackupState(recoveryPackage, shopId, 'manual', exportedAt)"));
   assert.ok(localExport.includes('saveVerifiedBackupFile'));
   assert.ok(localExport.includes('saved.sha256 !== expectedHash'));
-  assert.ok(localExport.includes('queueIncluded: false'));
+  assert.ok(localExport.includes('queueIncluded: true'));
   assert.equal(localExport.includes('downloadFile('), false);
 
   const metadata = backupSource.slice(backupSource.indexOf('const successful = local || cloud'));
