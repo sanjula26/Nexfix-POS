@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto';
 import assert from 'node:assert/strict';
 import test, { after, before } from 'node:test';
 import type { POSState } from '../src/lib/types.ts';
-import { queueWrite } from '../src/lib/offline.ts';
+import { flushSyncQueue, queueWrite } from '../src/lib/offline.ts';
 
 import { getCloudActivityState, setCloudActivityScope, withCloudActivity } from '../src/lib/cloudActivity.ts';
 import {
@@ -406,6 +406,7 @@ test('restore checkpoint preserves and restores the exact pending offline queue'
   assert.equal(await idbClearRestoreCheckpoint(), true);
   assert.equal(await idbLoadRestoreQueueCheckpoint(), null);
   await idbClearQueue();
+  assert.equal(await idbGetMetaValue('recovery_queue_hold'), null);
 });
 
 
@@ -565,6 +566,7 @@ test('restore applies POS state and queue and clears checkpoint in one committed
   assert.equal(await idbReplaceQueue(previousQueue), true);
   assert.equal(await idbSaveRestoreCheckpoint(previousState), true);
   assert.equal(await idbApplyRestoreSnapshot(restoredState, restoredQueue), true);
+  assert.equal(await idbGetMetaValue('recovery_queue_hold'), true);
   assert.equal((await idbLoadState())?.counters.bill, restoredState.counters.bill);
   assert.deepEqual(await idbListQueue(), restoredQueue);
   assert.equal(await idbLoadRestoreCheckpoint(), null);
@@ -666,5 +668,34 @@ test('manual recovery reconciliation materializes a missing offline sale queue r
   const capturedQueue = await idbSaveRecoverySnapshot(state, 'strict');
   assert.deepEqual(capturedQueue, await idbListQueue());
   assert.equal((capturedQueue || []).some(operation => operation.id === 'sale:offline-sale-missing-queue-row'), true);
+  await idbClearQueue();
+});
+
+
+test('recovered queue hold blocks automatic Cloud replay until admin clears it', async () => {
+  await idbClearQueue();
+  await queueWrite('recovered_queue_hold_test');
+  await idbPutMetaValue('recovery_queue_hold', true);
+  const result = await flushSyncQueue();
+  assert.deepEqual(result, { flushed: 0, pending: 1, synced: false, conflict: true });
+  assert.equal((await idbListQueue()).length, 1);
+  await idbClearQueue();
+  assert.equal(await idbGetMetaValue('recovery_queue_hold'), null);
+});
+
+test('restoring a legacy backup without queue metadata preserves current queue and recovery hold', async () => {
+  await idbClearQueue();
+  const state = { counters: { bill: 951 } } as unknown as POSState;
+  const queue = [{
+    id: 'sale:legacy-restore-preserve-queue',
+    ts: '2026-11-12T15:00:00.000Z',
+    type: 'sale_create' as const,
+    payload: JSON.stringify({ saleId: 'legacy-restore-preserve-queue' }),
+  }];
+  await idbReplaceQueue(queue);
+  await idbPutMetaValue('recovery_queue_hold', true);
+  assert.equal(await idbApplyRestoreSnapshot(state), true);
+  assert.deepEqual(await idbListQueue(), queue);
+  assert.equal(await idbGetMetaValue('recovery_queue_hold'), true);
   await idbClearQueue();
 });
