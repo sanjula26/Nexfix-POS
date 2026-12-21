@@ -79,8 +79,73 @@ export async function idbLoadState():Promise<POSState|null>{
   }
 }
 export async function idbSaveState(state:POSState,durability:IDBTransactionDurability='default'):Promise<boolean>{try{const db=await getDB();const tx=db.transaction(STORE_STATE,'readwrite',{durability});tx.objectStore(STORE_STATE).put({key:'main',value:state,updatedAt:new Date().toISOString()});await idbTransactionComplete(tx,'State save failed');return true;}catch{return false;}}
-export async function idbSaveRestoreCheckpoint(state:POSState):Promise<boolean>{try{const db=await getDB();const tx=db.transaction(STORE_STATE,'readwrite');tx.objectStore(STORE_STATE).put({key:'restore_checkpoint',value:state,updatedAt:new Date().toISOString()});await idbTransactionComplete(tx,'Restore checkpoint failed');return true;}catch{return false;}}
-export async function idbLoadRestoreCheckpoint():Promise<POSState|null>{try{const db=await getDB();const row=await idbReq<{key:string;value:POSState}|undefined>(db.transaction(STORE_STATE,'readonly').objectStore(STORE_STATE).get('restore_checkpoint'));return row?.value??null;}catch{return null;}}
+export interface IndexedDbRecoverySnapshot { state: POSState; queue: QueueOp[]; }
+export interface RestoreCheckpoint { state: POSState; queue: QueueOp[]; }
+
+export async function idbReadRecoverySnapshot(): Promise<IndexedDbRecoverySnapshot | null> {
+  try {
+    const db = await getDB();
+    const tx = db.transaction([STORE_STATE, STORE_QUEUE], 'readonly');
+    const completed = idbTransactionComplete(tx, 'Recovery snapshot read failed');
+    const stateRequest = idbReq<{ key: string; value: POSState } | undefined>(
+      tx.objectStore(STORE_STATE).get('main'),
+    );
+    const queueRequest = idbReq<QueueOp[]>(tx.objectStore(STORE_QUEUE).getAll());
+    const [stateRow, queue] = await Promise.all([stateRequest, queueRequest]);
+    await completed;
+    if (!stateRow?.value) return null;
+    return { state: stateRow.value, queue: (queue || []).sort((a, b) => a.ts.localeCompare(b.ts)) };
+  } catch {
+    return null;
+  }
+}
+
+export async function idbSaveStateAndQueue(
+  state: POSState,
+  queue: QueueOp[],
+  durability: IDBTransactionDurability = 'strict',
+): Promise<boolean> {
+  try {
+    const db = await getDB();
+    const tx = db.transaction([STORE_STATE, STORE_QUEUE], 'readwrite', { durability });
+    tx.objectStore(STORE_STATE).put({ key: 'main', value: state, updatedAt: new Date().toISOString() });
+    const queueStore = tx.objectStore(STORE_QUEUE);
+    queueStore.clear();
+    for (const operation of queue) queueStore.put(operation);
+    await idbTransactionComplete(tx, 'Atomic POS state and sync queue restore failed');
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function idbSaveRestoreCheckpoint(state: POSState, queue: QueueOp[] = []): Promise<boolean> {
+  try {
+    const db = await getDB();
+    const tx = db.transaction(STORE_STATE, 'readwrite', { durability: 'strict' });
+    tx.objectStore(STORE_STATE).put({
+      key: 'restore_checkpoint',
+      value: { state, queue: [...queue].sort((a, b) => a.ts.localeCompare(b.ts)) },
+      updatedAt: new Date().toISOString(),
+    });
+    await idbTransactionComplete(tx, 'Restore checkpoint failed');
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function idbLoadRestoreCheckpoint(): Promise<RestoreCheckpoint | POSState | null> {
+  try {
+    const db = await getDB();
+    const row = await idbReq<{ key: string; value: RestoreCheckpoint | POSState } | undefined>(
+      db.transaction(STORE_STATE, 'readonly').objectStore(STORE_STATE).get('restore_checkpoint'),
+    );
+    return row?.value ?? null;
+  } catch {
+    return null;
+  }
+}
 export async function idbClearRestoreCheckpoint():Promise<boolean>{try{const db=await getDB();const tx=db.transaction(STORE_STATE,'readwrite');tx.objectStore(STORE_STATE).delete('restore_checkpoint');await idbTransactionComplete(tx,'Restore checkpoint cleanup failed');return true;}catch{return false;}}
 
 type QueueInput={type:QueueOp['type'];id?:string;ts?:string;note?:string;payload?:string};
