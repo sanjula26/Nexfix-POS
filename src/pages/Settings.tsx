@@ -1012,7 +1012,7 @@ export default function Settings() {
     if (!user || user.role !== 'admin') return setGMsg('Google backup test requires admin access');
     if (!gEnabled || !getGoogleScriptUrl()) return setGMsg('Central Google Drive backup is not available');
     if (connectivity !== 'online') return setGMsg('Google backup requires an online connection');
-        setGRestoreBusy(true);
+    setGRestoreBusy(true);
     setGMsg('Uploading / confirming Google Drive backup…');
     try {
       const result = await downloadBackup(state, 'manual', { download: false, cloud: true });
