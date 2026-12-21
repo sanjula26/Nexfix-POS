@@ -1552,10 +1552,14 @@ test('queueWrite materializes only explicitly offline-created sales, never histo
   assert.ok(queueStart >= 0 && queueEnd > queueStart);
   const queueWriteSource = offlineSource.slice(queueStart, queueEnd);
   const loop = queueWriteSource.indexOf('for(const sale of state.sales)');
-  const offlineOnlyGuard = queueWriteSource.indexOf("if(sale.timeSource !== 'offline_device_unverified') continue;");
+  const reconciliationCall = queueWriteSource.indexOf('getMissingOfflineSaleQueueIds(state,await idbListQueue())');
+  const missingQueueGuard = queueWriteSource.indexOf('if(!missingSaleIds.has(sale.id)) continue;', loop);
+  const helperSource = readFileSync(new URL('../src/lib/offlineQueueReconciliation.ts', import.meta.url), 'utf8');
+  const offlineOnlyGuard = helperSource.indexOf("sale.timeSource === 'offline_device_unverified'");
   const payload = queueWriteSource.indexOf('const payload={', loop);
   const enqueue = queueWriteSource.indexOf("type:'sale_create'", loop);
-  assert.ok(loop >= 0 && offlineOnlyGuard > loop && payload > offlineOnlyGuard && enqueue > payload,
+  assert.ok(reconciliationCall >= 0 && loop >= 0 && missingQueueGuard > loop && offlineOnlyGuard >= 0
+    && payload > missingQueueGuard && enqueue > payload,
     'only explicitly offline-created sales may become individual Cloud replay jobs');
   assert.ok(queueWriteSource.includes('cloudScope: getCloudActivityScope() || undefined'),
     'an offline sale must retain the Cloud identity active when its queue entry is created');
@@ -1736,4 +1740,44 @@ test('offline snapshot replay is gated by the verified Cloud Admin role and clea
   assert.match(offlineSource, /snapshotOps\.filter\(op=>op\.type==='state_write'\)/);
   assert.match(offlineSource, /await idbAcknowledgeQueue\(obsoleteStateMarkers\.map\(op=>op\.id\)\)/);
   assert.match(offlineSource, /const shop=snapshotShop/);
+});
+
+
+test('Safe Exit blocks Cloud catalog and queue work while recovered operations require Admin review', () => {
+  const bridgeSource = readFileSync(new URL('../src/lib/cloudSyncBridge.ts', import.meta.url), 'utf8');
+  const catalogSource = readFileSync(new URL('../src/lib/cloudSync.ts', import.meta.url), 'utf8');
+  const exitStart = bridgeSource.indexOf('export async function flushCloudSyncForExit');
+  const exitHold = bridgeSource.indexOf("if (await idbGetMetaValue('recovery_queue_hold') === true)", exitStart);
+  const exitShop = bridgeSource.indexOf("const shop = await ensureCloudShop('Nexfix Shop')", exitStart);
+  assert.ok(exitStart >= 0 && exitHold > exitStart && exitShop > exitHold,
+    'Safe Exit must stop before any Cloud write while the recovered queue is held');
+  assert.ok(catalogSource.includes("if (await idbGetMetaValue('recovery_queue_hold') === true)"),
+    'direct normalized catalog sync must also honor the recovery hold');
+  const offlineSource = readFileSync(new URL('../src/lib/offline.ts', import.meta.url), 'utf8');
+  assert.ok(offlineSource.includes('flushSyncQueue(allowRecoveredResume = false)'),
+    'queue replay must require an explicit recovery-resume argument while the hold is active');
+  assert.ok(offlineSource.includes('syncNormalizedCatalog(catalogState, shopId, { allowDuringRecovery: allowRecoveredResume })'),
+    'only the explicit recovered queue replay may upload the final catalog snapshot');
+});
+
+
+test('manual backup reconciles offline sales before capturing the atomic recovery snapshot', () => {
+  const storeSource = readFileSync(new URL('../src/lib/store.tsx', import.meta.url), 'utf8');
+  const backupStart = storeSource.indexOf('const runManualBackup');
+  const reconcile = storeSource.indexOf("queueWrite('manual_backup_reconcile', { enqueueSnapshot: false })", backupStart);
+  const capture = storeSource.indexOf("idbSaveRecoverySnapshot(snapshot, 'strict')", backupStart);
+  assert.ok(backupStart >= 0 && reconcile > backupStart && capture > reconcile,
+    'manual backup must materialize missing offline sale jobs before capturing state + queue');
+  assert.ok(storeSource.includes('stateRef.current !== snapshot'),
+    'manual backup must reject a stale in-memory state snapshot');
+});
+
+test('restore pauses Cloud sync and locks POS input before replacing local data', () => {
+  const settingsSource = readFileSync(new URL('../src/pages/Settings.tsx', import.meta.url), 'utf8');
+  const hold = settingsSource.indexOf("idbPutMetaValue('recovery_queue_hold', true)");
+  const apply = settingsSource.indexOf('await applyBackupRestore(state, restoreInput)');
+  assert.ok(hold >= 0 && apply > hold,
+    'Cloud sync must be held before restore checkpoint and state replacement');
+  assert.ok(settingsSource.includes('if (root) root.inert = true'),
+    'POS input must be locked during restore to prevent concurrent edits');
 });
