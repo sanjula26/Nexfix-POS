@@ -385,7 +385,7 @@ test('restore checkpoint preserves and restores the exact pending offline queue'
   }];
   assert.equal(await idbSaveState(originalState), true);
   assert.equal(await idbReplaceQueue(originalQueue), true);
-  assert.equal(await idbSaveRestoreCheckpoint(originalState, await idbListQueue()), true);
+  assert.equal(await idbSaveRestoreCheckpoint(originalState), true);
 
   const changedQueue = [{
     id: 'purchase-receive:replacement',
@@ -409,7 +409,7 @@ test('restore checkpoint preserves and restores the exact pending offline queue'
 
 test('restore queue checkpoint read failures are distinct from a missing legacy checkpoint', async () => {
   const state = { counters: { bill: 42 } } as unknown as POSState;
-  assert.equal(await idbSaveRestoreCheckpoint(state, []), true);
+  assert.equal(await idbSaveRestoreCheckpoint(state), true);
   const originalTransaction = IDBDatabase.prototype.transaction;
   IDBDatabase.prototype.transaction = function (...args: Parameters<IDBDatabase['transaction']>) {
     const stores = Array.isArray(args[0]) ? args[0] : [args[0]];
@@ -561,7 +561,7 @@ test('restore applies POS state and queue and clears checkpoint in one committed
 
   assert.equal(await idbSaveState(previousState), true);
   assert.equal(await idbReplaceQueue(previousQueue), true);
-  assert.equal(await idbSaveRestoreCheckpoint(previousState, previousQueue), true);
+  assert.equal(await idbSaveRestoreCheckpoint(previousState), true);
   assert.equal(await idbApplyRestoreSnapshot(restoredState, restoredQueue), true);
   assert.equal((await idbLoadState())?.counters.bill, restoredState.counters.bill);
   assert.deepEqual(await idbListQueue(), restoredQueue);
@@ -590,7 +590,7 @@ test('atomic restore commit saves POS state, replaces queue, and clears checkpoi
 
   assert.equal(await idbSaveState(beforeState), true);
   assert.equal(await idbReplaceQueue(beforeQueue), true);
-  assert.equal(await idbSaveRestoreCheckpoint(beforeState, beforeQueue), true);
+  assert.equal(await idbSaveRestoreCheckpoint(beforeState), true);
   assert.equal(await idbApplyRestoreSnapshot(restoredState, restoredQueue), true);
   assert.equal((await idbLoadState())?.counters.bill, restoredState.counters.bill);
   assert.deepEqual(await idbListQueue(), restoredQueue);
