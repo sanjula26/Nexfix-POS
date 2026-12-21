@@ -4,7 +4,7 @@
  */
 
 import type { POSState } from './types';
-import { idbAvailable, idbGetMeta, idbListQueue, idbSetMeta, idbSetMetaStrict } from './db';
+import { idbAvailable, idbGetMeta, idbListQueue, idbReadRecoverySnapshot, idbSetMeta, idbSetMetaStrict } from './db';
 import { encryptBackupState, sha256Hex } from './backupCrypto';
 import { getPendingBusinessQueueOperations } from './backupQueueGuard';
 import { countUnscopedBusinessQueueOperations, createRecoveryPackage } from './recoveryPackage';
@@ -39,14 +39,18 @@ export async function downloadBackup(state: POSState, kind: 'manual' | 'auto' = 
   if (wantDownload) {
     try {
       if (!idbAvailable()) throw new Error('IndexedDB is unavailable. The backup cannot verify this PC’s pending sync queue.');
-      const queueSnapshot = await idbListQueue();
+      const durableSnapshot = await idbReadRecoverySnapshot();
+      if (!durableSnapshot || JSON.stringify(durableSnapshot.state) !== JSON.stringify(state)) {
+        throw new Error('The latest POS state and sync queue could not be captured as one consistent IndexedDB snapshot. Retry the manual backup.');
+      }
+      const queueSnapshot = durableSnapshot.queue;
       const pending = getPendingBusinessQueueOperations(queueSnapshot);
       pendingQueueCount = pending.length;
       const unscopedQueueCount = countUnscopedBusinessQueueOperations(queueSnapshot);
       const shopId = getLocalShopId();
       if (!shopId) throw new Error('Shop Backup ID is missing. Reconnect this PC to the correct shop before exporting an encrypted backup.');
       const exportedAt = new Date().toISOString();
-      const recoveryPackage = createRecoveryPackage(state, queueSnapshot, shopId, exportedAt);
+      const recoveryPackage = createRecoveryPackage(durableSnapshot.state, queueSnapshot, shopId, exportedAt);
       const encrypted = await encryptBackupState(recoveryPackage, shopId, 'manual', exportedAt);
       const filePayload = {
         _meta: {
