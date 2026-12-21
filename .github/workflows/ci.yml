@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
-    branches: [main]
+    branches: [main, feat/manual-backup-queue-recovery-mainline-20261221]
   workflow_dispatch:
 
 permissions:
