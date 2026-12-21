@@ -1859,3 +1859,14 @@ test('Safe Exit Cloud sync is pinned to the expected shop identity', () => {
   assert.match(bridge, /expectedShopId && getCloudShopId\(\) !== expectedShopId/);
   assert.match(bridge, /shop\.shopId !== expectedShopId/);
 });
+
+
+test('deferred Google Drive uploads are pinned to the original Drive shop partition', () => {
+  const drive = readFileSync(new URL('../src/lib/driveSync.ts', import.meta.url), 'utf8');
+  const backup = readFileSync(new URL('../src/lib/backup.ts', import.meta.url), 'utf8');
+  const appLayout = readFileSync(new URL('../src/components/AppLayout.tsx', import.meta.url), 'utf8');
+  assert.match(drive, /expectedShopId && shopId !== expectedShopId/);
+  assert.match(backup, /backupStateToGoogle\(state, kind, options\.expectedShopId\)/);
+  assert.match(appLayout, /expectedShopId: pending\.shopId/);
+  assert.match(appLayout, /expectedShopId: shopId/);
+});
