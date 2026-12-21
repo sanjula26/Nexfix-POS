@@ -1790,6 +1790,11 @@ test('recovered queue review exposes only operation type and ID and quarantines 
   assert.ok(settingsSource.includes('idbAcknowledgeQueue([op.id])'),
     'tracked-unit deletion can only be removed through the explicit Admin manual-reconciliation action');
   assert.ok(settingsSource.includes("op.type === 'inventory_unit_delete'"));
+  const resumeStart = settingsSource.indexOf('const resumeRecoveredQueue');
+  const quarantineCheck = settingsSource.indexOf("queue.filter(op => op.type === 'inventory_unit_delete')", resumeStart);
+  const explicitFlush = settingsSource.indexOf('flushOfflineQueue(true)', resumeStart);
+  assert.ok(resumeStart >= 0 && quarantineCheck > resumeStart && explicitFlush > quarantineCheck,
+    'Admin replay must stop for tracked-unit deletions before starting the one-shot queue flush');
   assert.ok(offlineSource.includes('blockedUnsafeInventoryDelete'),
     'queue replay must stop before the non-atomic tracked-unit deletion RPC sequence');
 });
