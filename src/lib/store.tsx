@@ -761,7 +761,7 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
     // Known demo passwords are never accepted by production builds, including
     // on databases upgraded from an older release that still contain a legacy user.
     const retiredDemoPasswords = ['admin', 'cashier'].map(prefix => prefix + '123');
-    if (import.meta.env.VITE_SEED_DEMO !== 'true' && retiredDemoPasswords.some(value => value.toLowerCase() === password.toLowerCase())) {
+    if (import.meta.env?.VITE_SEED_DEMO !== 'true' && retiredDemoPasswords.some(value => value.toLowerCase() === password.toLowerCase())) {
       return { ok: false, error: 'This password is a retired demo credential. Use the password created during administrator setup.' };
     }
 
