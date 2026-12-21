@@ -21,7 +21,7 @@ export function buildBackupFilename(prefix = 'nexfix-backup'): string {
   return `${prefix}_${stamp}.json`;
 }
 
-export interface BackupOptions { download?: boolean; cloud?: boolean; recoveryQueue?: readonly QueueOp[]; }
+export interface BackupOptions { download?: boolean; cloud?: boolean; recoveryQueue?: readonly QueueOp[]; expectedShopId?: string; }
 
 export interface BackupResult { local: boolean; cloud: boolean; verified?: boolean; fileName?: string; size?: number; sha256?: string; pendingQueueCount?: number; warning?: string; error?: string; }
 
@@ -178,7 +178,7 @@ async function runCloudBackupSerialized(
   cloudBackupQueue = new Promise<void>((resolve) => { release = resolve; });
   await previous;
   try {
-    return await backupStateToGoogle(state, kind);
+    return await backupStateToGoogle(state, kind, options.expectedShopId);
   } finally {
     release();
   }
