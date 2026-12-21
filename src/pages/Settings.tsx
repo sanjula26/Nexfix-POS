@@ -1553,6 +1553,9 @@ export default function Settings() {
                 <p className="font-semibold text-amber-600 dark:text-amber-400">Offline Safe Exit recovery is waiting for Cloud / Google Drive confirmation.</p>
                 <p className="text-faint mt-1">Verified local file: {backupMeta.pendingOfflineExitSnapshot.fileName}</p>
                 <p className="text-faint mt-1">Cloud: {backupMeta.pendingOfflineExitSnapshot.pendingCloud ? 'Pending retry' : 'Confirmed'} · Google Drive: {backupMeta.pendingOfflineExitSnapshot.pendingDrive ? 'Pending retry' : 'Confirmed'}</p>
+                {backupMeta.pendingOfflineExitSnapshot.pendingCloud && !backupMeta.pendingOfflineExitSnapshot.cloudShopId
+                  && <p className="text-amber-600 dark:text-amber-400 mt-1">Cloud shop identity was not available when Exit was saved. Automatic Cloud retry is paused to prevent sending this shop’s backup to a different shop. Reconnect the original Cloud shop before retrying.</p>}
+
                 <p className="text-faint mt-1">Pending local operations: {backupMeta.pendingOfflineExitSnapshot.pendingQueueCount}</p>
                 {backupMeta.pendingOfflineExitSnapshot.lastError && <p className="text-rose-500 mt-1">{backupMeta.pendingOfflineExitSnapshot.lastError}</p>}
                 <p className="text-faint mt-2">Keep this PC online and signed in to the original Cloud shop. Nexfix will retry automatically; the pending marker remains until both services confirm.</p>
