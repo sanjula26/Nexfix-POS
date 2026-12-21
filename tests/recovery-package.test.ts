@@ -5,8 +5,9 @@ import type { POSState } from '../src/lib/types.ts';
 import type { QueueOp } from '../src/lib/db.ts';
 
 const state = { products: [], sales: [], settings: {} } as unknown as POSState;
-const shopId = 'shop-recovery-a';
-const scope = { shopId, userId: 'cloud-user-a' };
+const shopId = 'backup-id-a';
+const cloudShopId = 'cloud-shop-a';
+const scope = { shopId: cloudShopId, userId: 'cloud-user-a' };
 
 function saleQueue(id = 'sale:sale-1'): QueueOp {
   return {
@@ -26,7 +27,7 @@ test('recovery package includes the full ordered queue and keeps stable operatio
     { id: 'state-1', ts: '2026-12-21T05:00:02.000Z', type: 'state_write' },
     saleQueue(),
   ] as QueueOp[];
-  const recovery = createRecoveryPackage(state, queue, shopId, '2026-12-21T05:01:00.000Z');
+  const recovery = createRecoveryPackage(state, queue, shopId, '2026-12-21T05:01:00.000Z', cloudShopId);
   assert.equal(recovery.format, 'nexfix-recovery-package-v1');
   assert.equal(recovery.syncQueue.length, 2);
   assert.equal(recovery.syncQueue[0].id, 'sale:sale-1');
@@ -38,9 +39,9 @@ test('recovery package rejects queue operations bound to another Cloud shop', ()
   wrongShop.payload = JSON.stringify({
     saleId: 'sale-1',
     input: { lines: [] },
-    cloudScope: { shopId: 'different-shop', userId: 'cloud-user-a' },
+    cloudScope: { shopId: 'different-cloud-shop', userId: 'cloud-user-a' },
   });
-  assert.throws(() => validateRecoveryQueue([wrongShop], shopId), /different shop/i);
+  assert.throws(() => validateRecoveryQueue([wrongShop], shopId), /different Cloud shop/i);
 });
 
 test('recovery package rejects malformed, duplicate, or oversized queue entries', () => {
@@ -61,7 +62,7 @@ test('recovery package rejects unsupported operation types and malformed busines
 });
 
 test('recovery package envelope Shop Backup ID must match the encrypted envelope scope', () => {
-  const recovery = createRecoveryPackage(state, [saleQueue()], shopId, '2026-12-21T05:01:00.000Z');
+  const recovery = createRecoveryPackage(state, [saleQueue()], shopId, '2026-12-21T05:01:00.000Z', cloudShopId);
   assert.equal(validateRecoveryPackage(recovery, shopId).shopId, shopId);
   assert.throws(() => validateRecoveryPackage(recovery, 'another-shop'), /does not match/i);
 });

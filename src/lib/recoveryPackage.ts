@@ -10,6 +10,7 @@ export interface RecoveryPackageV1 {
   format: typeof RECOVERY_PACKAGE_FORMAT;
   version: 1;
   shopId: string;
+  cloudShopId?: string;
   exportedAt: string;
   state: POSState;
   syncQueue: QueueOp[];
@@ -39,7 +40,7 @@ function requiredArray(value: Record<string, unknown>, key: string): unknown[] {
   return result;
 }
 
-function validateBusinessPayload(type: string, payloadText: string, shopId: string): void {
+function validateBusinessPayload(type: string, payloadText: string, expectedCloudShopId?: string): string | undefined {
   let payload: Record<string, unknown>;
   try {
     const parsed: unknown = JSON.parse(payloadText);
@@ -56,10 +57,11 @@ function validateBusinessPayload(type: string, payloadText: string, shopId: stri
       || typeof scope.userId !== 'string' || !scope.userId.trim()) {
       throw new Error('Recovery queue contains an invalid original Cloud identity.');
     }
-    if (scope.shopId.trim() !== shopId) {
-      throw new Error('Recovery queue contains an operation from a different shop. Restore was cancelled.');
+    if (expectedCloudShopId && scope.shopId.trim() !== expectedCloudShopId) {
+      throw new Error('Recovery queue contains an operation from a different Cloud shop. Restore was cancelled.');
     }
   }
+  const cloudShopId = scope && isRecord(scope) && typeof scope.shopId === 'string' ? scope.shopId.trim() : undefined;
 
   if (type === 'sale_create') {
     requiredString(payload, 'saleId');
@@ -100,16 +102,17 @@ function validateBusinessPayload(type: string, payloadText: string, shopId: stri
     const unit = requiredRecord(payload, 'unit');
     requiredString(unit, 'id');
   }
+  return cloudShopId;
 }
 
-export function validateRecoveryQueue(input: unknown, shopId: string): QueueOp[] {
-  if (!shopId.trim() || shopId.length > 100) throw new Error('Recovery package has an invalid Shop Backup ID.');
+export function validateRecoveryQueue(input: unknown, expectedCloudShopId?: string): QueueOp[] {
   if (!Array.isArray(input) || input.length > MAX_QUEUE_ITEMS) {
     throw new Error('Recovery queue is invalid or exceeds the 10,000-operation safety limit.');
   }
 
   const ids = new Set<string>();
   let totalPayloadBytes = 0;
+  let inferredCloudShopId = expectedCloudShopId || '';
   const result: QueueOp[] = [];
 
   for (const raw of input) {
@@ -158,7 +161,13 @@ export function validateRecoveryQueue(input: unknown, shopId: string): QueueOp[]
     if (size > MAX_QUEUE_PAYLOAD_BYTES || totalPayloadBytes > MAX_TOTAL_QUEUE_BYTES) {
       throw new Error('Recovery queue exceeds the backup size safety limit.');
     }
-    validateBusinessPayload(type, payload, shopId);
+    const entryCloudShopId = validateBusinessPayload(type, payload, inferredCloudShopId || undefined);
+    if (entryCloudShopId) {
+      if (inferredCloudShopId && inferredCloudShopId !== entryCloudShopId) {
+        throw new Error('Recovery queue contains operations from multiple Cloud shops.');
+      }
+      inferredCloudShopId = entryCloudShopId;
+    }
     result.push({ id, ts, type, payload } as QueueOp);
   }
 
@@ -177,7 +186,8 @@ export function isRecoveryPackage(input: unknown): input is RecoveryPackageV1 {
 
 export function validateRecoveryPackage(input: unknown, expectedShopId?: string): RecoveryPackageV1 {
   if (!isRecoveryPackage(input)) throw new Error('Encrypted backup does not contain a supported recovery package.');
-  if (!input.shopId.trim() || input.shopId.length > 100 || !Number.isFinite(Date.parse(input.exportedAt))) {
+  if (!input.shopId.trim() || input.shopId.length > 100 || !Number.isFinite(Date.parse(input.exportedAt))
+    || (input.cloudShopId !== undefined && (typeof input.cloudShopId !== 'string' || !input.cloudShopId.trim() || input.cloudShopId.length > 100))) {
     throw new Error('Recovery package metadata is invalid.');
   }
   if (expectedShopId && input.shopId !== expectedShopId) {
@@ -187,9 +197,10 @@ export function validateRecoveryPackage(input: unknown, expectedShopId?: string)
     format: RECOVERY_PACKAGE_FORMAT,
     version: 1,
     shopId: input.shopId,
+    ...(typeof input.cloudShopId === 'string' ? { cloudShopId: input.cloudShopId } : {}),
     exportedAt: input.exportedAt,
     state: input.state,
-    syncQueue: validateRecoveryQueue(input.syncQueue, input.shopId),
+    syncQueue: validateRecoveryQueue(input.syncQueue, typeof input.cloudShopId === 'string' ? input.cloudShopId : undefined),
   };
 }
 
@@ -198,11 +209,13 @@ export function createRecoveryPackage(
   queue: QueueOp[],
   shopId: string,
   exportedAt: string,
+  cloudShopId?: string,
 ): RecoveryPackageV1 {
   return validateRecoveryPackage({
     format: RECOVERY_PACKAGE_FORMAT,
     version: 1,
     shopId,
+    ...(cloudShopId ? { cloudShopId } : {}),
     exportedAt,
     state,
     syncQueue: queue,
