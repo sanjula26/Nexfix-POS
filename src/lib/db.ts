@@ -133,12 +133,17 @@ export async function idbApplyRestoreSnapshot(state:POSState,queue?:readonly Que
     const tx=idbReadWriteTransaction(db,[STORE_STATE,STORE_QUEUE,STORE_META],'strict');
     const complete=idbTransactionComplete(tx,'POS restore commit failed');
     tx.objectStore(STORE_STATE).put({key:'main',value:state,updatedAt:new Date().toISOString()});
+    const queueStore=tx.objectStore(STORE_QUEUE);
     if(queue!==undefined){
-      const store=tx.objectStore(STORE_QUEUE);
-      store.clear();
-      for(const operation of queue) store.put(operation);
+      queueStore.clear();
+      for(const operation of queue) queueStore.put(operation);
+    }
+    // Legacy backups do not contain a queue. Preserve the current queue, but
+    // still pause it for Admin review so it cannot be replayed against restored data.
+    const finalQueueRequest=queueStore.getAll();
+    finalQueueRequest.onsuccess=()=>{
       const metaStore=tx.objectStore(STORE_META);
-      if(queue.length>0) metaStore.put({key:'recovery_queue_hold',value:true,updatedAt:new Date().toISOString()});
+      if((finalQueueRequest.result||[]).length>0) metaStore.put({key:'recovery_queue_hold',value:true,updatedAt:new Date().toISOString()});
       else metaStore.delete('recovery_queue_hold');
     }
     const stateStore=tx.objectStore(STORE_STATE);
