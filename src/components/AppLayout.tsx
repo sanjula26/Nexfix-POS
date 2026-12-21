@@ -916,14 +916,18 @@ export default function AppLayout() {
             }
             // A fresh, confirmed pair of backups supersedes an older pending outbox
             // only when both saved shop identities match this exact exit.
-            await idbUpdateMetaStrict(current => {
-              const previousPending = current.pendingOfflineExitSnapshot;
-              if (previousPending?.shopId === shopId && previousPending.cloudShopId === cloudShopIdAtStart) {
-                return { ...current, pendingOfflineExitSnapshot: undefined };
-              }
-              return current;
-            });
-            await refreshBackupMeta();
+            try {
+              await idbUpdateMetaStrict(current => {
+                const previousPending = current.pendingOfflineExitSnapshot;
+                if (previousPending?.shopId === shopId && previousPending.cloudShopId === cloudShopIdAtStart) {
+                  return { ...current, pendingOfflineExitSnapshot: undefined };
+                }
+                return current;
+              });
+              await refreshBackupMeta();
+            } catch (error) {
+              console.warn('[Safe Exit] Confirmed backups succeeded, but an older pending retry marker could not be cleared:', error);
+            }
             backupConfirmed = true;
           } else {
             const previewState = await flushLocalPersistence();
