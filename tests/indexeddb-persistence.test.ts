@@ -686,3 +686,24 @@ test('Safe Exit refuses Cloud snapshot upload while recovered operations are hel
     await idbDeleteMetaValue('recovery_queue_hold');
   }
 });
+
+
+test('restored pending queue is held for Admin review and an empty recovery queue clears the hold', async () => {
+  await idbClearQueue();
+  await idbDeleteMetaValue('recovery_queue_hold');
+  const state = { counters: { bill: 903 } } as unknown as POSState;
+  const recoveredQueue = [{
+    id: 'sale:recovered-queue-hold',
+    ts: '2026-12-21T15:00:00.000Z',
+    type: 'sale_create' as const,
+    payload: JSON.stringify({ saleId: 'recovered-queue-hold', cloudScope: { shopId: 'shop-a', userId: 'user-a' } }),
+  }];
+
+  assert.equal(await idbApplyRestoreSnapshot(state, recoveredQueue), true);
+  assert.equal(await idbGetMetaValue('recovery_queue_hold'), true);
+  assert.deepEqual(await idbListQueue(), recoveredQueue);
+
+  assert.equal(await idbApplyRestoreSnapshot(state, []), true);
+  assert.equal(await idbGetMetaValue('recovery_queue_hold'), null);
+  assert.deepEqual(await idbListQueue(), []);
+});
