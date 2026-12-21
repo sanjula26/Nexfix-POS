@@ -341,7 +341,7 @@ export default function Settings() {
   const [recoveryKeyInput, setRecoveryKeyInput] = useState('');
   const [recoveryKeyMsg, setRecoveryKeyMsg] = useState('');
   const [recoveryKeyReady, setRecoveryKeyReady] = useState(() => hasRecoveryKey(recoveryScope));
-  const [manualRecoveryScope, setManualRecoveryScope] = useState('');
+  const [manualRecoveryScope, setManualRecoveryScope] = useState(() => getLocalShopId());
   useEffect(() => {
     let active = true;
     setRecoveryScopeReady(false);
