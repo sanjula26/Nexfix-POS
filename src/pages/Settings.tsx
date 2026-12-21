@@ -23,7 +23,7 @@ import { getMachineIdentity } from '../lib/machine';
 import { clearUpdaterCredentialsForRecovery, isUpdaterAuthorizationError } from '../lib/updaterErrors';
 import OwnerPhonePairingPanel from '../components/OwnerPhonePairingPanel';
 import { uid } from '../lib/utils';
-import { idbGetMetaValue, idbDeleteMetaValue, idbPutMetaValue, idbListQueue } from '../lib/db';
+import { idbGetMetaValue, idbDeleteMetaValue, idbPutMetaValue, idbAcknowledgeQueue, idbListQueue } from '../lib/db';
 import { isValidReceiptLogoDataUrl } from '../lib/receiptBranding';
 
 export default function Settings() {
@@ -35,6 +35,7 @@ export default function Settings() {
   const [backupMsg, setBackupMsg] = useState('');
   const [recoveredQueueHold, setRecoveredQueueHold] = useState<boolean | null>(null);
   const [recoveredQueueCount, setRecoveredQueueCount] = useState(0);
+  const [recoveredQueueItems, setRecoveredQueueItems] = useState<Awaited<ReturnType<typeof idbListQueue>>>([]);
   const [recoveredQueueMsg, setRecoveredQueueMsg] = useState('');
   const [autoHours, setAutoHours] = useState(backupMeta.autoBackupHours ?? 24);
   const gEnabled = isGoogleSyncEnabled();
@@ -413,6 +414,7 @@ export default function Settings() {
         if (!active) return;
         setRecoveredQueueHold(hold === true);
         setRecoveredQueueCount(queue.length);
+        setRecoveredQueueItems(queue);
       })
       .catch(() => {
         if (!active) return;
@@ -907,6 +909,12 @@ export default function Settings() {
       await queueWrite('recovered_queue_reconcile', { enqueueSnapshot: false });
       const queue = await idbListQueue();
       setRecoveredQueueCount(queue.length);
+      setRecoveredQueueItems(queue);
+      const quarantinedDeletes = queue.filter(op => op.type === 'inventory_unit_delete');
+      if (quarantinedDeletes.length > 0) {
+        setRecoveredQueueMsg(`${quarantinedDeletes.length} tracked-unit deletion operation(s) are quarantined. Check the old PC and Cloud, then mark each one as manually reconciled before resuming the remaining queue.`);
+        return;
+      }
       if (!queue.length) {
         const cleared = await idbDeleteMetaValue('recovery_queue_hold');
         if (cleared) {
@@ -958,6 +966,35 @@ export default function Settings() {
       setRecoveredQueueMsg(error instanceof Error ? error.message : 'Could not complete recovery queue review. The safety hold remains active.');
     }
   };
+  const markRecoveredDeleteResolved = async (op: Awaited<ReturnType<typeof idbListQueue>>[number]) => {
+    if (op.type !== 'inventory_unit_delete' || user?.role !== 'admin') return;
+    if (!(await confirmSensitiveAdmin('mark tracked-unit deletion as manually reconciled'))) return;
+    const approved = window.confirm(
+      `This removes ${op.id} from the local recovery queue without sending it to Cloud. Continue only after checking the old PC and Cloud records. If the tracked unit still exists in Cloud, delete it manually from Inventory after reviewing the unit history. Continue?`
+    );
+    if (!approved) return;
+    const root = typeof document !== 'undefined' ? document.documentElement : null;
+    const wasInert = root?.inert === true;
+    if (root) root.inert = true;
+    try {
+      const held = await idbPutMetaValue('recovery_queue_hold', true);
+      if (!held) throw new Error('Could not pause Cloud sync. The deletion operation was not changed.');
+      await flushOfflineQueue();
+      const removed = await idbAcknowledgeQueue([op.id]);
+      if (!removed) throw new Error('Could not remove the quarantined operation. It remains pending.');
+      const remaining = await idbListQueue();
+      setRecoveredQueueItems(remaining);
+      setRecoveredQueueCount(remaining.length);
+      setRecoveredQueueHold(true);
+      setRecoveredQueueMsg(`Tracked-unit deletion ${op.id} was removed from automatic replay after Admin confirmation. Check Cloud manually; ${remaining.length} other operation(s) remain paused.`);
+    } catch (error) {
+      setRecoveredQueueHold(true);
+      setRecoveredQueueMsg(error instanceof Error ? error.message : 'Could not manually reconcile the tracked-unit deletion.');
+    } finally {
+      if (root) root.inert = wasInert;
+    }
+  };
+
 
   const importRecoveryKeyFile = async (file?: File) => {
     if (!file) return;
@@ -1501,13 +1538,33 @@ export default function Settings() {
             <h3 className="font-bold text-ink flex items-center gap-2 mb-2"><span className="w-8 h-8 rounded-lg bg-sky-500/10 text-sky-500 flex items-center justify-center"><Database size={15} /></span>Data &amp; Backup</h3>
             <p className="text-xs text-faint mb-3">Primary store: <b className="text-ink">IndexedDB</b> (large capacity). localStorage kept as fast cache. Works fully offline — auto-syncs when the network returns.</p>
             <div className="flex flex-wrap gap-2 mb-4 text-[11px] font-semibold"><span className={`badge ${connectivity === 'online' ? 'bg-emerald-500/15 text-emerald-600' : 'bg-rose-500/15 text-rose-500'}`}>{connectivity === 'online' ? '● ONLINE' : '● OFFLINE'}</span>{pendingQueueCount > 0 && <span className="badge bg-amber-500/15 text-amber-600">{pendingQueueCount} queued write(s)</span>}{backupMeta.lastManualBackupAt && <span className="badge bg-sky-500/10 text-sky-600">Last manual: {new Date(backupMeta.lastManualBackupAt).toLocaleString()}</span>}{backupMeta.lastAutoBackupAt && <span className="badge bg-violet-500/10 text-violet-600">Last auto: {new Date(backupMeta.lastAutoBackupAt).toLocaleString()}</span>}{backupMeta.lastCloudBackupAt && <span className="badge bg-emerald-500/10 text-emerald-600">Last cloud: {new Date(backupMeta.lastCloudBackupAt).toLocaleString()}</span>}{backupMeta.lastCloudBackupError && <span className="badge bg-rose-500/10 text-rose-600" title={backupMeta.lastCloudBackupError}>Last cloud error: {backupMeta.lastCloudBackupError}</span>}</div>
-            {recoveredQueueHold === true && (
+            {(recoveredQueueHold === true || recoveredQueueItems.some(op => op.type === 'inventory_unit_delete')) && (
               <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3.5 mb-4">
-                <div className="text-[12px] font-bold text-amber-700 dark:text-amber-300 mb-1">Recovered Cloud operations are paused for safety</div>
-                <p className="text-[11px] text-amber-700 dark:text-amber-300">{recoveredQueueCount} pending operation(s) were restored from the backup. They will not sync until the shop Admin reviews them. Before resuming, shut down and disconnect the old PC and check whether these operations already reached Cloud. Some tracked-unit deletions are not safe to replay twice.</p>
-                {user?.role === 'admin'
+                <div className="text-[12px] font-bold text-amber-700 dark:text-amber-300 mb-1">
+                  {recoveredQueueHold === true ? 'Recovered Cloud operations are paused for safety' : 'Tracked-unit deletion is quarantined for manual review'}
+                </div>
+                <p className="text-[11px] text-amber-700 dark:text-amber-300">
+                  {recoveredQueueHold === true
+                    ? `${recoveredQueueCount} pending operation(s) are held locally. They will not sync until the shop Admin reviews them. Before resuming, shut down and disconnect the old PC and check whether these operations already reached Cloud.`
+                    : 'Tracked-unit deletion is not replayed automatically because its current Cloud path uses two separate writes and could resurrect a unit if the app stops between them.'}
+                </p>
+                <p className="text-[10px] font-semibold text-amber-700 dark:text-amber-300 mt-3 mb-1">Read-only operation summary (type and ID only; payloads are hidden):</p>
+                <div className="space-y-2">
+                  {(recoveredQueueHold === true ? recoveredQueueItems : recoveredQueueItems.filter(op => op.type === 'inventory_unit_delete')).slice(0, 8).map(op => (
+                    <div key={op.id} className="rounded-lg border border-amber-500/20 bg-white/40 dark:bg-black/10 p-2">
+                      <div className="text-[10px] font-semibold text-ink break-all">{op.type.replace(/_/g, ' ')} · {op.id}</div>
+                      {op.type === 'inventory_unit_delete' && user?.role === 'admin' && (
+                        <button type="button" className="btn btn-soft !py-1 !px-2 text-[10px] mt-2" onClick={() => void markRecoveredDeleteResolved(op)}>
+                          Mark manually reconciled (do not replay)
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+                {recoveredQueueItems.length > 8 && <p className="text-[10px] text-amber-700 dark:text-amber-300 mt-2">Showing up to 8 of {recoveredQueueItems.length} queued operation(s).</p>}
+                {recoveredQueueHold === true && (user?.role === 'admin'
                   ? <button type="button" className="btn btn-soft mt-3" onClick={() => void resumeRecoveredQueue()}>Review &amp; resume recovered operations</button>
-                  : <p className="text-[11px] font-semibold mt-2">Ask the shop Admin to review and resume these operations.</p>}
+                  : <p className="text-[11px] font-semibold mt-2">Ask the shop Admin to review and resume these operations.</p>)}
                 {recoveredQueueMsg && <p className="text-[11px] font-semibold mt-2">{recoveredQueueMsg}</p>}
               </div>
             )}
