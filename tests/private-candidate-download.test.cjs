@@ -70,7 +70,9 @@ test('candidate workflow is manual, explicitly confirmed, allowlisted, and write
   assert.match(workflow, /confirm_candidate_upload/);
   assert.match(workflow, /ref: \$\{\{ inputs\.candidate_branch \}\}/);
   assert.match(workflow, /git rev-parse HEAD/);
-  assert.match(workflow, /sourceSha -notmatch '^\[a-f0-9\]\{40\}\
+  assert.ok(workflow.includes("sourceSha -notmatch '^[a-f0-9]{40}$'"));
+  assert.ok(workflow.includes('"SOURCE_SHA=$sourceSha"'));
+  assert.ok(workflow.includes('$env:SOURCE_SHA'));
   assert.match(workflow, /candidates\/\$env:SOURCE_SHA/);
   assert.match(workflow, /metadata\.json/);
   assert.match(workflow, /installerSha512/);
