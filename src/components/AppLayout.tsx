@@ -12,7 +12,7 @@ import { usePOS } from '../lib/store';
 import { fmtNum } from '../lib/utils';
 import { downloadBackup } from '../lib/backup';
 import { getLocalShopId, getGoogleScriptUrl, isGoogleSyncEnabled } from '../lib/driveSync';
-import { hasRecoveryKey } from '../lib/backupCrypto';
+import { getRecoveryKey, hasRecoveryKey, sha256Hex } from '../lib/backupCrypto';
 import { Avatar, Modal } from './ui';
 import CommandPalette from './CommandPalette';
 import { getCloudActivityState, getCloudActivityScope, subscribeCloudActivity, setCloudActivityScope } from '../lib/cloudActivity';
@@ -753,10 +753,14 @@ export default function AppLayout() {
           const shopId = getLocalShopId();
           const recoveryKeyAvailable = Boolean(shopId && hasRecoveryKey(shopId));
           const recoveryMeta = await idbGetMeta();
+          const activeRecoveryKey = shopId ? getRecoveryKey(shopId) : null;
           const recoveryKeyExported = Boolean(
-            shopId && recoveryMeta.recoveryKeyExportedShopId === shopId
+            shopId && activeRecoveryKey
+            && recoveryMeta.recoveryKeyExportedShopId === shopId
             && recoveryMeta.recoveryKeyExportedAt
-            && Number.isFinite(Date.parse(recoveryMeta.recoveryKeyExportedAt)),
+            && Number.isFinite(Date.parse(recoveryMeta.recoveryKeyExportedAt))
+            && recoveryMeta.recoveryKeyExportedHash
+            && await sha256Hex(activeRecoveryKey) === recoveryMeta.recoveryKeyExportedHash,
           );
           if (!shopId || !recoveryKeyAvailable || !recoveryKeyExported) {
             throw new Error('Safe Exit requires this shop’s Recovery Key to be saved as a verified RECOVERY_KEY.txt file in a separate safe location. Export it in Settings, then retry Exit.');
