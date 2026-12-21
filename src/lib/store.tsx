@@ -4220,6 +4220,9 @@ const deletePurchase = useCallback((id: string) => {
       // Reconcile any offline sales whose durable sale_create queue row has not
       // yet been materialized, then atomically capture the final state + queue.
       await queueWrite('manual_backup_reconcile', { enqueueSnapshot: false });
+      if (stateRef.current !== snapshot) {
+        throw new Error('POS data changed while offline operations were being reconciled. No backup file was created; retry after changes stop.');
+      }
       const recoveryQueue = await idbSaveRecoverySnapshot(snapshot, 'strict');
       if (!recoveryQueue) {
         throw new Error('The latest POS data and pending queue could not be durably captured together. Manual backup was stopped.');
@@ -4250,7 +4253,7 @@ const deletePurchase = useCallback((id: string) => {
       if (root) root.inert = wasInert;
       manualBackupLockRef.current = false;
     }
-  }, [state, pushAudit, user, can, confirmSensitiveAdmin]);
+  }, [state, persistState, pushAudit, user, can, confirmSensitiveAdmin]);
 
   const refreshBackupMeta = useCallback(async () => {
     const meta = await idbGetMeta();
