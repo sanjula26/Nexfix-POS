@@ -48,7 +48,7 @@ export async function downloadBackup(state: POSState, kind: 'manual' | 'auto' = 
       if (!idbAvailable()) throw new Error('IndexedDB is not available. The full local recovery package could not be read.');
       const pendingQueue = options.recoveryQueue ?? await idbListQueue();
       if (pendingQueue.length > 10000) throw new Error('Too many pending offline operations for one recovery package. Sync or review the queue first.');
-      const queuePayloadBytes = pendingQueue.reduce((total, operation) => total + (typeof operation.payload === 'string' ? operation.payload.length : 0), 0);
+      const queuePayloadBytes = pendingQueue.reduce((total, operation) => total + ('payload' in operation && typeof operation.payload === 'string' ? operation.payload.length : 0), 0);
       if (queuePayloadBytes > 64 * 1024 * 1024) throw new Error('Pending offline queue is too large for one manual recovery file. Sync or review the queue first.');
       const recoveryPackage: BackupEnvelope = {
         ...payload,
