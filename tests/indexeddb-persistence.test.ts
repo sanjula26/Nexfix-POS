@@ -499,3 +499,42 @@ test('atomic restore rollback fails closed when its queue checkpoint is missing'
   await idbClearRestoreCheckpoint();
   await idbClearQueue();
 });
+
+
+test('legacy restore checkpoint rolls back state without changing the existing queue', async () => {
+  await idbClearQueue();
+  const previousState = { counters: { bill: 801 } } as unknown as POSState;
+  const currentState = { counters: { bill: 802 } } as unknown as POSState;
+  const existingQueue = [{
+    id: 'sale:legacy-queue-preserved',
+    ts: '2026-11-12T13:00:00.000Z',
+    type: 'sale_create' as const,
+    payload: JSON.stringify({ saleId: 'legacy-queue-preserved' }),
+  }];
+  assert.equal(await idbSaveState(currentState), true);
+  assert.equal(await idbReplaceQueue(existingQueue), true);
+
+  const database = await new Promise<IDBDatabase>((resolve, reject) => {
+    const request = indexedDB.open('nexfix_pos_db', 1);
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error || new Error('Could not open legacy checkpoint test database.'));
+  });
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const transaction = database.transaction('app_state', 'readwrite');
+      const store = transaction.objectStore('app_state');
+      store.put({ key: 'restore_checkpoint', value: previousState, updatedAt: '2026-11-12T12:59:00.000Z' });
+      store.delete('restore_checkpoint_queue');
+      transaction.oncomplete = () => resolve();
+      transaction.onerror = () => reject(transaction.error || new Error('Could not create legacy checkpoint.'));
+      transaction.onabort = () => reject(transaction.error || new Error('Legacy checkpoint transaction aborted.'));
+    });
+  } finally {
+    database.close();
+  }
+
+  assert.equal(await idbRollbackRestoreCheckpoint(), true);
+  assert.equal((await idbLoadState())?.counters.bill, previousState.counters.bill);
+  assert.deepEqual(await idbListQueue(), existingQueue);
+  await idbClearQueue();
+});
