@@ -1485,7 +1485,7 @@ export default function Settings() {
                   onClick={async () => {
                     setBackupMsg('Preparing secure backup…');
                     const result = await runManualBackup();
-                    setBackupMsg(result.ok ? 'Encrypted manual backup saved and verified successfully.' : (result.error || 'Backup download failed.'));
+                    setBackupMsg(result.ok ? (result.warning || 'Encrypted manual backup saved and verified successfully.') : (result.error || 'Backup download failed.'));
                   }}
                 >
                   <Download size={15} /> Export backup
