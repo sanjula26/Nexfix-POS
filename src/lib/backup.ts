@@ -4,6 +4,7 @@
  */
 
 import type { POSState } from './types';
+import type { QueueOp } from './db';
 import { idbAvailable, idbGetMeta, idbListQueue, idbSetMeta } from './db';
 import { getPendingBusinessQueueOperations } from './backupQueueGuard';
 import { dkey } from './utils';
@@ -20,7 +21,7 @@ export function buildBackupFilename(prefix = 'nexfix-backup'): string {
   return `${prefix}_${stamp}.json`;
 }
 
-export interface BackupOptions { download?: boolean; cloud?: boolean; }
+export interface BackupOptions { download?: boolean; cloud?: boolean; recoveryQueue?: readonly QueueOp[]; }
 
 export interface BackupResult { local: boolean; cloud: boolean; verified?: boolean; size?: number; sha256?: string; error?: string; }
 
@@ -45,7 +46,7 @@ export async function downloadBackup(state: POSState, kind: 'manual' | 'auto' = 
       const shopId = getLocalShopId();
       if (!shopId) throw new Error('Shop Backup ID is not available. Manual backup was stopped.');
       if (!idbAvailable()) throw new Error('IndexedDB is not available. The full local recovery package could not be read.');
-      const pendingQueue = await idbListQueue();
+      const pendingQueue = options.recoveryQueue ?? await idbListQueue();
       if (pendingQueue.length > 10000) throw new Error('Too many pending offline operations for one recovery package. Sync or review the queue first.');
       const queuePayloadBytes = pendingQueue.reduce((total, operation) => total + (typeof operation.payload === 'string' ? operation.payload.length : 0), 0);
       if (queuePayloadBytes > 64 * 1024 * 1024) throw new Error('Pending offline queue is too large for one manual recovery file. Sync or review the queue first.');
