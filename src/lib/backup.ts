@@ -85,7 +85,7 @@ export async function downloadBackup(state: POSState, kind: 'manual' | 'auto' = 
       }
       local = true;
       warning = pendingQueueCount > 0
-        ? \`Included ${pendingQueueCount} pending Cloud operation(s) with their original IDs. ${unscopedQueueCount} legacy operation(s) lack a verified original Cloud shop/user scope and will remain blocked for manual review; scoped operations replay only after current device/branch authorization.\`
+        ? `Included ${pendingQueueCount} pending Cloud operation(s) with their original IDs. ${unscopedQueueCount} legacy operation(s) lack a verified original Cloud shop/user scope and will remain blocked for manual review; scoped operations replay only after current device/branch authorization.`
         : 'The complete local sync queue is included; no pending business Cloud operations were found at snapshot time.';
     } catch (error) {
       errorMessage = error instanceof Error ? error.message : 'Encrypted backup could not be saved and verified.';
