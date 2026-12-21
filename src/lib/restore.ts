@@ -38,7 +38,8 @@ export async function rollbackRestore(): Promise<boolean> {
   const restored = await idbSaveState(checkpoint);
   if (!restored) return false;
   const queueCheckpoint = await idbLoadRestoreQueueCheckpoint();
-  if (queueCheckpoint && !(await idbReplaceQueue(queueCheckpoint))) return false;
+  if (queueCheckpoint === undefined) return false;
+  if (queueCheckpoint !== null && !(await idbReplaceQueue(queueCheckpoint))) return false;
   return idbClearRestoreCheckpoint();
 }
 
