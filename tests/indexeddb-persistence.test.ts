@@ -25,6 +25,7 @@ import {
   idbSaveRestoreCheckpoint,
   idbReplaceQueue,
   idbRollbackRestoreCheckpoint,
+  idbApplyRestoreSnapshot,
   idbSaveState,
 } from '../src/lib/db.ts';
 
@@ -561,6 +562,35 @@ test('restore applies POS state and queue and clears checkpoint in one committed
   assert.equal(await idbSaveState(previousState), true);
   assert.equal(await idbReplaceQueue(previousQueue), true);
   assert.equal(await idbSaveRestoreCheckpoint(previousState, previousQueue), true);
+  assert.equal(await idbApplyRestoreSnapshot(restoredState, restoredQueue), true);
+  assert.equal((await idbLoadState())?.counters.bill, restoredState.counters.bill);
+  assert.deepEqual(await idbListQueue(), restoredQueue);
+  assert.equal(await idbLoadRestoreCheckpoint(), null);
+  assert.equal(await idbLoadRestoreQueueCheckpoint(), null);
+  await idbClearQueue();
+});
+
+
+test('atomic restore commit saves POS state, replaces queue, and clears checkpoint together', async () => {
+  await idbClearQueue();
+  const beforeState = { counters: { bill: 901 } } as unknown as POSState;
+  const restoredState = { counters: { bill: 902 } } as unknown as POSState;
+  const beforeQueue = [{
+    id: 'sale:before-restore-commit',
+    ts: '2026-11-12T14:00:00.000Z',
+    type: 'sale_create' as const,
+    payload: JSON.stringify({ saleId: 'before-restore-commit' }),
+  }];
+  const restoredQueue = [{
+    id: 'purchase-receive:restored-package',
+    ts: '2026-11-12T14:01:00.000Z',
+    type: 'purchase_receive' as const,
+    payload: JSON.stringify({ purchaseId: 'restored-package' }),
+  }];
+
+  assert.equal(await idbSaveState(beforeState), true);
+  assert.equal(await idbReplaceQueue(beforeQueue), true);
+  assert.equal(await idbSaveRestoreCheckpoint(beforeState, beforeQueue), true);
   assert.equal(await idbApplyRestoreSnapshot(restoredState, restoredQueue), true);
   assert.equal((await idbLoadState())?.counters.bill, restoredState.counters.bill);
   assert.deepEqual(await idbListQueue(), restoredQueue);
