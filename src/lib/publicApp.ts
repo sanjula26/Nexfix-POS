@@ -11,7 +11,7 @@ function desktopBridge(): DesktopBridge | undefined {
 }
 
 export function getPublicAppUrl(): string {
-  const configured = String(import.meta.env.VITE_PUBLIC_APP_URL || '').trim();
+  const configured = String(import.meta.env?.VITE_PUBLIC_APP_URL || '').trim();
   if (configured.startsWith('https://') || configured.startsWith('http://')) return configured.replace(/\/+$/, '') + '/';
 
   if (typeof window !== 'undefined' && /^https?:$/.test(window.location.protocol)) {
