@@ -23,6 +23,7 @@ import {
   idbLoadState,
   idbSaveRestoreCheckpoint,
   idbReplaceQueue,
+  idbRollbackRestoreCheckpoint,
   idbSaveState,
 } from '../src/lib/db.ts';
 
@@ -328,9 +329,8 @@ test('restore checkpoint can recover the previous IndexedDB state after a failed
   const checkpoint = await idbLoadRestoreCheckpoint();
   assert.ok(checkpoint);
   assert.equal(checkpoint.counters.bill, original.counters.bill);
-  assert.equal(await idbSaveState(checkpoint), true);
+  assert.equal(await idbRollbackRestoreCheckpoint(), true);
   assert.equal((await idbLoadState())?.counters.bill, original.counters.bill);
-  assert.equal(await idbClearRestoreCheckpoint(), true);
   assert.equal(await idbLoadRestoreCheckpoint(), null);
 });
 
