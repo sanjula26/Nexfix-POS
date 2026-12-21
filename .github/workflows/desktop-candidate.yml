@@ -105,8 +105,8 @@ jobs:
           $ErrorActionPreference = 'Stop'
           if ([string]::IsNullOrWhiteSpace($env:VITE_GOOGLE_BACKUP_API_KEY)) { throw 'VITE_GOOGLE_BACKUP_API_KEY secret is empty.' }
           $base = (Get-Content package.json -Raw | ConvertFrom-Json).version
-          $shortSha = $env:SOURCE_SHA.Substring(0, 8)
-          $env:VITE_APP_VERSION = "$base-candidate.$shortSha"
+          $shortSha = ($env:SOURCE_SHA).Substring(0, 8)
+          $env:VITE_APP_VERSION = "$($base)-candidate.$shortSha"
           $env:VITE_PUBLIC_APP_URL = 'https://sanjula26.github.io/Nexfix-POS/'
           npm run build
           if ($LASTEXITCODE -ne 0) { throw 'Renderer build failed.' }
@@ -119,7 +119,9 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $package = Get-Content package.json -Raw | ConvertFrom-Json
           $base = $package.version
-          if ($base -notmatch '^\d+\.\d+\.\d+
+          if ($base.Split('.').Count -ne 3) { throw 'package.json version must be MAJOR.MINOR.PATCH.' }
+          $shortSha = ($env:SOURCE_SHA).Substring(0, 8)
+          $env:BUILD_VERSION = "$($base)-candidate.$shortSha"
           $package.version = $env:BUILD_VERSION
           $package | ConvertTo-Json -Depth 100 | Set-Content package.json -Encoding utf8
           npx electron-builder --win --publish never
