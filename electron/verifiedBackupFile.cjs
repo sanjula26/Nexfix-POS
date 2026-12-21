@@ -47,21 +47,30 @@ function saveVerifiedFile({ targetPath, content }) {
       throw new Error('Saved backup read-back verification failed.');
     }
 
-    if (movedPrevious) fs.rmSync(previousPath, { force: true });
+    if (movedPrevious) {
+      fs.rmSync(previousPath, { force: true });
+      movedPrevious = false;
+    }
     return { ok: true, size: readBack.length, sha256: actualHash };
   } catch (error) {
     if (committed) {
       try { fs.rmSync(destination, { force: true }); } catch {}
     }
     if (movedPrevious) {
-      try { if (fs.existsSync(previousPath)) fs.renameSync(previousPath, destination); } catch {}
+      try {
+        if (fs.existsSync(previousPath)) {
+          fs.renameSync(previousPath, destination);
+          movedPrevious = false;
+        }
+      } catch {
+        // Preserve the previous backup at its recovery path if restoration fails.
+      }
     }
     throw error;
   } finally {
     try { fs.rmSync(tempPath, { force: true }); } catch {}
-    if (committed && movedPrevious) {
-      try { fs.rmSync(previousPath, { force: true }); } catch {}
-    }
+    // Never delete previousPath here: if rollback failed it is the only
+    // remaining copy of the user's prior verified backup.
   }
 }
 
