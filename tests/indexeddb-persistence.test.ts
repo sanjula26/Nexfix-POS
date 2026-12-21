@@ -6,6 +6,7 @@ import { getCloudActivityState, setCloudActivityScope, withCloudActivity } from 
 import {
   idbAcknowledgeQueue,
   idbApplyRestoreSnapshot,
+  idbSaveRecoverySnapshot,
   idbClearQueue,
   idbClearRestoreCheckpoint,
   idbEnqueue,
@@ -595,5 +596,23 @@ test('atomic restore commit saves POS state, replaces queue, and clears checkpoi
   assert.deepEqual(await idbListQueue(), restoredQueue);
   assert.equal(await idbLoadRestoreCheckpoint(), null);
   assert.equal(await idbLoadRestoreQueueCheckpoint(), null);
+  await idbClearQueue();
+});
+
+
+test('manual recovery snapshot durably captures POS state and queue together', async () => {
+  await idbClearQueue();
+  const state = { counters: { bill: 901 } } as unknown as POSState;
+  const queue = [{
+    id: 'sale:manual-recovery-snapshot',
+    ts: '2026-11-12T14:00:00.000Z',
+    type: 'sale_create' as const,
+    payload: JSON.stringify({ saleId: 'manual-recovery-snapshot', cloudScope: { shopId: 'shop-a', userId: 'user-a' } }),
+  }];
+  assert.equal(await idbReplaceQueue(queue), true);
+  const capturedQueue = await idbSaveRecoverySnapshot(state, 'strict');
+  assert.deepEqual(capturedQueue, queue);
+  assert.equal((await idbLoadState())?.counters.bill, state.counters.bill);
+  assert.deepEqual(await idbListQueue(), queue);
   await idbClearQueue();
 });
