@@ -1867,7 +1867,8 @@ test('deferred Google Drive uploads are pinned to the original Drive shop partit
   const backup = readFileSync(new URL('../src/lib/backup.ts', import.meta.url), 'utf8');
   const appLayout = readFileSync(new URL('../src/components/AppLayout.tsx', import.meta.url), 'utf8');
   assert.match(drive, /expectedShopId && shopId !== expectedShopId/);
-  assert.match(backup, /backupStateToGoogle\(state, kind, options\.expectedShopId\)/);
+  assert.match(backup, /runCloudBackupSerialized\(state, kind, options\.expectedShopId\)/);
+  assert.match(backup, /backupStateToGoogle\(state, kind, expectedShopId\)/);
   assert.match(appLayout, /expectedShopId: pending\.shopId/);
   assert.match(appLayout, /expectedShopId: shopId/);
 });
