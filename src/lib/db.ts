@@ -139,11 +139,13 @@ export async function idbApplyRestoreSnapshot(state:POSState,queue?:readonly Que
       for(const operation of queue) queueStore.put(operation);
     }
     // Legacy backups do not contain a queue. Preserve the current queue, but
-    // still pause it for Admin review so it cannot be replayed against restored data.
+    // pause it if either queued work or offline-created sales exist in restored data.
+    // queueWrite() may materialize missing sale_create rows immediately after restore.
+    const hasOfflineSales=Array.isArray(state.sales)&&state.sales.some(sale=>sale.timeSource==='offline_device_unverified');
     const finalQueueRequest=queueStore.getAll();
     finalQueueRequest.onsuccess=()=>{
       const metaStore=tx.objectStore(STORE_META);
-      if((finalQueueRequest.result||[]).length>0) metaStore.put({key:'recovery_queue_hold',value:true,updatedAt:new Date().toISOString()});
+      if((finalQueueRequest.result||[]).length>0||hasOfflineSales) metaStore.put({key:'recovery_queue_hold',value:true,updatedAt:new Date().toISOString()});
       else metaStore.delete('recovery_queue_hold');
     }
     const stateStore=tx.objectStore(STORE_STATE);
