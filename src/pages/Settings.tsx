@@ -1407,6 +1407,16 @@ export default function Settings() {
               <p className="text-[11px] text-faint mt-2">Save RECOVERY_KEY.txt separately from the encrypted backup, preferably on a USB drive or another safe location outside this PC. Offline Safe Exit stays open until this shop’s Recovery Key has been exported or imported and verified.</p>
             </div>
             {recoveryKeyMsg && <p className="text-[12px] font-medium mt-3 text-emerald-500">{recoveryKeyMsg}</p>}
+            {backupMeta.pendingOfflineExitSnapshot && (
+              <div className="rounded-xl border border-amber-500/25 bg-amber-500/[0.06] px-3 py-3 mt-3 text-[12px]">
+                <p className="font-semibold text-amber-600 dark:text-amber-400">Offline Safe Exit recovery is waiting for Cloud/Drive confirmation.</p>
+                <p className="text-faint mt-1">Local file: {backupMeta.pendingOfflineExitSnapshot.fileName}</p>
+                <p className="text-faint mt-1">Cloud: {backupMeta.pendingOfflineExitSnapshot.pendingCloud ? 'Pending retry' : 'Confirmed'} · Google Drive: {backupMeta.pendingOfflineExitSnapshot.pendingDrive ? 'Pending retry' : 'Confirmed'}</p>
+                <p className="text-faint mt-1">Pending business operations: {backupMeta.pendingOfflineExitSnapshot.pendingQueueCount} · Legacy items needing manual review: {backupMeta.pendingOfflineExitSnapshot.unscopedQueueCount}</p>
+                {backupMeta.pendingOfflineExitSnapshot.lastError && <p className="text-rose-500 mt-1">Last retry: {backupMeta.pendingOfflineExitSnapshot.lastError}</p>}
+              </div>
+            )}
+
             <p className="text-[11px] text-faint mt-3">{recoveryKeyReady ? 'Encrypted manual and Google Drive backups are ready on this PC.' : 'The Recovery Key is generated when the first encrypted manual or Google Drive backup is created.'}</p>
           </div>
 

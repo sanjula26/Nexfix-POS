@@ -501,7 +501,7 @@ function AdminUnlockModal() {
 }
 
 export default function AppLayout() {
-  const { user, viewingAs, state, toggleTheme, dark, adminPrompt, connectivity, ready, flushLocalPersistence, refreshPOS, unlockSession, sensitiveAdminPrompt, resolveSensitiveAdmin, cancelSensitiveAdmin, confirmSensitiveAdmin } = usePOS();
+  const { user, viewingAs, state, toggleTheme, dark, adminPrompt, connectivity, ready, flushLocalPersistence, refreshPOS, unlockSession, sensitiveAdminPrompt, resolveSensitiveAdmin, cancelSensitiveAdmin, confirmSensitiveAdmin, refreshBackupMeta } = usePOS();
   const location = useLocation();
   const navigate = useNavigate();
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -690,6 +690,7 @@ export default function AppLayout() {
           nextAutoBackupRetryAt: undefined,
           autoBackupFailureCount: 0,
         });
+        await refreshBackupMeta();
       } else {
         await idbSetMetaStrict({
           pendingOfflineExitSnapshot: {
@@ -700,6 +701,7 @@ export default function AppLayout() {
             ...(lastError ? { lastError } : {}),
           },
         });
+        await refreshBackupMeta();
       }
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Pending offline-exit backup retry failed.';
@@ -714,12 +716,13 @@ export default function AppLayout() {
               lastError: message,
             },
           });
+          await refreshBackupMeta();
         }
       } catch { /* retain the durable outbox if its metadata store is unavailable */ }
     } finally {
       retryingExitBackupRef.current = false;
     }
-  }, [ready, user?.id, connectivity, flushLocalPersistence]);
+  }, [ready, user?.id, connectivity, flushLocalPersistence, refreshBackupMeta]);
 
   useEffect(() => {
     void retryPendingExitBackup();
