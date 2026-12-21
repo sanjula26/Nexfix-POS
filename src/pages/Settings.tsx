@@ -12,7 +12,8 @@ import {
 import { clearRecoveryKey, decryptBackupEnvelope, getBackupSecurityMessage, getRecoveryKey, hasRecoveryKey, isEncryptedBackupEnvelope, setRecoveryKey, sha256Hex } from '../lib/backupCrypto';
 import { applyBackupRestore } from '../lib/restore';
 import { downloadBackup, validateBackup } from '../lib/backup';
-import { saveVerifiedDesktopFile } from '../lib/desktopFile';
+import { chooseSafeExitBackupFolder, getSafeExitBackupFolder, saveVerifiedDesktopFile, type SafeExitFolderInfo } from '../lib/desktopFile';
+import type { PendingSafeExitBackup } from '../lib/exitSnapshot';
 import { queueWrite } from '../lib/offline';
 import { ensureCloudShop, getCloudShopId, registerDesktopUpdaterDevice, seedCloudSnapshotFromVerifiedDriveBackup } from '../lib/cloudSync';
 import { cacheBranchStock, cacheDefaultBranchId } from '../lib/branchStock';
@@ -36,6 +37,9 @@ export default function Settings() {
   const [recoveredQueueHold, setRecoveredQueueHold] = useState<boolean | null>(null);
   const [recoveredQueueCount, setRecoveredQueueCount] = useState(0);
   const [recoveredQueueMsg, setRecoveredQueueMsg] = useState('');
+  const [safeExitFolder, setSafeExitFolder] = useState<SafeExitFolderInfo>({ ok: false, folderPath: null, available: false, sameVolume: null });
+  const [safeExitFolderMsg, setSafeExitFolderMsg] = useState('');
+  const [pendingSafeExitBackup, setPendingSafeExitBackup] = useState<PendingSafeExitBackup | null>(null);
   const [autoHours, setAutoHours] = useState(backupMeta.autoBackupHours ?? 24);
   const gEnabled = isGoogleSyncEnabled();
   const [recoveryScope, setRecoveryScope] = useState(() => getDriveShopId() || getCloudShopId() || '');
