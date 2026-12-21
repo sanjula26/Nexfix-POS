@@ -1844,6 +1844,7 @@ test('Safe Exit Recovery Key proof is invalidated whenever the active key change
   assert.match(appLayout, /document\.documentElement\.inert = false/);
   assert.match(appLayout, /flushCloudSyncForExit\(snapshot, cloudShopIdAtStart\)/);
   assert.match(appLayout, /cloudShopId: cloudShopIdAtStart \|\| undefined/);
+  assert.match(appLayout, /previousPending\?\.shopId === shopId && previousPending\.cloudShopId === cloudShopIdAtStart/);
 
   assert.match(appLayout, /sha256Hex\(activeRecoveryKey\) === recoveryMeta\.recoveryKeyExportedHash/);
   assert.match(appLayout, /!pending\.cloudShopId \|\| getCloudShopId\(\) !== pending\.cloudShopId/);
