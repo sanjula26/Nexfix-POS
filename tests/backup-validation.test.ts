@@ -133,3 +133,47 @@ test('restore validation refuses invalid backups before restore can start', () =
     /Invalid or unsupported Nexfix POS backup/,
   );
 });
+
+
+test('backup validation accepts a versioned pending-queue recovery package', () => {
+  const envelope = {
+    ...validEnvelope(),
+    _recovery: {
+      version: 1,
+      queue: [{
+        id: 'sale:offline-sale-1',
+        ts: '2026-11-12T10:01:00.000Z',
+        type: 'sale_create',
+        payload: JSON.stringify({ saleId: 'offline-sale-1', input: {}, cloudScope: { shopId: 'shop-a', userId: 'user-a' } }),
+      }],
+    },
+  };
+  assert.equal(validateBackup(envelope), true);
+  assert.deepEqual(validateBackupForRestore(envelope)._recovery, envelope._recovery);
+});
+
+test('backup validation rejects duplicate, malformed or unknown pending queue operations', () => {
+  const operation = {
+    id: 'sale:offline-sale-1',
+    ts: '2026-11-12T10:01:00.000Z',
+    type: 'sale_create',
+    payload: JSON.stringify({ saleId: 'offline-sale-1' }),
+  };
+  const duplicate = {
+    ...validEnvelope(),
+    _recovery: { version: 1, queue: [operation, operation] },
+  };
+  assert.equal(validateBackup(duplicate), false);
+
+  const malformed = {
+    ...validEnvelope(),
+    _recovery: { version: 1, queue: [{ ...operation, payload: '{broken-json' }] },
+  };
+  assert.equal(validateBackup(malformed), false);
+
+  const unknown = {
+    ...validEnvelope(),
+    _recovery: { version: 1, queue: [{ ...operation, type: 'delete_everything' }] },
+  };
+  assert.equal(validateBackup(unknown), false);
+});
