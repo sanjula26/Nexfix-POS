@@ -19,6 +19,7 @@ import {
   idbGetMeta,
   idbSetMetaStrict,
   idbSetMeta,
+  idbUpdateMetaStrict,
   idbPutMetaValue,
   idbGetCloudSyncMeta,
   idbSetCloudSyncMeta,
@@ -801,8 +802,16 @@ test('Safe Exit outbox metadata is durably committed and preserves Recovery Key 
       pendingOfflineExitSnapshot: pending,
     }),
   ]);
+  await idbUpdateMetaStrict(current => ({
+    ...current,
+    pendingOfflineExitSnapshot: {
+      ...current.pendingOfflineExitSnapshot!,
+      cloudShopId: 'cloud-shop-safe-exit-test',
+    },
+  }));
   const meta = await idbGetMeta();
   assert.equal(meta.pendingOfflineExitSnapshot?.snapshotId, pending.snapshotId);
+  assert.equal(meta.pendingOfflineExitSnapshot?.cloudShopId, 'cloud-shop-safe-exit-test');
   assert.equal(meta.lastAutoBackupAt, exportedAt);
   assert.equal(meta.pendingOfflineExitSnapshot?.pendingCloud, true);
   assert.equal(meta.pendingOfflineExitSnapshot?.pendingDrive, true);
