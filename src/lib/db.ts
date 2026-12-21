@@ -149,7 +149,7 @@ export async function idbClearRestoreCheckpoint():Promise<boolean>{try{const db=
 export async function idbRollbackRestoreCheckpoint():Promise<boolean>{
   try{
     const db=await getDB();
-    const tx=db.transaction([STORE_STATE,STORE_QUEUE],'readwrite');
+    const tx=idbReadWriteTransaction(db,[STORE_STATE,STORE_QUEUE],'strict');
     const stateStore=tx.objectStore(STORE_STATE);
     const queueStore=tx.objectStore(STORE_QUEUE);
     const complete=idbTransactionComplete(tx,'Restore rollback failed');
