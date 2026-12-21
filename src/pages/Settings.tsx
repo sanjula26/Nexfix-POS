@@ -23,7 +23,7 @@ import { getMachineIdentity } from '../lib/machine';
 import { clearUpdaterCredentialsForRecovery, isUpdaterAuthorizationError } from '../lib/updaterErrors';
 import OwnerPhonePairingPanel from '../components/OwnerPhonePairingPanel';
 import { uid } from '../lib/utils';
-import { idbGetMetaValue, idbDeleteMetaValue, idbPutMetaValue, idbAcknowledgeQueue, idbListQueue, idbSetMetaStrict } from '../lib/db';
+import { idbGetMetaValue, idbDeleteMetaValue, idbPutMetaValue, idbAcknowledgeQueue, idbListQueue, idbGetMeta, idbSetMetaStrict } from '../lib/db';
 import { isValidReceiptLogoDataUrl } from '../lib/receiptBranding';
 
 export default function Settings() {
@@ -37,6 +37,7 @@ export default function Settings() {
   const [recoveredQueueCount, setRecoveredQueueCount] = useState(0);
   const [recoveredQueueItems, setRecoveredQueueItems] = useState<Awaited<ReturnType<typeof idbListQueue>>>([]);
   const [recoveredQueueMsg, setRecoveredQueueMsg] = useState('');
+  const [pendingExitMsg, setPendingExitMsg] = useState('');
   const [autoHours, setAutoHours] = useState(backupMeta.autoBackupHours ?? 24);
   const gEnabled = isGoogleSyncEnabled();
   const [recoveryScope, setRecoveryScope] = useState(() => getDriveShopId() || getCloudShopId() || '');
@@ -979,6 +980,51 @@ export default function Settings() {
       setRecoveredQueueMsg(error instanceof Error ? error.message : 'Could not complete recovery queue review. The safety hold remains active.');
     }
   };
+  const bindPendingExitCloudShop = async () => {
+    if (user?.role !== 'admin') {
+      setPendingExitMsg('Only the shop Admin can confirm the original Cloud shop for a pending backup.');
+      return;
+    }
+    const currentCloudShopId = getCloudShopId();
+    if (!currentCloudShopId) {
+      setPendingExitMsg('Sign in to the original Cloud shop first. No Cloud shop is currently selected.');
+      return;
+    }
+    try {
+      const meta = await idbGetMeta();
+      const pending = meta.pendingOfflineExitSnapshot;
+      if (!pending?.pendingCloud) {
+        setPendingExitMsg('There is no pending Cloud backup to bind.');
+        return;
+      }
+      if (pending.cloudShopId && pending.cloudShopId !== currentCloudShopId) {
+        setPendingExitMsg('The selected Cloud shop does not match the original shop saved with this backup. Switch to the original Cloud shop; do not rebind it.');
+        return;
+      }
+      if (!pending.cloudShopId) {
+        const approved = await confirmSensitiveAdmin(
+          'confirm that Cloud shop ' + currentCloudShopId + ' is the original shop for this POS data and bind the pending offline backup to it',
+        );
+        if (!approved) {
+          setPendingExitMsg('Administrator confirmation cancelled. The Cloud backup remains paused.');
+          return;
+        }
+        await idbSetMetaStrict({
+          pendingOfflineExitSnapshot: {
+            ...pending,
+            cloudShopId: currentCloudShopId,
+            lastError: undefined,
+          },
+        });
+        await refreshBackupMeta();
+      }
+      setPendingExitMsg('Cloud shop identity confirmed. Retrying the pending backup now…');
+      window.dispatchEvent(new Event('online'));
+    } catch (error) {
+      setPendingExitMsg(error instanceof Error ? error.message : 'Could not bind the pending backup to the selected Cloud shop.');
+    }
+  };
+
   const markRecoveredDeleteResolved = async (op: Awaited<ReturnType<typeof idbListQueue>>[number]) => {
     if (op.type !== 'inventory_unit_delete' || user?.role !== 'admin') return;
     if (!(await confirmSensitiveAdmin('mark tracked-unit deletion as manually reconciled'))) return;
@@ -1555,6 +1601,12 @@ export default function Settings() {
                 <p className="text-faint mt-1">Cloud: {backupMeta.pendingOfflineExitSnapshot.pendingCloud ? 'Pending retry' : 'Confirmed'} · Google Drive: {backupMeta.pendingOfflineExitSnapshot.pendingDrive ? 'Pending retry' : 'Confirmed'}</p>
                 {backupMeta.pendingOfflineExitSnapshot.pendingCloud && !backupMeta.pendingOfflineExitSnapshot.cloudShopId
                   && <p className="text-amber-600 dark:text-amber-400 mt-1">Cloud shop identity was not available when Exit was saved. Automatic Cloud retry is paused to prevent sending this shop’s backup to a different shop. Reconnect the original Cloud shop before retrying.</p>}
+                {backupMeta.pendingOfflineExitSnapshot.pendingCloud && !backupMeta.pendingOfflineExitSnapshot.cloudShopId && user?.role === 'admin' && getCloudShopId()
+                  && <button type="button" className="btn btn-soft mt-2" onClick={() => void bindPendingExitCloudShop()}>Confirm current Cloud shop and retry</button>}
+                {backupMeta.pendingOfflineExitSnapshot.pendingCloud && backupMeta.pendingOfflineExitSnapshot.cloudShopId
+                  && getCloudShopId() !== backupMeta.pendingOfflineExitSnapshot.cloudShopId
+                  && <p className="text-amber-600 dark:text-amber-400 mt-1">Cloud retry is paused because this PC is connected to a different Cloud shop. Switch back to the original shop ID {backupMeta.pendingOfflineExitSnapshot.cloudShopId}.</p>}
+                {pendingExitMsg && <p className="text-[11px] font-semibold mt-2">{pendingExitMsg}</p>}
 
                 <p className="text-faint mt-1">Pending local operations: {backupMeta.pendingOfflineExitSnapshot.pendingQueueCount}</p>
                 {backupMeta.pendingOfflineExitSnapshot.lastError && <p className="text-rose-500 mt-1">{backupMeta.pendingOfflineExitSnapshot.lastError}</p>}
@@ -1623,7 +1675,7 @@ export default function Settings() {
             {recoveredQueueHold === null && (
               <p className="text-[11px] text-rose-500 mb-3">{recoveredQueueMsg || 'Checking recovered queue safety status…'}</p>
             )}
-            <div className="rounded-xl border border-line bg-raised/40 p-3.5 mb-4"><div className="text-[12px] font-bold text-ink mb-2">Daily automatic backup</div><div className="flex flex-wrap items-center gap-2">{[0, 24].map(h => <button key={h} type="button" className={`btn !py-1.5 !px-3 text-[12px] ${autoHours === h ? 'btn-primary' : 'btn-soft'}`} onClick={async () => { setAutoHours(h); await setAutoBackupHours(h); setBackupMsg(h === 0 ? 'Auto-backup disabled' : 'Daily automatic backup enabled'); }}>{h === 0 ? 'OFF' : h === 24 ? 'Daily' : h < 1 ? `${Math.round(h * 60)}m` : `${h}h`}</button>)}</div><p className="text-[11px] text-faint mt-2">An encrypted backup is saved once per shop per calendar day. Repeated automatic runs on the same day safely update that day's existing Drive file. POS Exit is allowed only after Cloud sync and Google Drive both confirm success.</p></div>
+            <div className="rounded-xl border border-line bg-raised/40 p-3.5 mb-4"><div className="text-[12px] font-bold text-ink mb-2">Daily automatic backup</div><div className="flex flex-wrap items-center gap-2">{[0, 24].map(h => <button key={h} type="button" className={`btn !py-1.5 !px-3 text-[12px] ${autoHours === h ? 'btn-primary' : 'btn-soft'}`} onClick={async () => { setAutoHours(h); await setAutoBackupHours(h); setBackupMsg(h === 0 ? 'Auto-backup disabled' : 'Daily automatic backup enabled'); }}>{h === 0 ? 'OFF' : h === 24 ? 'Daily' : h < 1 ? `${Math.round(h * 60)}m` : `${h}h`}</button>)}</div><p className="text-[11px] text-faint mt-2">An encrypted backup is saved once per shop per calendar day. Repeated automatic runs on the same day safely update that day's existing Drive file. If Cloud or Drive cannot confirm during Safe Exit, a verified encrypted local recovery file and Admin approval are required; online uploads remain pending and retry later.</p></div>
             <p className="text-[11px] text-faint mb-3">Encrypted manual backups include the current POS data and pending offline queue. When restored on another PC, recovered queue items stay paused until an Admin reviews the old-PC and Cloud status.</p>
             <div className="flex flex-wrap gap-2.5">
               {can('act:export') && (
