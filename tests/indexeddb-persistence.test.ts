@@ -18,6 +18,7 @@ import {
   idbGetMetaValue,
   idbGetMeta,
   idbSetMetaStrict,
+  idbSetMeta,
   idbPutMetaValue,
   idbGetCloudSyncMeta,
   idbSetCloudSyncMeta,
@@ -781,11 +782,6 @@ test('tracked-unit deletion queue operations are quarantined from automatic and 
 
 test('Safe Exit outbox metadata is durably committed and preserves Recovery Key verification', async () => {
   const exportedAt = '2026-12-21T09:00:00.000Z';
-  await idbSetMetaStrict({
-    recoveryKeyExportedAt: exportedAt,
-    recoveryKeyExportedShopId: 'shop-safe-exit-test',
-    recoveryKeyExportedHash: 'b'.repeat(64),
-  });
   const pending = {
     snapshotId: 'safe-exit-snapshot-test',
     savedAt: exportedAt,
@@ -796,9 +792,18 @@ test('Safe Exit outbox metadata is durably committed and preserves Recovery Key 
     pendingDrive: true,
     pendingQueueCount: 2,
   };
-  await idbSetMetaStrict({ pendingOfflineExitSnapshot: pending });
+  await Promise.all([
+    idbSetMeta({ lastAutoBackupAt: exportedAt }),
+    idbSetMetaStrict({
+      recoveryKeyExportedAt: exportedAt,
+      recoveryKeyExportedShopId: 'shop-safe-exit-test',
+      recoveryKeyExportedHash: 'b'.repeat(64),
+      pendingOfflineExitSnapshot: pending,
+    }),
+  ]);
   const meta = await idbGetMeta();
   assert.equal(meta.pendingOfflineExitSnapshot?.snapshotId, pending.snapshotId);
+  assert.equal(meta.lastAutoBackupAt, exportedAt);
   assert.equal(meta.pendingOfflineExitSnapshot?.pendingCloud, true);
   assert.equal(meta.pendingOfflineExitSnapshot?.pendingDrive, true);
   assert.equal(meta.recoveryKeyExportedAt, exportedAt);
