@@ -177,7 +177,7 @@ interface StoreCtx {
   connectivity: Connectivity;
   ready: boolean; // false while IndexedDB is loading
   backupMeta: BackupMeta;
-  runManualBackup: () => Promise<{ ok: boolean; error?: string }>;
+  runManualBackup: () => Promise<{ ok: boolean; error?: string; warning?: string }>;
   refreshBackupMeta: () => Promise<void>;
   setAutoBackupHours: (hours: number) => Promise<void>;
   flushOfflineQueue: () => Promise<number>;
@@ -4197,7 +4197,7 @@ const deletePurchase = useCallback((id: string) => {
     scheduleGoogleBackup(() => stateRef.current, 'settings');
   }, [user, can, pushAudit]);
 
-  const runManualBackup = useCallback(async (): Promise<{ ok: boolean; error?: string }> => {
+  const runManualBackup = useCallback(async (): Promise<{ ok: boolean; error?: string; warning?: string }> => {
     if (!user || !can('act:export')) {
       pushAudit('DENIED', 'Settings', 'Blocked manual backup without export permission');
       return { ok: false, error: 'Backup export permission is required.' };
@@ -4212,8 +4212,8 @@ const deletePurchase = useCallback((id: string) => {
         pushAudit('DENIED', 'Settings', 'Manual backup download failed');
         return { ok: false, error };
       }
-      pushAudit('BACKUP', 'Settings', 'Manual backup downloaded');
-      return { ok: true };
+      pushAudit('BACKUP', 'Settings', result.pendingQueueCount ? `Manual encrypted backup verified; ${result.pendingQueueCount} pending Cloud operation(s) were not included` : 'Manual encrypted backup saved and verified');
+      return { ok: true, ...(result.warning ? { warning: result.warning } : {}) };
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Backup download failed.';
       pushAudit('DENIED', 'Settings', 'Manual backup download failed');

@@ -5,10 +5,10 @@
 
 import type { POSState } from './types';
 import { idbAvailable, idbGetMeta, idbListQueue, idbSetMeta } from './db';
+import { encryptBackupState, sha256Hex } from './backupCrypto';
 import { getPendingBusinessQueueOperations } from './backupQueueGuard';
-import { downloadFile, dkey } from './utils';
-import { backupStateToGoogle, getGoogleScriptUrl, isGoogleSyncEnabled } from './driveSync';
-import type { BackupEnvelope } from './backupValidation';
+import { dkey } from './utils';
+import { backupStateToGoogle, getGoogleScriptUrl, getLocalShopId, isGoogleSyncEnabled } from './driveSync';
 import { isAutomaticBackupDue } from './backupSchedule';
 export { parseBackup, validateBackup, validateBackupForRestore, type BackupEnvelope } from './backupValidation';
 
@@ -20,7 +20,7 @@ export function buildBackupFilename(prefix = 'nexfix-backup'): string {
 
 export interface BackupOptions { download?: boolean; cloud?: boolean; }
 
-export interface BackupResult { local: boolean; cloud: boolean; error?: string; }
+export interface BackupResult { local: boolean; cloud: boolean; error?: string; warning?: string; pendingQueueCount?: number; }
 
 function pendingCloudOperationMessage(count: number): string {
   return `Google Drive backup is waiting for ${count} pending Cloud operation(s). Keep this PC online and run Sync; the backup will retry after those operations are confirmed.`;
@@ -33,12 +33,59 @@ export async function downloadBackup(state: POSState, kind: 'manual' | 'auto' = 
   let local = false;
   let cloud = false;
   let errorMessage: string | undefined;
-  const payload: BackupEnvelope = { _meta: { app: 'Nexfix POS', version: 2, exportedAt: new Date().toISOString(), kind }, state };
+  let warning: string | undefined;
+  let pendingQueueCount: number | undefined;
   if (wantDownload) {
     try {
-      downloadFile(buildBackupFilename('nexfix-backup'), JSON.stringify(payload, null, 2), 'application/json');
+      if (!idbAvailable()) throw new Error('IndexedDB is unavailable. The backup cannot verify this PC’s pending sync queue.');
+      const pending = getPendingBusinessQueueOperations(await idbListQueue());
+      pendingQueueCount = pending.length;
+      const shopId = getLocalShopId();
+      if (!shopId) throw new Error('Shop Backup ID is missing. Reconnect this PC to the correct shop before exporting an encrypted backup.');
+      const exportedAt = new Date().toISOString();
+      const encrypted = await encryptBackupState(state, shopId, 'manual', exportedAt);
+      const filePayload = {
+        _meta: {
+          app: 'Nexfix POS',
+          version: 3,
+          exportedAt,
+          kind: 'manual',
+          encrypted: true,
+          format: 'nexfix-local-recovery',
+          queueIncluded: false,
+          pendingQueueCount,
+        },
+        payload: encrypted,
+      };
+      const serialized = JSON.stringify(filePayload, null, 2);
+      const desktop = (window as Window & {
+        nexfixDesktop?: {
+          saveVerifiedBackupFile?: (input: { kind: 'backup'; fileName: string; content: string }) => Promise<{
+            ok?: boolean; canceled?: boolean; size?: number; sha256?: string; error?: string;
+          }>;
+        };
+      }).nexfixDesktop;
+      if (!desktop?.saveVerifiedBackupFile) {
+        throw new Error('Verified backup export requires the Nexfix Windows desktop app. No file was downloaded.');
+      }
+      const saved = await desktop.saveVerifiedBackupFile({
+        kind: 'backup',
+        fileName: buildBackupFilename('nexfix-backup').replace(/\.json$/i, '.json'),
+        content: serialized,
+      });
+      if (saved.canceled) throw new Error('Backup save was cancelled. No backup was recorded.');
+      const expectedSize = new TextEncoder().encode(serialized).byteLength;
+      const expectedHash = await sha256Hex(serialized);
+      if (saved.ok !== true || saved.size !== expectedSize || saved.sha256 !== expectedHash) {
+        throw new Error(saved.error || 'Saved backup did not pass size and SHA-256 read-back verification.');
+      }
       local = true;
-    } catch { /* metadata must not claim local success */ }
+      warning = pendingQueueCount > 0
+        ? `Warning: ${pendingQueueCount} pending Cloud operation(s) are not included in this manual file. Keep this PC and its sync queue; reconnect and Sync before relying on another PC restore.`
+        : 'The pending Cloud queue is empty, but queue records are not included in this manual file. Cloud/Drive backup remains a separate action.';
+    } catch (error) {
+      errorMessage = error instanceof Error ? error.message : 'Encrypted backup could not be saved and verified.';
+    }
   }
   if (wantCloud && typeof navigator !== 'undefined' && navigator.onLine) {
     try {
@@ -107,7 +154,7 @@ export async function downloadBackup(state: POSState, kind: 'manual' | 'auto' = 
       ...(cloud ? { lastCloudBackupAt: now, lastCloudBackupError: undefined } : (errorMessage ? { lastCloudBackupError: errorMessage } : {})),
     });
   }
-  return { local, cloud, ...(errorMessage ? { error: errorMessage } : {}) };
+  return { local, cloud, ...(errorMessage ? { error: errorMessage } : {}), ...(warning ? { warning } : {}), ...(pendingQueueCount !== undefined ? { pendingQueueCount } : {}) };
 }
 
 type GoogleBackupReason = 'settings' | 'sale' | 'interval' | 'manual';

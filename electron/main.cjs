@@ -7,6 +7,7 @@ const fs = require('fs');
 const crypto = require('crypto');
 const { spawn } = require('child_process');
 const { createExitGuard } = require('./exitGuard.cjs');
+const { saveVerifiedFile } = require('./verifiedBackupFile.cjs');
 
 // Supabase/Cloudflare can negotiate HTTP/3/QUIC on Windows. This POS has
 // repeatedly observed Chromium ERR_QUIC_PROTOCOL_ERROR on the updater path.
@@ -763,6 +764,27 @@ ipcMain.handle('app:copy-text',(event,text)=>{if(!isTrustedRenderer(event))retur
 ipcMain.handle('app:open-external',async(event,url)=>{if(!isTrustedRenderer(event))return false;try{const parsed=new URL(url);if(parsed.protocol!=='https:')return false;await shell.openExternal(parsed.toString());return true;}catch{return false;}});
 const requestExitWithBackup=()=>exitGuard.request(()=>BrowserWindow.getAllWindows()[0]);
 ipcMain.handle('app:exit',(event)=>{ if(!isTrustedRenderer(event)) return false; requestExitWithBackup(); return true; });
+ipcMain.handle('backup:save-verified',async(event,payload)=>{
+  if(!isTrustedRenderer(event)) return {ok:false,error:'Untrusted renderer'};
+  const kind=payload?.kind;
+  const fileName=payload?.fileName;
+  const content=payload?.content;
+  if(kind!=='backup'&&kind!=='recovery-key') return {ok:false,error:'Invalid backup file type'};
+  if(typeof fileName!=='string'||path.basename(fileName)!==fileName||fileName.length>120) return {ok:false,error:'Invalid backup file name'};
+  if(kind==='recovery-key'&&fileName!=='RECOVERY_KEY.txt') return {ok:false,error:'Invalid Recovery Key file name'};
+  if(kind==='backup'&&!/^[A-Za-z0-9._-]+\.json$/i.test(fileName)) return {ok:false,error:'Invalid backup file name'};
+  if(typeof content!=='string'||!content.length||Buffer.byteLength(content,'utf8')>250*1024*1024) return {ok:false,error:'Backup content is empty or exceeds the 250 MB safety limit'};
+  const win=getMainWindow();
+  const filters=kind==='recovery-key'?[{name:'Text file',extensions:['txt']}]:[{name:'Nexfix encrypted backup',extensions:['json']}];
+  const chosen=await dialog.showSaveDialog(win||undefined,{title:kind==='recovery-key'?'Export Nexfix Recovery Key':'Save verified Nexfix backup',defaultPath:fileName,buttonLabel:'Save verified file',filters});
+  if(chosen.canceled||!chosen.filePath) return {ok:false,canceled:true};
+  try{
+    const saved=saveVerifiedFile({targetPath:chosen.filePath,content});
+    return {ok:true,name:path.basename(chosen.filePath),size:saved.size,sha256:saved.sha256};
+  }catch(error){
+    return {ok:false,error:error?.message||'Backup file could not be saved and verified'};
+  }
+});
 ipcMain.handle('app:exit-ready',(event,backupConfirmed)=>{
   if(!isTrustedRenderer(event)) return false;
   const confirmation=exitGuard.confirm(backupConfirmed);
