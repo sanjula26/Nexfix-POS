@@ -4214,8 +4214,12 @@ const deletePurchase = useCallback((id: string) => {
       if (!idbAvailable()) {
         throw new Error('IndexedDB is not available. Manual backup was stopped.');
       }
-      // Save POS state and capture the durable queue in one strict transaction,
-      // so the recovery package cannot combine a new queue with an older state.
+      if (!(await persistState(snapshot, true))) {
+        throw new Error('The latest POS data could not be durably saved to IndexedDB. Manual backup was stopped.');
+      }
+      // Reconcile any offline sales whose durable sale_create queue row has not
+      // yet been materialized, then atomically capture the final state + queue.
+      await queueWrite('manual_backup_reconcile', { enqueueSnapshot: false });
       const recoveryQueue = await idbSaveRecoverySnapshot(snapshot, 'strict');
       if (!recoveryQueue) {
         throw new Error('The latest POS data and pending queue could not be durably captured together. Manual backup was stopped.');
