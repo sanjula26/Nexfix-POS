@@ -114,13 +114,17 @@ export async function idbSaveState(state:POSState,durability:IDBTransactionDurab
 export async function idbSaveRestoreCheckpoint(state:POSState):Promise<boolean>{
   try{
     const db=await getDB();
-    const tx=idbReadWriteTransaction(db,[STORE_STATE,STORE_QUEUE],'strict');
+    const tx=idbReadWriteTransaction(db,[STORE_STATE,STORE_QUEUE,STORE_META],'strict');
     const complete=idbTransactionComplete(tx,'Restore checkpoint failed');
     const stateStore=tx.objectStore(STORE_STATE);
-    stateStore.put({key:'restore_checkpoint',version:2,value:state,updatedAt:new Date().toISOString()});
+    stateStore.put({key:'restore_checkpoint',version:3,value:state,updatedAt:new Date().toISOString()});
     const queueRequest=tx.objectStore(STORE_QUEUE).getAll();
     queueRequest.onsuccess=()=>{
-      stateStore.put({key:'restore_checkpoint_queue',version:2,value:queueRequest.result||[],updatedAt:new Date().toISOString()});
+      stateStore.put({key:'restore_checkpoint_queue',version:3,value:queueRequest.result||[],updatedAt:new Date().toISOString()});
+    };
+    const holdRequest=tx.objectStore(STORE_META).get('recovery_queue_hold');
+    holdRequest.onsuccess=()=>{
+      stateStore.put({key:'restore_checkpoint_meta',version:3,value:holdRequest.result?.value===true,updatedAt:new Date().toISOString()});
     };
     await complete;
     return true;
@@ -169,41 +173,53 @@ export async function idbApplyRestoreSnapshot(state:POSState,queue?:readonly Que
     const stateStore=tx.objectStore(STORE_STATE);
     stateStore.delete('restore_checkpoint');
     stateStore.delete('restore_checkpoint_queue');
+    stateStore.delete('restore_checkpoint_meta');
     await complete;
     return true;
   }catch{return false;}
 }
-export async function idbClearRestoreCheckpoint():Promise<boolean>{try{const db=await getDB();const tx=idbReadWriteTransaction(db,STORE_STATE,'strict');const store=tx.objectStore(STORE_STATE);store.delete('restore_checkpoint');store.delete('restore_checkpoint_queue');await idbTransactionComplete(tx,'Restore checkpoint cleanup failed');return true;}catch{return false;}}
+export async function idbClearRestoreCheckpoint():Promise<boolean>{try{const db=await getDB();const tx=idbReadWriteTransaction(db,STORE_STATE,'strict');const store=tx.objectStore(STORE_STATE);store.delete('restore_checkpoint');store.delete('restore_checkpoint_queue');store.delete('restore_checkpoint_meta');await idbTransactionComplete(tx,'Restore checkpoint cleanup failed');return true;}catch{return false;}}
 export async function idbRollbackRestoreCheckpoint():Promise<boolean>{
   try{
     const db=await getDB();
-    const tx=idbReadWriteTransaction(db,[STORE_STATE,STORE_QUEUE],'strict');
+    const tx=idbReadWriteTransaction(db,[STORE_STATE,STORE_QUEUE,STORE_META],'strict');
     const stateStore=tx.objectStore(STORE_STATE);
     const queueStore=tx.objectStore(STORE_QUEUE);
+    const metaStore=tx.objectStore(STORE_META);
     const complete=idbTransactionComplete(tx,'Restore rollback failed');
     let stateReady=false;
     let queueReady=false;
+    let metaReady=false;
     let stateRow:{key:string;version?:number;value:POSState}|undefined;
     let queueRow:{key:string;value:QueueOp[]}|undefined;
+    let metaRow:{key:string;version?:number;value:boolean}|undefined;
     const apply=()=>{
-      if(!stateReady||!queueReady)return;
+      if(!stateReady||!queueReady||!metaReady)return;
       if(!stateRow?.value) { tx.abort(); return; }
-      // New checkpoints require their queue snapshot. Legacy checkpoints did not
-      // mutate the queue, so restoring their state must leave the current queue alone.
-      if(stateRow.version===2 && !queueRow) { tx.abort(); return; }
+      // Version 2+ checkpoints require a queue snapshot. Version 3 also
+      // requires the prior recovery-queue hold state for a complete rollback.
+      if((stateRow.version===2 || stateRow.version===3) && !queueRow) { tx.abort(); return; }
+      if(stateRow.version===3 && !metaRow) { tx.abort(); return; }
       if(queueRow && !Array.isArray(queueRow.value)) { tx.abort(); return; }
       stateStore.put({key:'main',value:stateRow.value,updatedAt:new Date().toISOString()});
       if(queueRow){
         queueStore.clear();
         for(const operation of queueRow.value) queueStore.put(operation);
       }
+      if(stateRow.version===3){
+        if(metaRow?.value===true) metaStore.put({key:'recovery_queue_hold',value:true,updatedAt:new Date().toISOString()});
+        else metaStore.delete('recovery_queue_hold');
+      }
       stateStore.delete('restore_checkpoint');
       stateStore.delete('restore_checkpoint_queue');
+      stateStore.delete('restore_checkpoint_meta');
     };
     const stateRequest=stateStore.get('restore_checkpoint');
     const queueRequest=stateStore.get('restore_checkpoint_queue');
+    const metaRequest=stateStore.get('restore_checkpoint_meta');
     stateRequest.onsuccess=()=>{stateRow=stateRequest.result;stateReady=true;apply();};
     queueRequest.onsuccess=()=>{queueRow=queueRequest.result;queueReady=true;apply();};
+    metaRequest.onsuccess=()=>{metaRow=metaRequest.result;metaReady=true;apply();};
     await complete;
     return true;
   }catch{return false;}
