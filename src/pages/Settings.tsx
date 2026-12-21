@@ -897,7 +897,10 @@ export default function Settings() {
         rollbackImportedRecoveryKey(error);
       }
 
-      if (importedRecoveryKey) setRecoveryKeyReady(true);
+      if (importedRecoveryKey) {
+        setRecoveryKeyReady(true);
+        await idbPutMetaValue('recovery_key_exported_at', new Date().toISOString());
+      }
 
       // Bind a recovered PC to the imported shop only after the restore has
       // been fully validated, decrypted, persisted, and checkpoint-cleared.
@@ -1041,6 +1044,7 @@ export default function Settings() {
         setRecoveryScopeReady(true);
       }
       setRecoveryKeyReady(true);
+      await idbPutMetaValue('recovery_key_exported_at', new Date().toISOString());
       setRecoveryKeyMsg(
         idMatch?.[1]
           ? 'Shop Backup ID + Recovery Key imported once. Future automatic and manual Google backups will reuse them without another paste.'
@@ -1494,6 +1498,7 @@ export default function Settings() {
                     if (!result.ok) { setRecoveryKeyMsg(result.error || 'Invalid Recovery Key'); return; }
                     setRecoveryKeyInput('');
                     setRecoveryKeyReady(true);
+                    await idbPutMetaValue('recovery_key_exported_at', new Date().toISOString());
                     setRecoveryKeyMsg('Recovery Key saved. Automatic encryption and restore are ready.');
                   }}>Use Key</button>
                 </div>
@@ -1512,9 +1517,12 @@ export default function Settings() {
                   '',
                 ].join('\n');
                 const saved = await saveVerifiedDesktopFile('RECOVERY_KEY.txt', content, 'recovery-key');
-                setRecoveryKeyMsg(saved.ok && saved.verified
+                const markerSaved = saved.ok && saved.verified
+                  ? await idbPutMetaValue('recovery_key_exported_at', new Date().toISOString())
+                  : false;
+                setRecoveryKeyMsg(saved.ok && saved.verified && markerSaved
                   ? 'RECOVERY_KEY.txt saved and verified. Store it separately from the encrypted backup.'
-                  : (saved.error || 'Recovery Key file was not saved.'));
+                  : (saved.error || 'Recovery Key file was saved, but its local recovery confirmation was not recorded. Retry export.'));
               }}><Download size={14} /> Export RECOVERY_KEY.txt</button>
               <p className="text-[11px] text-faint mt-2">If Backup now says “Recovery Key mismatch”, import the original RECOVERY_KEY.txt from this shop instead of generating a new key.</p>
             </div>
