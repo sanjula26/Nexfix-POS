@@ -1747,11 +1747,11 @@ test('Safe Exit blocks Cloud catalog and queue work while recovered operations r
   const bridgeSource = readFileSync(new URL('../src/lib/cloudSyncBridge.ts', import.meta.url), 'utf8');
   const catalogSource = readFileSync(new URL('../src/lib/cloudSync.ts', import.meta.url), 'utf8');
   const exitStart = bridgeSource.indexOf('export async function flushCloudSyncForExit');
-  const exitHold = bridgeSource.indexOf("if (await idbGetMetaValue('recovery_queue_hold') === true && !options.allowDuringRecovery)", exitStart);
+  const exitHold = bridgeSource.indexOf("if (await idbGetMetaValue('recovery_queue_hold') === true)", exitStart);
   const exitShop = bridgeSource.indexOf("const shop = await ensureCloudShop('Nexfix Shop')", exitStart);
   assert.ok(exitStart >= 0 && exitHold > exitStart && exitShop > exitHold,
     'Safe Exit must stop before any Cloud write while the recovered queue is held');
-  assert.ok(catalogSource.includes("if (await idbGetMetaValue('recovery_queue_hold') === true)"),
+  assert.ok(catalogSource.includes("if (await idbGetMetaValue('recovery_queue_hold') === true && !options.allowDuringRecovery)"),
     'direct normalized catalog sync must also honor the recovery hold');
   const offlineSource = readFileSync(new URL('../src/lib/offline.ts', import.meta.url), 'utf8');
   assert.ok(offlineSource.includes('flushSyncQueue(allowRecoveredResume = false)'),
