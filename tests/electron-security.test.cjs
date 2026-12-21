@@ -241,6 +241,7 @@ test('verified backup save IPC accepts only the trusted renderer and verifies na
   assert.match(handler, /isTrustedRenderer\(event\)/);
   assert.match(handler, /showSaveDialog/);
   assert.match(handler, /saveVerifiedBuffer\(save\.filePath,bytes\)/);
+  assert.match(mainSource, /require\('\.\/verified-file\.cjs'\)/);
   assert.match(handler, /contentBase64\.length>357913944/);
   assert.match(preloadSource, /saveVerifiedBackupFile: \(payload\) => ipcRenderer\.invoke\('backup:save-verified', payload\)/);
   assert.match(fs.readFileSync(path.join(__dirname, '..', 'electron', 'verified-file.cjs'), 'utf8'), /readFile\(destination\)/);
