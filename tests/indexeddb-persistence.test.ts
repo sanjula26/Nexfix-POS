@@ -2,6 +2,8 @@ import 'fake-indexeddb/auto';
 import assert from 'node:assert/strict';
 import test, { after, before } from 'node:test';
 import type { POSState } from '../src/lib/types.ts';
+import { queueWrite } from '../src/lib/offline.ts';
+
 import { getCloudActivityState, setCloudActivityScope, withCloudActivity } from '../src/lib/cloudActivity.ts';
 import {
   idbAcknowledgeQueue,
@@ -614,5 +616,55 @@ test('manual recovery snapshot durably captures POS state and queue together', a
   assert.deepEqual(capturedQueue, queue);
   assert.equal((await idbLoadState())?.counters.bill, state.counters.bill);
   assert.deepEqual(await idbListQueue(), queue);
+  await idbClearQueue();
+});
+
+
+test('manual recovery reconciliation materializes a missing offline sale queue row before snapshot capture', async () => {
+  await idbClearQueue();
+  const sale = {
+    id: 'offline-sale-missing-queue-row',
+    timeSource: 'offline_device_unverified',
+    branchId: 'branch-a',
+    customerId: 'customer-a',
+    shipping: 0,
+    discount: 0,
+    tradeIn: null,
+    tax: 0,
+    subtotal: 1250,
+    pointsRedeemed: 0,
+    note: 'offline sale recovery test',
+    cashierId: 'cashier-a',
+    items: [{ productId: 'product-a', qty: 1, discount: 0, price: 1250, unitIds: [] }],
+    payment: 'cash',
+    amountPaid: 1250,
+    payments: [{ method: 'cash', amount: 1250 }],
+    clientCreatedAt: '2026-12-21T04:00:00.000Z',
+    date: '2026-12-21T04:00:00.000Z',
+    clientBillNo: 'NFX-OFFLINE-001',
+    businessTimezone: 'Asia/Colombo',
+    clockAnomalyDetected: false,
+  };
+  const state = {
+    settings: { branchId: 'branch-a', businessTimezone: 'Asia/Colombo' },
+    sales: [sale],
+  } as unknown as POSState;
+
+  assert.equal(await idbSaveState(state, 'strict'), true);
+  assert.deepEqual(await idbListQueue(), []);
+  await queueWrite('manual_backup_reconcile', { enqueueSnapshot: false });
+
+  const queue = await idbListQueue();
+  assert.equal(queue.length, 1);
+  assert.equal(queue[0].type, 'sale_create');
+  assert.equal(queue[0].id, 'sale:offline-sale-missing-queue-row');
+  assert.equal(JSON.parse(queue[0].payload).saleId, sale.id);
+
+  await queueWrite('manual_backup_reconcile', { enqueueSnapshot: false });
+  assert.equal((await idbListQueue()).length, 1, 'reconciliation must be idempotent');
+
+  const capturedQueue = await idbSaveRecoverySnapshot(state, 'strict');
+  assert.deepEqual(capturedQueue, await idbListQueue());
+  assert.equal((capturedQueue || []).some(operation => operation.id === 'sale:offline-sale-missing-queue-row'), true);
   await idbClearQueue();
 });
