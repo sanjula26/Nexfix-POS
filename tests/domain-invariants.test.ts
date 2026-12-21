@@ -1841,4 +1841,5 @@ test('Safe Exit Recovery Key proof is invalidated whenever the active key change
   const appLayout = readFileSync(new URL('../src/components/AppLayout.tsx', import.meta.url), 'utf8');
   assert.match(appLayout, /recoveryKeyExportedShopId === shopId/);
   assert.match(appLayout, /sha256Hex\(activeRecoveryKey\) === recoveryMeta\.recoveryKeyExportedHash/);
+  assert.match(appLayout, /!pending\.cloudShopId \|\| getCloudShopId\(\) !== pending\.cloudShopId/);
 });
