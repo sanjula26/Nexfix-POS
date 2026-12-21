@@ -2,9 +2,15 @@ import 'fake-indexeddb/auto';
 import assert from 'node:assert/strict';
 import test, { after, before } from 'node:test';
 import type { POSState } from '../src/lib/types.ts';
+import { getMissingOfflineSaleQueueIds } from '../src/lib/offlineQueueReconciliation.ts';
+import { flushSyncQueue, queueWrite } from '../src/lib/offline.ts';
+import { syncNormalizedCatalog } from '../src/lib/cloudSync.ts';
+
 import { getCloudActivityState, setCloudActivityScope, withCloudActivity } from '../src/lib/cloudActivity.ts';
 import {
   idbAcknowledgeQueue,
+  idbApplyRestoreSnapshot,
+  idbSaveRecoverySnapshot,
   idbClearQueue,
   idbClearRestoreCheckpoint,
   idbEnqueue,
@@ -19,8 +25,11 @@ import {
   idbAcknowledgeCloudRecordQueue,
   idbListQueue,
   idbLoadRestoreCheckpoint,
+  idbLoadRestoreQueueCheckpoint,
   idbLoadState,
   idbSaveRestoreCheckpoint,
+  idbReplaceQueue,
+  idbRollbackRestoreCheckpoint,
   idbSaveState,
 } from '../src/lib/db.ts';
 
@@ -326,9 +335,8 @@ test('restore checkpoint can recover the previous IndexedDB state after a failed
   const checkpoint = await idbLoadRestoreCheckpoint();
   assert.ok(checkpoint);
   assert.equal(checkpoint.counters.bill, original.counters.bill);
-  assert.equal(await idbSaveState(checkpoint), true);
+  assert.equal(await idbRollbackRestoreCheckpoint(), true);
   assert.equal((await idbLoadState())?.counters.bill, original.counters.bill);
-  assert.equal(await idbClearRestoreCheckpoint(), true);
   assert.equal(await idbLoadRestoreCheckpoint(), null);
 });
 
@@ -367,4 +375,365 @@ test('IndexedDB queue read failures are surfaced instead of treated as an empty 
   } finally {
     IDBDatabase.prototype.transaction = originalTransaction;
   }
+});
+
+
+test('restore checkpoint preserves and restores the exact pending offline queue', async () => {
+  await idbClearQueue();
+  const originalState = { counters: { bill: 41 } } as unknown as POSState;
+  const originalQueue = [{
+    id: 'sale:restore-queue-1',
+    ts: '2026-11-12T10:00:00.000Z',
+    type: 'sale_create' as const,
+    payload: JSON.stringify({ saleId: 'restore-queue-1', cloudScope: { shopId: 'shop-a', userId: 'user-a' } }),
+  }];
+  assert.equal(await idbSaveState(originalState), true);
+  assert.equal(await idbReplaceQueue(originalQueue), true);
+  assert.equal(await idbSaveRestoreCheckpoint(originalState), true);
+
+  const changedQueue = [{
+    id: 'purchase-receive:replacement',
+    ts: '2026-11-12T10:01:00.000Z',
+    type: 'purchase_receive' as const,
+    payload: JSON.stringify({ purchaseId: 'replacement' }),
+  }];
+  assert.equal(await idbReplaceQueue(changedQueue), true);
+  assert.deepEqual(await idbListQueue(), changedQueue);
+  assert.deepEqual(await idbLoadRestoreQueueCheckpoint(), originalQueue);
+
+  const checkpoint = await idbLoadRestoreQueueCheckpoint();
+  assert.ok(checkpoint);
+  assert.equal(await idbReplaceQueue(checkpoint), true);
+  assert.deepEqual(await idbListQueue(), originalQueue);
+  assert.equal(await idbClearRestoreCheckpoint(), true);
+  assert.equal(await idbLoadRestoreQueueCheckpoint(), null);
+  await idbClearQueue();
+  assert.equal(await idbGetMetaValue('recovery_queue_hold'), null);
+});
+
+
+test('restore queue checkpoint read failures are distinct from a missing legacy checkpoint', async () => {
+  const state = { counters: { bill: 42 } } as unknown as POSState;
+  assert.equal(await idbSaveRestoreCheckpoint(state), true);
+  const originalTransaction = IDBDatabase.prototype.transaction;
+  IDBDatabase.prototype.transaction = function (...args: Parameters<IDBDatabase['transaction']>) {
+    const stores = Array.isArray(args[0]) ? args[0] : [args[0]];
+    if (stores.includes('app_state')) throw new DOMException('Injected restore queue checkpoint read failure', 'InvalidStateError');
+    return originalTransaction.apply(this, args);
+  } as IDBDatabase['transaction'];
+  try {
+    assert.equal(await idbLoadRestoreQueueCheckpoint(), undefined);
+  } finally {
+    IDBDatabase.prototype.transaction = originalTransaction;
+    await idbClearRestoreCheckpoint();
+  }
+});
+
+
+test('atomic restore rollback restores POS state and pending queue together', async () => {
+  await idbClearQueue();
+  const originalState = { counters: { bill: 701 } } as unknown as POSState;
+  const changedState = { counters: { bill: 702 } } as unknown as POSState;
+  const originalQueue = [{
+    id: 'sale:atomic-rollback-original',
+    ts: '2026-11-12T11:00:00.000Z',
+    type: 'sale_create' as const,
+    payload: JSON.stringify({ saleId: 'atomic-rollback-original', cloudScope: { shopId: 'shop-a', userId: 'user-a' } }),
+  }];
+  const changedQueue = [{
+    id: 'purchase-receive:atomic-rollback-changed',
+    ts: '2026-11-12T11:01:00.000Z',
+    type: 'purchase_receive' as const,
+    payload: JSON.stringify({ purchaseId: 'atomic-rollback-changed' }),
+  }];
+
+  assert.equal(await idbSaveState(originalState), true);
+  assert.equal(await idbReplaceQueue(originalQueue), true);
+  assert.equal(await idbSaveRestoreCheckpoint(originalState), true);
+  assert.equal(await idbSaveState(changedState), true);
+  assert.equal(await idbReplaceQueue(changedQueue), true);
+
+  assert.equal(await idbRollbackRestoreCheckpoint(), true);
+  assert.equal((await idbLoadState())?.counters.bill, originalState.counters.bill);
+  assert.deepEqual(await idbListQueue(), originalQueue);
+  assert.equal(await idbLoadRestoreCheckpoint(), null);
+});
+
+test('atomic restore rollback fails closed when its queue checkpoint is missing', async () => {
+  await idbClearQueue();
+  const checkpointState = { counters: { bill: 711 } } as unknown as POSState;
+  const changedState = { counters: { bill: 712 } } as unknown as POSState;
+  const checkpointQueue = [{
+    id: 'sale:missing-queue-checkpoint',
+    ts: '2026-11-12T12:00:00.000Z',
+    type: 'sale_create' as const,
+    payload: JSON.stringify({ saleId: 'missing-queue-checkpoint' }),
+  }];
+  const changedQueue = [{
+    id: 'purchase-receive:keep-current-on-failed-rollback',
+    ts: '2026-11-12T12:01:00.000Z',
+    type: 'purchase_receive' as const,
+    payload: JSON.stringify({ purchaseId: 'keep-current-on-failed-rollback' }),
+  }];
+
+  assert.equal(await idbSaveState(checkpointState), true);
+  assert.equal(await idbReplaceQueue(checkpointQueue), true);
+  assert.equal(await idbSaveRestoreCheckpoint(checkpointState), true);
+  assert.equal(await idbSaveState(changedState), true);
+  assert.equal(await idbReplaceQueue(changedQueue), true);
+
+  const database = await new Promise<IDBDatabase>((resolve, reject) => {
+    const request = indexedDB.open('nexfix_pos_db', 1);
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error || new Error('Could not open test IndexedDB connection.'));
+  });
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const transaction = database.transaction('app_state', 'readwrite');
+      transaction.objectStore('app_state').delete('restore_checkpoint_queue');
+      transaction.oncomplete = () => resolve();
+      transaction.onerror = () => reject(transaction.error || new Error('Could not remove test queue checkpoint.'));
+      transaction.onabort = () => reject(transaction.error || new Error('Test queue checkpoint removal aborted.'));
+    });
+  } finally {
+    database.close();
+  }
+
+  assert.equal(await idbRollbackRestoreCheckpoint(), false);
+  assert.equal((await idbLoadState())?.counters.bill, changedState.counters.bill);
+  assert.deepEqual(await idbListQueue(), changedQueue);
+  assert.ok(await idbLoadRestoreCheckpoint(), 'failed rollback must leave the state checkpoint for recovery');
+  await idbClearRestoreCheckpoint();
+  await idbClearQueue();
+});
+
+
+test('legacy restore checkpoint rolls back state without changing the existing queue', async () => {
+  await idbClearQueue();
+  const previousState = { counters: { bill: 801 } } as unknown as POSState;
+  const currentState = { counters: { bill: 802 } } as unknown as POSState;
+  const existingQueue = [{
+    id: 'sale:legacy-queue-preserved',
+    ts: '2026-11-12T13:00:00.000Z',
+    type: 'sale_create' as const,
+    payload: JSON.stringify({ saleId: 'legacy-queue-preserved' }),
+  }];
+  assert.equal(await idbSaveState(currentState), true);
+  assert.equal(await idbReplaceQueue(existingQueue), true);
+
+  const database = await new Promise<IDBDatabase>((resolve, reject) => {
+    const request = indexedDB.open('nexfix_pos_db', 1);
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error || new Error('Could not open legacy checkpoint test database.'));
+  });
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const transaction = database.transaction('app_state', 'readwrite');
+      const store = transaction.objectStore('app_state');
+      store.put({ key: 'restore_checkpoint', value: previousState, updatedAt: '2026-11-12T12:59:00.000Z' });
+      store.delete('restore_checkpoint_queue');
+      transaction.oncomplete = () => resolve();
+      transaction.onerror = () => reject(transaction.error || new Error('Could not create legacy checkpoint.'));
+      transaction.onabort = () => reject(transaction.error || new Error('Legacy checkpoint transaction aborted.'));
+    });
+  } finally {
+    database.close();
+  }
+
+  assert.equal(await idbRollbackRestoreCheckpoint(), true);
+  assert.equal((await idbLoadState())?.counters.bill, previousState.counters.bill);
+  assert.deepEqual(await idbListQueue(), existingQueue);
+  await idbClearQueue();
+});
+
+
+test('restore applies POS state and queue and clears checkpoint in one committed operation', async () => {
+  await idbClearQueue();
+  const previousState = { counters: { bill: 801 } } as unknown as POSState;
+  const restoredState = { counters: { bill: 802 } } as unknown as POSState;
+  const previousQueue = [{
+    id: 'sale:atomic-restore-before',
+    ts: '2026-11-12T13:00:00.000Z',
+    type: 'sale_create' as const,
+    payload: JSON.stringify({ saleId: 'atomic-restore-before' }),
+  }];
+  const restoredQueue = [{
+    id: 'purchase-receive:atomic-restore-after',
+    ts: '2026-11-12T13:01:00.000Z',
+    type: 'purchase_receive' as const,
+    payload: JSON.stringify({ purchaseId: 'atomic-restore-after' }),
+  }];
+
+  assert.equal(await idbSaveState(previousState), true);
+  assert.equal(await idbReplaceQueue(previousQueue), true);
+  assert.equal(await idbSaveRestoreCheckpoint(previousState), true);
+  assert.equal(await idbApplyRestoreSnapshot(restoredState, restoredQueue), true);
+  assert.equal(await idbGetMetaValue('recovery_queue_hold'), true);
+  assert.equal((await idbLoadState())?.counters.bill, restoredState.counters.bill);
+  assert.deepEqual(await idbListQueue(), restoredQueue);
+  assert.equal(await idbLoadRestoreCheckpoint(), null);
+  assert.equal(await idbLoadRestoreQueueCheckpoint(), null);
+  await idbClearQueue();
+});
+
+
+test('atomic restore commit saves POS state, replaces queue, and clears checkpoint together', async () => {
+  await idbClearQueue();
+  const beforeState = { counters: { bill: 901 } } as unknown as POSState;
+  const restoredState = { counters: { bill: 902 } } as unknown as POSState;
+  const beforeQueue = [{
+    id: 'sale:before-restore-commit',
+    ts: '2026-11-12T14:00:00.000Z',
+    type: 'sale_create' as const,
+    payload: JSON.stringify({ saleId: 'before-restore-commit' }),
+  }];
+  const restoredQueue = [{
+    id: 'purchase-receive:restored-package',
+    ts: '2026-11-12T14:01:00.000Z',
+    type: 'purchase_receive' as const,
+    payload: JSON.stringify({ purchaseId: 'restored-package' }),
+  }];
+
+  assert.equal(await idbSaveState(beforeState), true);
+  assert.equal(await idbReplaceQueue(beforeQueue), true);
+  assert.equal(await idbSaveRestoreCheckpoint(beforeState), true);
+  assert.equal(await idbApplyRestoreSnapshot(restoredState, restoredQueue), true);
+  assert.equal((await idbLoadState())?.counters.bill, restoredState.counters.bill);
+  assert.deepEqual(await idbListQueue(), restoredQueue);
+  assert.equal(await idbLoadRestoreCheckpoint(), null);
+  assert.equal(await idbLoadRestoreQueueCheckpoint(), null);
+  await idbClearQueue();
+});
+
+
+test('manual recovery snapshot durably captures POS state and queue together', async () => {
+  await idbClearQueue();
+  const state = { counters: { bill: 901 } } as unknown as POSState;
+  const queue = [{
+    id: 'sale:manual-recovery-snapshot',
+    ts: '2026-11-12T14:00:00.000Z',
+    type: 'sale_create' as const,
+    payload: JSON.stringify({ saleId: 'manual-recovery-snapshot', cloudScope: { shopId: 'shop-a', userId: 'user-a' } }),
+  }];
+  assert.equal(await idbReplaceQueue(queue), true);
+  const capturedQueue = await idbSaveRecoverySnapshot(state, 'strict');
+  assert.deepEqual(capturedQueue, queue);
+  assert.equal((await idbLoadState())?.counters.bill, state.counters.bill);
+  assert.deepEqual(await idbListQueue(), queue);
+  await idbClearQueue();
+});
+
+
+test('manual recovery reconciliation identifies missing offline sale jobs before atomic snapshot capture', async () => {
+  await idbClearQueue();
+  const sale = {
+    id: 'offline-sale-missing-queue-row',
+    timeSource: 'offline_device_unverified',
+    branchId: 'branch-a',
+    customerId: 'customer-a',
+    shipping: 0,
+    discount: 0,
+    tradeIn: null,
+    tax: 0,
+    subtotal: 1250,
+    pointsRedeemed: 0,
+    note: 'offline sale recovery test',
+    cashierId: 'cashier-a',
+    items: [{ productId: 'product-a', qty: 1, discount: 0, price: 1250, unitIds: [] }],
+    payment: 'cash',
+    amountPaid: 1250,
+    payments: [{ method: 'cash', amount: 1250 }],
+    clientCreatedAt: '2026-12-21T04:00:00.000Z',
+    date: '2026-12-21T04:00:00.000Z',
+    clientBillNo: 'NFX-OFFLINE-001',
+    businessTimezone: 'Asia/Colombo',
+    clockAnomalyDetected: false,
+  };
+  const historicalSale = { ...sale, id: 'historical-sale', timeSource: 'server_confirmed' };
+  const state = {
+    settings: { branchId: 'branch-a', businessTimezone: 'Asia/Colombo' },
+    sales: [sale, historicalSale],
+  } as unknown as POSState;
+
+  assert.equal(await idbSaveState(state, 'strict'), true);
+  assert.deepEqual(await idbListQueue(), []);
+  assert.deepEqual(getMissingOfflineSaleQueueIds(state, []), [sale.id]);
+
+  const queued = {
+    id: 'sale:' + sale.id,
+    ts: '2026-12-21T04:01:00.000Z',
+    type: 'sale_create' as const,
+    payload: JSON.stringify({ saleId: sale.id, cloudScope: { shopId: 'shop-a', userId: 'user-a' } }),
+  };
+  assert.equal(await idbEnqueue(queued), true);
+  const currentQueue = await idbListQueue();
+  assert.deepEqual(getMissingOfflineSaleQueueIds(state, currentQueue), [], 'existing sale_create must not be duplicated');
+
+  const capturedQueue = await idbSaveRecoverySnapshot(state, 'strict');
+  assert.deepEqual(capturedQueue, currentQueue);
+  assert.equal((capturedQueue || []).some(operation => operation.id === 'sale:' + sale.id), true);
+  await idbClearQueue();
+});
+
+
+
+test('restored pending queue is held for Admin review and an empty recovery queue clears the hold', async () => {
+  await idbClearQueue();
+  await idbDeleteMetaValue('recovery_queue_hold');
+  const state = { counters: { bill: 903 } } as unknown as POSState;
+  const recoveredQueue = [{
+    id: 'sale:recovered-queue-hold',
+    ts: '2026-12-21T15:00:00.000Z',
+    type: 'sale_create' as const,
+    payload: JSON.stringify({ saleId: 'recovered-queue-hold', cloudScope: { shopId: 'shop-a', userId: 'user-a' } }),
+  }];
+
+  assert.equal(await idbApplyRestoreSnapshot(state, recoveredQueue), true);
+  assert.equal(await idbGetMetaValue('recovery_queue_hold'), true);
+  assert.deepEqual(await idbListQueue(), recoveredQueue);
+
+  assert.equal(await idbApplyRestoreSnapshot(state, []), true);
+  assert.equal(await idbGetMetaValue('recovery_queue_hold'), null);
+  assert.deepEqual(await idbListQueue(), []);
+});
+
+
+test('legacy backup restore preserves and holds an existing pending queue for Admin review', async () => {
+  await idbClearQueue();
+  await idbDeleteMetaValue('recovery_queue_hold');
+  const state = { counters: { bill: 904 } } as unknown as POSState;
+  const existingQueue = [{
+    id: 'sale:legacy-restore-existing-queue',
+    ts: '2026-12-21T15:10:00.000Z',
+    type: 'sale_create' as const,
+    payload: JSON.stringify({ saleId: 'legacy-restore-existing-queue', cloudScope: { shopId: 'shop-a', userId: 'user-a' } }),
+  }];
+  assert.equal(await idbEnqueue(existingQueue[0]), true);
+
+  // Legacy plaintext / Cloud backups have no queue field; preserve, but never auto-replay it.
+  assert.equal(await idbApplyRestoreSnapshot(state, undefined), true);
+  assert.deepEqual(await idbListQueue(), existingQueue);
+  assert.equal(await idbGetMetaValue('recovery_queue_hold'), true);
+  await idbClearQueue();
+});
+
+test('normalized Cloud catalog sync is blocked while recovered queue requires review', async () => {
+  await idbPutMetaValue('recovery_queue_hold', true);
+  try {
+    const result = await syncNormalizedCatalog({} as POSState, 'shop-a');
+    assert.equal(result.ok, false);
+    assert.match(result.error || '', /paused until an Admin reviews the recovered pending operations/i);
+  } finally {
+    await idbDeleteMetaValue('recovery_queue_hold');
+  }
+});
+
+
+test('restoring an empty recovery queue clears an old recovery hold', async () => {
+  await idbClearQueue();
+  await idbPutMetaValue('recovery_queue_hold', true);
+  const state = { counters: { bill: 961 } } as unknown as POSState;
+  assert.equal(await idbApplyRestoreSnapshot(state, []), true);
+  assert.equal(await idbGetMetaValue('recovery_queue_hold'), null);
+  assert.deepEqual(await idbListQueue(), []);
 });
