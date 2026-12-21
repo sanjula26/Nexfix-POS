@@ -238,12 +238,19 @@ export async function idbUpdateMetaStrict(
   const store = tx.objectStore(STORE_META);
   const request = store.get('backup');
   let next: BackupMeta = { ...DEFAULT_META };
+  let updateError: Error | null = null;
   request.onsuccess = () => {
-    const current = { ...DEFAULT_META, ...(request.result?.value || {}) } as BackupMeta;
-    next = update(current);
-    store.put({ key: 'backup', value: next });
+    try {
+      const current = { ...DEFAULT_META, ...(request.result?.value || {}) } as BackupMeta;
+      next = update(current);
+      store.put({ key: 'backup', value: next });
+    } catch (error) {
+      updateError = error instanceof Error ? error : new Error('Backup metadata update was rejected.');
+      try { tx.abort(); } catch { /* transaction may already be inactive */ }
+    }
   };
   await complete;
+  if (updateError) throw updateError;
   return next;
 }
 
