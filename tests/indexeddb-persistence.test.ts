@@ -837,3 +837,27 @@ test('strict metadata updater aborts without writing when its update callback re
   const after = await idbGetMeta();
   assert.deepEqual(after.pendingOfflineExitSnapshot, before.pendingOfflineExitSnapshot);
 });
+
+
+test('restore rollback restores the previous recovered-queue safety hold atomically', async () => {
+  const originalState = await idbLoadState();
+  assert.ok(originalState, 'a local POS state must exist for restore rollback testing');
+  const originalHold = await idbGetMetaValue('recovery_queue_hold');
+  await idbClearRestoreCheckpoint();
+
+  await idbDeleteMetaValue('recovery_queue_hold');
+  assert.equal(await idbSaveRestoreCheckpoint(originalState), true);
+  await idbPutMetaValue('recovery_queue_hold', true);
+  assert.equal(await idbRollbackRestoreCheckpoint(), true);
+  assert.equal(await idbGetMetaValue('recovery_queue_hold'), null);
+
+  await idbPutMetaValue('recovery_queue_hold', true);
+  assert.equal(await idbSaveRestoreCheckpoint(originalState), true);
+  await idbDeleteMetaValue('recovery_queue_hold');
+  assert.equal(await idbRollbackRestoreCheckpoint(), true);
+  assert.equal(await idbGetMetaValue('recovery_queue_hold'), true);
+
+  await idbClearRestoreCheckpoint();
+  if (originalHold === true) await idbPutMetaValue('recovery_queue_hold', true);
+  else await idbDeleteMetaValue('recovery_queue_hold');
+});
