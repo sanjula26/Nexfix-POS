@@ -329,10 +329,17 @@ export default function Settings() {
       setRecoveryScopeReady(true);
     }).catch(error => {
       if (!active) return;
-      setRecoveryScope('');
-      setRecoveryKeyReady(false);
+      // Manual encrypted backups use the local Shop Backup ID. Keep its
+      // Recovery Key available even when the Cloud-to-Drive lookup is offline.
+      const localShopId = getLocalShopId();
+      setRecoveryScope(localShopId);
+      setRecoveryKeyReady(Boolean(localShopId && hasRecoveryKey(localShopId)));
       setRecoveryScopeReady(false);
-      setShopIdMsg(error instanceof Error ? error.message : 'Cloud-to-Drive shop identity could not be verified. Use the original Shop Backup ID before backup or restore.');
+      setShopIdMsg(
+        'Cloud-to-Drive identity could not be verified. Manual backup Recovery Key remains available for local Shop Backup ID ' +
+        localShopId + '. Google Drive actions stay disabled until the mapping is verified. ' +
+        (error instanceof Error ? error.message : 'Check the original Shop Backup ID before using Google Drive.')
+      );
     });
     return () => { active = false; };
   }, [user?.id, connectivity]);
@@ -1462,7 +1469,7 @@ export default function Settings() {
               Encryption is automatic. You do not need to enter or unlock a passphrase for normal backups.
             </div>
             <Field label="Recovery Key" hint="Generated automatically for this shop's encrypted backups. Keep a private copy separate from the backup file and outside this PC.">
-              {!recoveryScopeReady && <p className="text-[11px] text-amber-600 mb-2">Checking this shop's Cloud-to-Drive identity before loading its Recovery Key…</p>}
+              {!recoveryScopeReady && <p className="text-[11px] text-amber-600 mb-2">Cloud-to-Drive mapping is not verified. The key shown is for the local Shop Backup ID used by manual encrypted backups; Google Drive actions remain disabled.</p>}
               <div className="flex gap-2">
                 <input type="text" className="input flex-1 font-mono text-xs" value={getRecoveryKey(recoveryScope)} readOnly placeholder="Will be generated automatically on first backup" />
                 <button type="button" className="btn btn-soft shrink-0" disabled={!getRecoveryKey(recoveryScope)} onClick={async () => {
@@ -1483,7 +1490,7 @@ export default function Settings() {
               <Field label="Use existing Recovery Key" hint="Use this after replacing/reinstalling Windows. Paste the key from RECOVERY_KEY.txt or your saved copy.">
                 <div className="flex gap-2">
                   <input type="text" className="input flex-1 font-mono text-xs" value={recoveryKeyInput} onChange={e => { setRecoveryKeyInput(e.target.value.trim()); setRecoveryKeyMsg(''); }} placeholder="Paste the existing Recovery Key" maxLength={64} />
-                  <button type="button" className="btn btn-primary shrink-0" disabled={!recoveryScopeReady || !recoveryKeyInput} onClick={async () => {
+                  <button type="button" className="btn btn-primary shrink-0" disabled={!recoveryScope || !recoveryKeyInput} onClick={async () => {
                     if (!(await confirmSensitiveAdmin('Recovery Key reconnect'))) { setRecoveryKeyMsg('Administrator confirmation cancelled.'); return; }
                     const result = setRecoveryKey(recoveryKeyInput, recoveryScope);
                     if (!result.ok) { setRecoveryKeyMsg(result.error || 'Invalid Recovery Key'); return; }
@@ -1495,7 +1502,7 @@ export default function Settings() {
               </Field>
               <input ref={recoveryKeyFileRef} type="file" accept=".txt,text/plain" className="hidden" onChange={e => { void importRecoveryKeyFile(e.target.files?.[0]); }} />
               <button type="button" className="btn btn-soft mt-2" onClick={() => recoveryKeyFileRef.current?.click()}><Upload size={14} /> Import RECOVERY_KEY.txt</button>
-              <button type="button" className="btn btn-soft mt-2 ml-2" disabled={!recoveryScopeReady || !hasRecoveryKey(recoveryScope)} onClick={async () => {
+              <button type="button" className="btn btn-soft mt-2 ml-2" disabled={!recoveryScope || !hasRecoveryKey(recoveryScope)} onClick={async () => {
                 if (!(await confirmSensitiveAdmin('Recovery Key export'))) { setRecoveryKeyMsg('Administrator confirmation cancelled.'); return; }
                 const key = getRecoveryKey(recoveryScope);
                 if (!key) { setRecoveryKeyMsg('This shop does not have a Recovery Key yet. Create an encrypted backup first.'); return; }
