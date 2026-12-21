@@ -19,8 +19,10 @@ import {
   idbAcknowledgeCloudRecordQueue,
   idbListQueue,
   idbLoadRestoreCheckpoint,
+  idbLoadRestoreQueueCheckpoint,
   idbLoadState,
   idbSaveRestoreCheckpoint,
+  idbReplaceQueue,
   idbSaveState,
 } from '../src/lib/db.ts';
 
@@ -367,4 +369,37 @@ test('IndexedDB queue read failures are surfaced instead of treated as an empty 
   } finally {
     IDBDatabase.prototype.transaction = originalTransaction;
   }
+});
+
+
+test('restore checkpoint preserves and restores the exact pending offline queue', async () => {
+  await idbClearQueue();
+  const originalState = { counters: { bill: 41 } } as unknown as POSState;
+  const originalQueue = [{
+    id: 'sale:restore-queue-1',
+    ts: '2026-11-12T10:00:00.000Z',
+    type: 'sale_create' as const,
+    payload: JSON.stringify({ saleId: 'restore-queue-1', cloudScope: { shopId: 'shop-a', userId: 'user-a' } }),
+  }];
+  assert.equal(await idbSaveState(originalState), true);
+  assert.equal(await idbReplaceQueue(originalQueue), true);
+  assert.equal(await idbSaveRestoreCheckpoint(originalState, await idbListQueue()), true);
+
+  const changedQueue = [{
+    id: 'purchase-receive:replacement',
+    ts: '2026-11-12T10:01:00.000Z',
+    type: 'purchase_receive' as const,
+    payload: JSON.stringify({ purchaseId: 'replacement' }),
+  }];
+  assert.equal(await idbReplaceQueue(changedQueue), true);
+  assert.deepEqual(await idbListQueue(), changedQueue);
+  assert.deepEqual(await idbLoadRestoreQueueCheckpoint(), originalQueue);
+
+  const checkpoint = await idbLoadRestoreQueueCheckpoint();
+  assert.ok(checkpoint);
+  assert.equal(await idbReplaceQueue(checkpoint), true);
+  assert.deepEqual(await idbListQueue(), originalQueue);
+  assert.equal(await idbClearRestoreCheckpoint(), true);
+  assert.equal(await idbLoadRestoreQueueCheckpoint(), null);
+  await idbClearQueue();
 });
