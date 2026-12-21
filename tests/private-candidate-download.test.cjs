@@ -26,9 +26,9 @@ test('candidate download endpoint authenticates one registered, active shop-admi
   assert.match(source, /installerHead\.ContentLength/);
   assert.doesNotMatch(source, /desktop_releases/);
   assert.doesNotMatch(source, /channel.*latest|win32\/latest/);
-  assert.match(source, /renderCandidateDownloadPage/);
-  assert.match(source, /Content-Security-Policy/);
-  assert.match(source, /Access-Control-Allow-Origin": "https:\/\/ocmzgamnehwbkuwkjdrr\.supabase\.co/);
+  assert.match(source, /Response\.redirect\("https:\/\/sanjula26\.github\.io\/Nexfix-POS-Public\/candidate-download\/", 302\)/);
+  assert.doesNotMatch(source, /renderCandidateDownloadPage/);
+  assert.match(source, /Access-Control-Allow-Origin": "https:\/\/sanjula26\.github\.io/);
   assert.doesNotMatch(source, /Access-Control-Allow-Origin": "\*"/);
 });
 
@@ -39,9 +39,26 @@ test('OTP download page uses existing accounts and keeps bearer session in memor
   assert.match(page, /accessToken=session\.access_token/);
   assert.match(page, /"Authorization":"Bearer "\+accessToken/);
   assert.match(page, /x-nexfix-device/);
-  assert.match(page, /endsWith\("\.r2\.cloudflarestorage\.com"\)/);
+  assert.ok(page.includes('endsWith(".r2.cloudflarestorage.com")'));
   assert.doesNotMatch(page, /localStorage|sessionStorage|document\.cookie/);
   assert.doesNotMatch(page, /passwordInput|passwordField|type="password"/);
+});
+
+
+test('static candidate OTP page is deployed separately and keeps auth tokens in memory only', () => {
+  const page = read('apps/candidate-download/index.html');
+  const pagesWorkflow = read('.github/workflows/github-pages.yml');
+  assert.match(page, /<meta charset="utf-8">/);
+  assert.match(page, /Content-Security-Policy/);
+  assert.match(page, /create_user:false/);
+  assert.match(page, /type:"email"/);
+  assert.match(page, /accessToken=session\.access_token/);
+  assert.match(page, /desktop-candidate-download\?sha=/);
+  assert.ok(page.includes('endsWith(".r2.cloudflarestorage.com")'));
+  assert.doesNotMatch(page, /localStorage|sessionStorage|document\.cookie|type="password"/);
+  assert.match(pagesWorkflow, /apps\/candidate-download\/\*\*/);
+  assert.match(pagesWorkflow, /cp apps\/candidate-download\/index\.html dist\/candidate-download\/index\.html/);
+  assert.match(pagesWorkflow, /publish_dir: \.\/dist/);
 });
 
 test('candidate workflow is manual, confirmed, non-main, and writes only immutable candidate objects', () => {
