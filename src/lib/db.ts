@@ -98,7 +98,9 @@ export async function idbRollbackRestoreCheckpoint():Promise<boolean>{
     const apply=()=>{
       if(!stateReady||!queueReady)return;
       if(!stateRow?.value) { tx.abort(); return; }
-      if(queueRow && !Array.isArray(queueRow.value)) { tx.abort(); return; }
+      // A queue checkpoint is mandatory for this restore path: silently
+      // restoring state while leaving a replacement queue would mix two shops' timelines.
+      if(!queueRow || !Array.isArray(queueRow.value)) { tx.abort(); return; }
       stateStore.put({key:'main',value:stateRow.value,updatedAt:new Date().toISOString()});
       if(queueRow){
         queueStore.clear();
