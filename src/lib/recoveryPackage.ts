@@ -51,17 +51,17 @@ function validateBusinessPayload(type: string, payloadText: string, expectedClou
   }
 
   const scope = payload.cloudScope;
-  if (scope !== undefined) {
-    if (!isRecord(scope)
-      || typeof scope.shopId !== 'string' || !scope.shopId.trim()
-      || typeof scope.userId !== 'string' || !scope.userId.trim()) {
-      throw new Error('Recovery queue contains an invalid original Cloud identity.');
-    }
-    if (expectedCloudShopId && scope.shopId.trim() !== expectedCloudShopId) {
-      throw new Error('Recovery queue contains an operation from a different Cloud shop. Restore was cancelled.');
-    }
+  if (scope !== undefined && !isRecord(scope)) {
+    throw new Error('Recovery queue contains a malformed original Cloud identity.');
   }
-  const cloudShopId = scope && isRecord(scope) && typeof scope.shopId === 'string' ? scope.shopId.trim() : undefined;
+  const scopeShopId = scope && isRecord(scope) && typeof scope.shopId === 'string' ? scope.shopId.trim() : '';
+  const scopeUserId = scope && isRecord(scope) && typeof scope.userId === 'string' ? scope.userId.trim() : '';
+  if (scopeShopId && expectedCloudShopId && scopeShopId !== expectedCloudShopId) {
+    throw new Error('Recovery queue contains an operation from a different Cloud shop. Restore was cancelled.');
+  }
+  // Incomplete legacy scopes are preserved but counted as unscoped and will be
+  // blocked by the queue preflight until an administrator reviews them.
+  const cloudShopId = scopeShopId || undefined;
 
   if (type === 'sale_create') {
     requiredString(payload, 'saleId');
