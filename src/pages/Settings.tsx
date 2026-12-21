@@ -23,8 +23,29 @@ import { getMachineIdentity } from '../lib/machine';
 import { clearUpdaterCredentialsForRecovery, isUpdaterAuthorizationError } from '../lib/updaterErrors';
 import OwnerPhonePairingPanel from '../components/OwnerPhonePairingPanel';
 import { uid } from '../lib/utils';
-import { idbGetMetaValue, idbDeleteMetaValue, idbPutMetaValue, idbListQueue } from '../lib/db';
+import { idbGetMetaValue, idbDeleteMetaValue, idbPutMetaValue, idbListQueue, type QueueOp } from '../lib/db';
 import { isValidReceiptLogoDataUrl } from '../lib/receiptBranding';
+
+
+function buildRecoveredQueuePreview(queue: readonly QueueOp[]) {
+  return queue.slice(0, 10).map((op) => {
+    let payload: Record<string, unknown> = {};
+    try {
+      const parsed: unknown = JSON.parse(op.payload || '');
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) payload = parsed as Record<string, unknown>;
+    } catch { /* Keep the stable queue ID as the safe fallback reference. */ }
+    const unit = payload.unit && typeof payload.unit === 'object' ? payload.unit as Record<string, unknown> : {};
+    const reference = payload.saleId || payload.purchaseId || payload.returnId || payload.repairId
+      || payload.requestId || payload.adjustmentId || payload.operationId
+      || unit.imei || unit.serial || unit.id || op.id;
+    return {
+      id: op.id,
+      type: op.type,
+      timestamp: op.ts,
+      reference: String(reference).slice(0, 48),
+    };
+  });
+}
 
 export default function Settings() {
   const navigate = useNavigate();
@@ -35,6 +56,7 @@ export default function Settings() {
   const [backupMsg, setBackupMsg] = useState('');
   const [recoveredQueueHold, setRecoveredQueueHold] = useState<boolean | null>(null);
   const [recoveredQueueCount, setRecoveredQueueCount] = useState(0);
+  const [recoveredQueuePreview, setRecoveredQueuePreview] = useState<ReturnType<typeof buildRecoveredQueuePreview>>([]);
   const [recoveredQueueMsg, setRecoveredQueueMsg] = useState('');
   const [autoHours, setAutoHours] = useState(backupMeta.autoBackupHours ?? 24);
   const gEnabled = isGoogleSyncEnabled();
@@ -413,10 +435,12 @@ export default function Settings() {
         if (!active) return;
         setRecoveredQueueHold(hold === true);
         setRecoveredQueueCount(queue.length);
+        setRecoveredQueuePreview(buildRecoveredQueuePreview(queue));
       })
       .catch(() => {
         if (!active) return;
         setRecoveredQueueHold(null);
+        setRecoveredQueuePreview([]);
         setRecoveredQueueMsg('Could not verify recovered queue safety status. Do not resume or close POS until local storage is checked.');
       });
     return () => { active = false; };
@@ -890,6 +914,7 @@ export default function Settings() {
         const [hold, queue] = await Promise.all([idbGetMetaValue('recovery_queue_hold'), idbListQueue()]);
         setRecoveredQueueHold(hold === true);
         setRecoveredQueueCount(queue.length);
+        setRecoveredQueuePreview(buildRecoveredQueuePreview(queue));
       } catch {
         setRecoveredQueueHold(null);
       }
@@ -1490,7 +1515,20 @@ export default function Settings() {
             {recoveredQueueHold === true && (
               <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3.5 mb-4">
                 <div className="text-[12px] font-bold text-amber-700 dark:text-amber-300 mb-1">Recovered Cloud operations are paused for safety</div>
-                <p className="text-[11px] text-amber-700 dark:text-amber-300">{recoveredQueueCount} pending operation(s) were restored from the backup. They will not sync until the shop Admin reviews them. Before resuming, shut down and disconnect the old PC and check whether these operations already reached Cloud. Some tracked-unit deletions are not safe to replay twice.</p>
+                <p className="text-[11px] text-amber-700 dark:text-amber-300">{recoveredQueueCount} pending operation(s) were restored from the backup. They will not sync until the shop Admin reviews them. Before resuming, shut down and disconnect the old PC. The list below shows operation types and safe reference IDs only; customer and payment details are not displayed.</p>
+                <div className="mt-3 rounded-lg border border-amber-500/20 bg-black/5 p-2.5">
+                  <div className="text-[10px] font-bold uppercase tracking-wide text-amber-700 dark:text-amber-300 mb-2">Recovered operation review</div>
+                  <ul className="space-y-1.5">
+                    {recoveredQueuePreview.map((item) => (
+                      <li key={item.id} className="flex flex-wrap gap-x-2 text-[10px] text-ink">
+                        <span className="font-semibold">{item.type}</span>
+                        <span className="font-mono break-all">{item.reference}</span>
+                        <span className="text-faint">{Number.isNaN(Date.parse(item.timestamp)) ? item.timestamp : new Date(item.timestamp).toLocaleString()}</span>
+                      </li>
+                    ))}
+                  </ul>
+                  {recoveredQueueCount > recoveredQueuePreview.length && <p className="text-[10px] text-faint mt-2">Showing {recoveredQueuePreview.length} of {recoveredQueueCount} pending operations.</p>}
+                </div>
                 {user?.role === 'admin'
                   ? <button type="button" className="btn btn-soft mt-3" onClick={() => void resumeRecoveredQueue()}>Review &amp; resume recovered operations</button>
                   : <p className="text-[11px] font-semibold mt-2">Ask the shop Admin to review and resume these operations.</p>}
