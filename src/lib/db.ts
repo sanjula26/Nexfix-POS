@@ -96,7 +96,7 @@ export async function idbSaveState(state:POSState,durability:IDBTransactionDurab
 export async function idbSaveRestoreCheckpoint(state:POSState):Promise<boolean>{
   try{
     const db=await getDB();
-    const tx=idbReadWriteTransaction(db,[STORE_STATE,STORE_QUEUE,STORE_META],'strict');
+    const tx=idbReadWriteTransaction(db,[STORE_STATE,STORE_QUEUE],'strict');
     const complete=idbTransactionComplete(tx,'Restore checkpoint failed');
     const stateStore=tx.objectStore(STORE_STATE);
     stateStore.put({key:'restore_checkpoint',version:2,value:state,updatedAt:new Date().toISOString()});
