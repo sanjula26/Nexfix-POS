@@ -8,6 +8,7 @@ contextBridge.exposeInMainWorld('nexfixDesktop', {
   getCrystalStatus: () => ipcRenderer.invoke('crystal:status'),
   exportCrystalReport: (payload) => ipcRenderer.invoke('crystal:export', payload),
   openCrystalViewer: (payload) => ipcRenderer.invoke('crystal:preview', payload),
+  saveVerifiedBackup: (payload) => ipcRenderer.invoke('backup:save-verified', payload),
   getVersion: () => ipcRenderer.invoke('app:version'),
   copyText: (text) => ipcRenderer.invoke('app:copy-text', text),
   openExternal: (url) => ipcRenderer.invoke('app:open-external', url),
