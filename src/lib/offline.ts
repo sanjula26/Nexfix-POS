@@ -116,12 +116,12 @@ function isCurrentQueuedCloudScopeValid(
 }
 
 /** Flush normalized transactions first, then legacy snapshot writes. */
-export function flushSyncQueue():Promise<{flushed:number;pending:number;synced:boolean;conflict:boolean}>{
+export function flushSyncQueue(allowRecoveredResume = false):Promise<{flushed:number;pending:number;synced:boolean;conflict:boolean}>{
   if(flushInFlight) return flushInFlight;
   flushInFlight=(async()=>{
     const ops=await idbListQueue();
     const recoveredQueueHold = await idbGetMetaValue('recovery_queue_hold');
-    if (recoveredQueueHold === true && ops.length > 0) {
+    if (recoveredQueueHold === true && !allowRecoveredResume && ops.length > 0) {
       // Restored queue entries may already have been committed by the old PC.
       // Keep them local until an administrator explicitly reviews and resumes.
       return { flushed: 0, pending: ops.length, synced: false, conflict: true };
@@ -150,7 +150,7 @@ export function flushSyncQueue():Promise<{flushed:number;pending:number;synced:b
     ) => {
       const cached = catalogSyncCache.get(shopId, catalogState);
       if (cached) return cached;
-      const result = await syncNormalizedCatalog(catalogState, shopId);
+      const result = await syncNormalizedCatalog(catalogState, shopId, { allowDuringRecovery: allowRecoveredResume });
       catalogSyncCache.remember(shopId, catalogState, result);
       return result;
     };
