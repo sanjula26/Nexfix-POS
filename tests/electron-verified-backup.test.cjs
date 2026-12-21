@@ -38,3 +38,42 @@ test('preserves an existing backup if a new write cannot be prepared', () => {
   }
 });
 
+test('keeps the previous backup at its recovery path if read-back and rollback both fail', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nexfix-backup-'));
+  const targetPath = path.join(dir, 'backup.json');
+  const originalReadFileSync = fs.readFileSync;
+  const originalRenameSync = fs.renameSync;
+  try {
+    fs.writeFileSync(targetPath, 'previous-good-backup');
+    fs.readFileSync = function (file, ...args) {
+      if (path.resolve(String(file)) === path.resolve(targetPath)) {
+        throw new Error('simulated read-back failure');
+      }
+      return originalReadFileSync.call(this, file, ...args);
+    };
+    fs.renameSync = function (from, to) {
+      if (String(from).includes('.previous-') && path.resolve(String(to)) === path.resolve(targetPath)) {
+        throw new Error('simulated rollback failure');
+      }
+      return originalRenameSync.call(this, from, to);
+    };
+
+    assert.throws(
+      () => saveVerifiedFile({ targetPath, content: 'replacement-backup' }),
+      /simulated read-back failure/i,
+    );
+  } finally {
+    fs.readFileSync = originalReadFileSync;
+    fs.renameSync = originalRenameSync;
+  }
+
+  try {
+    const remaining = fs.readdirSync(dir);
+    const recoveryFile = remaining.find(name => name.startsWith('backup.json.previous-'));
+    assert.ok(recoveryFile, 'previous verified backup must remain available for manual recovery');
+    assert.equal(fs.readFileSync(path.join(dir, recoveryFile), 'utf8'), 'previous-good-backup');
+    assert.ok(!remaining.includes('backup.json'), 'unverified replacement must not remain at the destination');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
