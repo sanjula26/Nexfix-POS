@@ -1741,3 +1741,16 @@ test('offline snapshot replay is gated by the verified Cloud Admin role and clea
   assert.match(offlineSource, /await idbAcknowledgeQueue\(obsoleteStateMarkers\.map\(op=>op\.id\)\)/);
   assert.match(offlineSource, /const shop=snapshotShop/);
 });
+
+
+test('Safe Exit blocks Cloud catalog and queue work while recovered operations require Admin review', () => {
+  const bridgeSource = readFileSync(new URL('../src/lib/cloudSyncBridge.ts', import.meta.url), 'utf8');
+  const catalogSource = readFileSync(new URL('../src/lib/cloudSync.ts', import.meta.url), 'utf8');
+  const exitStart = bridgeSource.indexOf('export async function flushCloudSyncForExit');
+  const exitHold = bridgeSource.indexOf("if (await idbGetMetaValue('recovery_queue_hold') === true)", exitStart);
+  const exitShop = bridgeSource.indexOf("const shop = await ensureCloudShop('Nexfix Shop')", exitStart);
+  assert.ok(exitStart >= 0 && exitHold > exitStart && exitShop > exitHold,
+    'Safe Exit must stop before any Cloud write while the recovered queue is held');
+  assert.ok(catalogSource.includes("if (await idbGetMetaValue('recovery_queue_hold') === true)"),
+    'direct normalized catalog sync must also honor the recovery hold');
+});
