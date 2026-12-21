@@ -4,7 +4,7 @@
  */
 
 import type { POSState } from './types';
-import { idbAvailable, idbGetMeta, idbListQueue, idbSetMeta } from './db';
+import { idbAvailable, idbGetMeta, idbListQueue, idbSetMeta, idbSetMetaStrict } from './db';
 import { encryptBackupState, sha256Hex } from './backupCrypto';
 import { getPendingBusinessQueueOperations } from './backupQueueGuard';
 import { countUnscopedBusinessQueueOperations, createRecoveryPackage } from './recoveryPackage';
@@ -157,6 +157,20 @@ export async function downloadBackup(state: POSState, kind: 'manual' | 'auto' = 
       ...(successful ? { backupCount: (meta.backupCount || 0) + 1 } : {}),
       ...(cloud ? { lastCloudBackupAt: now, lastCloudBackupError: undefined } : (wantCloud && errorMessage ? { lastCloudBackupError: errorMessage } : {})),
     });
+  }
+  if (cloud) {
+    try {
+      const currentMeta = await idbGetMeta();
+      const pendingExit = currentMeta.pendingOfflineExitSnapshot;
+      if (pendingExit) {
+        const updated = { ...pendingExit, pendingDrive: false, lastError: undefined };
+        await idbSetMetaStrict({
+          pendingOfflineExitSnapshot: updated.pendingCloud ? updated : undefined,
+        });
+      }
+    } catch {
+      // Drive upload is confirmed independently; retain the outbox if its local status update fails.
+    }
   }
   return { local, cloud, ...(errorMessage ? { error: errorMessage } : {}), ...(warning ? { warning } : {}), ...(pendingQueueCount !== undefined ? { pendingQueueCount } : {}) };
 }
