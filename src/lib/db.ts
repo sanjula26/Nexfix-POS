@@ -32,6 +32,7 @@ export interface PendingOfflineExitSnapshot {
   fileName: string;
   sha256: string;
   shopId: string;
+  cloudShopId?: string;
   pendingCloud: boolean;
   pendingDrive: boolean;
   pendingQueueCount: number;
