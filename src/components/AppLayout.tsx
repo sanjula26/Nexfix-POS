@@ -815,6 +815,10 @@ export default function AppLayout() {
             if (!shopId || !recoveryKeyAvailable) {
               throw new Error('Cloud and Google Drive backup could not both be confirmed, and the encrypted local Recovery Key is unavailable. Keep the POS open; create/export the shop Recovery Key before offline Safe Exit.');
             }
+            const recoveryMeta = await idbGetMeta();
+            if (!recoveryMeta.recoveryKeyExportedAt || !Number.isFinite(Date.parse(recoveryMeta.recoveryKeyExportedAt))) {
+              throw new Error('The Recovery Key has not been exported and verified as a separate file on this POS. Keep the POS open, export RECOVERY_KEY.txt to a safe location outside this PC, then retry Safe Exit.');
+            }
             const previewState = await flushLocalPersistence();
             const previewSnapshot = await idbReadRecoverySnapshot();
             if (!previewState || !previewSnapshot || JSON.stringify(previewState) !== JSON.stringify(previewSnapshot.state)) {
