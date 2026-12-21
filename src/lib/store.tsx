@@ -10,7 +10,7 @@ import { buildSeed, DEFAULT_CATEGORIES, DEFAULT_BRANDS, DEFAULT_ROLE_PERMISSIONS
 import { deriveSystemStartDate, isValidDateKey } from './systemStart';
 import { dkey, uid, POINT_VALUE, hashPin, hashPassword, verifyPassword, isHashed, isPasswordHash, normalizeWhatsAppPhone, salePayments, businessDateKey, getClientTimeZone, DEFAULT_BUSINESS_TIMEZONE, saleBusinessDateKey } from './utils';
 import { hashPasswordAsync, verifyPasswordAsync } from './passwordAsync';
-import { idbLoadState, idbSaveState, idbAvailable, idbGetMeta, idbSetMeta, idbListQueue, type BackupMeta } from './db';
+import { idbLoadState, idbSaveState, idbAvailable, idbGetMeta, idbSetMeta, idbListQueue, idbSaveRecoverySnapshot, type BackupMeta } from './db';
 import { downloadBackup, startAutoBackup, scheduleGoogleBackup } from './backup';
 import {
   getConnectivity, onConnectivityChange, queueWrite, queueBranchStockAdjustment, queueInventoryUnitsAdd, queueInventoryUnitDelete, queueReturnCreate, queueSaleReversalRequest, queueSaleReversalApproval, queueSaleReversalRejection, queuePurchaseReceive, queueRepairDelivery, flushSyncQueue,
@@ -177,10 +177,10 @@ interface StoreCtx {
   connectivity: Connectivity;
   ready: boolean; // false while IndexedDB is loading
   backupMeta: BackupMeta;
-  runManualBackup: () => Promise<{ ok: boolean; error?: string; warning?: string }>;
+  runManualBackup: () => Promise<{ ok: boolean; error?: string }>;
   refreshBackupMeta: () => Promise<void>;
   setAutoBackupHours: (hours: number) => Promise<void>;
-  flushOfflineQueue: () => Promise<number>;
+  flushOfflineQueue: (allowRecoveredResume?: boolean) => Promise<number>;
   /** Force the latest in-memory POS state to durable IndexedDB before shutdown. */
   flushLocalPersistence: () => Promise<POSState | null>;
   pendingQueueCount: number;
@@ -397,6 +397,7 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
   stateRef.current = state;
   const previousBackupStateRef = useRef(state);
   const persistTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const manualBackupLockRef = useRef(false);
   /** Blocks accidental signOut for a few seconds after successful login (boot/effect race). */
   const loginAtRef = useRef(0);
   const stockAdjustmentLockRef = useRef(false);
@@ -4197,45 +4198,62 @@ const deletePurchase = useCallback((id: string) => {
     scheduleGoogleBackup(() => stateRef.current, 'settings');
   }, [user, can, pushAudit]);
 
-  const flushLocalPersistence = useCallback(async (): Promise<POSState | null> => {
-    if (!ready || !idbAvailable()) return null;
-    if (persistTimer.current) clearTimeout(persistTimer.current);
-    persistTimer.current = null;
-    // Return the exact immutable snapshot that was durably committed. Exit
-    // orchestration rechecks this reference after Cloud/Drive work so a state
-    // change during a long upload cannot be mistaken for a backed-up snapshot.
-    const snapshot = stateRef.current;
-    try { return await persistState(snapshot, true) ? snapshot : null; } catch { return null; }
-  }, [ready]);
-
-  const runManualBackup = useCallback(async (): Promise<{ ok: boolean; error?: string; warning?: string }> => {
+  const runManualBackup = useCallback(async (): Promise<{ ok: boolean; error?: string }> => {
     if (!user || !can('act:export')) {
       pushAudit('DENIED', 'Settings', 'Blocked manual backup without export permission');
       return { ok: false, error: 'Backup export permission is required.' };
     }
+    if (manualBackupLockRef.current) return { ok: false, error: 'A manual backup is already running.' };
     if (!(await confirmSensitiveAdmin('full local backup export'))) return { ok: false, error: 'Backup export cancelled.' };
+    manualBackupLockRef.current = true;
+    const root = typeof document !== 'undefined' ? document.documentElement : null;
+    const wasInert = root?.inert === true;
+    if (root) root.inert = true;
     try {
-      const snapshot = await flushLocalPersistence();
-      if (!snapshot) {
-        pushAudit('DENIED', 'Settings', 'Manual backup stopped because strict IndexedDB persistence was not confirmed');
-        return { ok: false, error: 'The latest POS data could not be saved and verified in IndexedDB. No backup file was created; keep the POS open and retry.' };
+      const snapshot = stateRef.current;
+      if (!idbAvailable()) {
+        throw new Error('IndexedDB is not available. Manual backup was stopped.');
       }
-      const result = await downloadBackup(snapshot, 'manual', { download: true, cloud: false });
+      if (!(await persistState(snapshot, true))) {
+        throw new Error('The latest POS data could not be durably saved to IndexedDB. Manual backup was stopped.');
+      }
+      // Reconcile any offline sales whose durable sale_create queue row has not
+      // yet been materialized, then atomically capture the final state + queue.
+      await queueWrite('manual_backup_reconcile', { enqueueSnapshot: false });
+      if (stateRef.current !== snapshot) {
+        throw new Error('POS data changed while offline operations were being reconciled. No backup file was created; retry after changes stop.');
+      }
+      const recoveryQueue = await idbSaveRecoverySnapshot(snapshot, 'strict');
+      if (!recoveryQueue) {
+        throw new Error('The latest POS data and pending queue could not be durably captured together. Manual backup was stopped.');
+      }
+      if (stateRef.current !== snapshot) {
+        throw new Error('POS data changed while the recovery snapshot was being captured. No backup file was created; retry after changes stop.');
+      }
+      const result = await downloadBackup(snapshot, 'manual', { download: true, cloud: false, recoveryQueue });
       const meta = await idbGetMeta();
       setBackupMeta(meta);
       if (!result.local) {
-        const error = result.error || 'Backup file could not be downloaded to this PC.';
+        const error = result.error || 'Encrypted backup file could not be saved and verified on this PC.';
         pushAudit('DENIED', 'Settings', 'Manual backup download failed');
         return { ok: false, error };
       }
-      pushAudit('BACKUP', 'Settings', result.pendingQueueCount ? `Manual encrypted backup verified; ${result.pendingQueueCount} pending Cloud operation(s) were not included` : 'Manual encrypted backup saved and verified');
-      return { ok: true, ...(result.warning ? { warning: result.warning } : {}) };
+      if (stateRef.current !== snapshot) {
+        const warning = 'A verified encrypted recovery file was saved, but POS data changed while export was running. It may not include the latest changes. Run Export backup again after activity stops.';
+        pushAudit('BACKUP-WARNING', 'Settings', 'Manual backup verified, but POS changed during export');
+        return { ok: false, error: warning };
+      }
+      pushAudit('BACKUP', 'Settings', 'Encrypted manual backup saved and verified');
+      return { ok: true };
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Backup download failed.';
       pushAudit('DENIED', 'Settings', 'Manual backup download failed');
       return { ok: false, error: message };
+    } finally {
+      if (root) root.inert = wasInert;
+      manualBackupLockRef.current = false;
     }
-  }, [flushLocalPersistence, pushAudit, user, can, confirmSensitiveAdmin]);
+  }, [state, persistState, pushAudit, user, can, confirmSensitiveAdmin]);
 
   const refreshBackupMeta = useCallback(async () => {
     const meta = await idbGetMeta();
@@ -4253,14 +4271,23 @@ const deletePurchase = useCallback((id: string) => {
     pushAudit('SETTINGS', 'Backup', `Auto-backup interval set to ${label}`);
   }, [pushAudit, user]);
 
-  const flushOfflineQueue = useCallback(async () => {
-    const { flushed, pending } = await flushSyncQueue();
+  const flushOfflineQueue = useCallback(async (allowRecoveredResume = false) => {
+    const { flushed, pending } = await flushSyncQueue(allowRecoveredResume);
     setPendingQueueCount(pending);
     if (flushed > 0) pushAudit('SYNC', 'Offline', `Flushed ${flushed} queued write(s)`);
     return flushed;
   }, [pushAudit]);
 
-
+  const flushLocalPersistence = useCallback(async (): Promise<POSState | null> => {
+    if (!ready || !idbAvailable()) return null;
+    if (persistTimer.current) clearTimeout(persistTimer.current);
+    persistTimer.current = null;
+    // Return the exact immutable snapshot that was durably committed. Exit
+    // orchestration rechecks this reference after Cloud/Drive work so a state
+    // change during a long upload cannot be mistaken for a backed-up snapshot.
+    const snapshot = stateRef.current;
+    try { return await persistState(snapshot, true) ? snapshot : null; } catch { return null; }
+  }, [ready]);
 
   const value: StoreCtx = {
     state, user, viewingAs, dark, toggleTheme, can,

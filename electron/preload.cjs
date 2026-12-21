@@ -10,9 +10,9 @@ contextBridge.exposeInMainWorld('nexfixDesktop', {
   openCrystalViewer: (payload) => ipcRenderer.invoke('crystal:preview', payload),
   getVersion: () => ipcRenderer.invoke('app:version'),
   copyText: (text) => ipcRenderer.invoke('app:copy-text', text),
+  saveVerifiedBackupFile: (payload) => ipcRenderer.invoke('backup:save-verified', payload),
   openExternal: (url) => ipcRenderer.invoke('app:open-external', url),
   exitApp: () => ipcRenderer.invoke('app:exit'),
-  saveVerifiedBackupFile: (payload) => ipcRenderer.invoke('backup:save-verified', payload),
   cancelExitBackup: () => ipcRenderer.invoke('app:exit-cancel'),
   exitBackupReady: (backupConfirmed) => ipcRenderer.invoke('app:exit-ready', backupConfirmed === true),
   onExitRequest: (listener) => {

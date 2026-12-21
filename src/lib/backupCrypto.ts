@@ -239,7 +239,7 @@ export async function sha256Hex(value: string): Promise<string> {
 }
 
 export function getBackupSecurityMessage(): string {
-  return 'Google Drive backups use automatic AES-256-GCM encryption. A unique Recovery Key is generated automatically for this shop. Keep a copy of the Recovery Key safe: anyone who has both the encrypted backup and the Recovery Key can decrypt the backup.';
+  return 'Manual and Google Drive backups use automatic AES-256-GCM encryption. A unique Recovery Key is generated automatically for this shop. Keep a copy of the Recovery Key safe: anyone who has both the encrypted backup and the Recovery Key can decrypt the backup.';
 }
 
 export async function encryptBackupState(

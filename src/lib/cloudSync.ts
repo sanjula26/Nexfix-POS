@@ -1,5 +1,5 @@
 import type { InventoryUnit, POSState, Purchase } from './types';
-import { idbListQueue, idbLoadState, type QueueOp } from './db';
+import { idbGetMetaValue, idbListQueue, idbLoadState, type QueueOp } from './db';
 import { hasLocalBusinessData, hasStoredLocalBusinessData } from './shopBindingSafety';
 import { restoreCloudSession, supabase, supabaseConfigured } from './supabase';
 import { getMachineIdentity } from './machine';
@@ -993,7 +993,10 @@ export async function ensureCloudCustomerForSale(
   return { ok: false, error: inserted.error.message };
 }
 
-export async function syncNormalizedCatalog(state: POSState, shopId = getCloudShopId()): Promise<{ ok: boolean; error?: string; customerIdMap?: Record<string, string> }> {
+export async function syncNormalizedCatalog(state: POSState, shopId = getCloudShopId(), options: { allowDuringRecovery?: boolean } = {}): Promise<{ ok: boolean; error?: string; customerIdMap?: Record<string, string> }> {
+  if (await idbGetMetaValue('recovery_queue_hold') === true && !options.allowDuringRecovery) {
+    return { ok: false, error: 'Cloud catalog sync is paused until an Admin reviews the recovered pending operations.' };
+  }
   const cache = normalizedCatalogSyncCache;
   const client = supabase;
   if (!supabaseConfigured || !client) return { ok: false, error: 'Cloud is not configured' };

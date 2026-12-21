@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
-import { findUnsafeCloudRecordQueueEntry } from '../src/lib/cloudQueueSafety.ts';
+import { findUnsafeCloudRecordQueueEntry, isAlreadyAbsentInventoryUnitError } from '../src/lib/cloudQueueSafety.ts';
 import { canScheduleCloudSnapshot } from '../src/lib/cloudSnapshotAccess.ts';
 import type { POSState } from '../src/lib/types.ts';
 import { parseGrnUnitIdentifiers, serializeGrnUnitIdentifiers } from '../src/lib/grnUnitText.ts';
@@ -123,8 +123,8 @@ test('offline replay re-verifies the queued Cloud scope after resolving the shop
       `${type} must re-check identity before ${write}`);
   };
   for (const [type, write] of [
-    ['inventory_unit_delete', 'addInventoryUnitsAtomic('],
     ['inventory_unit_delete', 'deleteInventoryUnitAtomic('],
+    ['inventory_unit_delete', 'syncCatalogOnce({...state,units:[]},shop.shopId)'],
     ['inventory_units_add', 'addInventoryUnitsAtomic('],
     ['branch_stock_adjustment', 'adjustBranchStockAtomic('],
     ['branch_stock_adjustment', 'syncCatalogOnce(state,shop.shopId)'],
@@ -135,6 +135,27 @@ test('offline replay re-verifies the queued Cloud scope after resolving the shop
     ['return_create', 'resolveSaleReturnLines('],
     ['return_create', 'processSaleReturnAtomic('],
   ] as const) assertGuardBefore(type, write);
+});
+
+test('tracked-unit delete replay never recreates a unit and reconciles catalog after deletion', () => {
+  const start = offlineSource.indexOf("if(op.type==='inventory_unit_delete')");
+  const next = offlineSource.indexOf("if(op.type==='inventory_units_add')", start + 1);
+  const body = offlineSource.slice(start, next < 0 ? undefined : next);
+  const deleteIndex = body.indexOf('deleteInventoryUnitAtomic(');
+  const catalogIndex = body.indexOf('syncCatalogOnce({...state,units:[]},shop.shopId)');
+  assert.ok(deleteIndex >= 0 && catalogIndex > deleteIndex,
+    'delete must happen before catalog/stock reconciliation');
+  assert.equal(body.includes('addInventoryUnitsAtomic('), false,
+    'retrying a delete must never recreate the tracked unit');
+  assert.ok(body.includes('isAlreadyAbsentInventoryUnitError(deleted.error)'),
+    'an already-absent unit must be acknowledged as the desired delete state');
+});
+
+test('only the exact missing-unit response is treated as an already-applied delete', () => {
+  assert.equal(isAlreadyAbsentInventoryUnitError('Inventory unit was not found in this shop'), true);
+  assert.equal(isAlreadyAbsentInventoryUnitError('Cannot delete a unit from another branch'), false);
+  assert.equal(isAlreadyAbsentInventoryUnitError('permission denied'), false);
+  assert.equal(isAlreadyAbsentInventoryUnitError(undefined), false);
 });
 
 test('all queued Cloud mutations require the original shop and user scope before replay', () => {
@@ -1552,10 +1573,14 @@ test('queueWrite materializes only explicitly offline-created sales, never histo
   assert.ok(queueStart >= 0 && queueEnd > queueStart);
   const queueWriteSource = offlineSource.slice(queueStart, queueEnd);
   const loop = queueWriteSource.indexOf('for(const sale of state.sales)');
-  const offlineOnlyGuard = queueWriteSource.indexOf("if(sale.timeSource !== 'offline_device_unverified') continue;");
+  const reconciliationCall = queueWriteSource.indexOf('getMissingOfflineSaleQueueIds(state,await idbListQueue())');
+  const missingQueueGuard = queueWriteSource.indexOf('if(!missingSaleIds.has(sale.id)) continue;', loop);
+  const helperSource = readFileSync(new URL('../src/lib/offlineQueueReconciliation.ts', import.meta.url), 'utf8');
+  const offlineOnlyGuard = helperSource.indexOf("sale.timeSource === 'offline_device_unverified'");
   const payload = queueWriteSource.indexOf('const payload={', loop);
   const enqueue = queueWriteSource.indexOf("type:'sale_create'", loop);
-  assert.ok(loop >= 0 && offlineOnlyGuard > loop && payload > offlineOnlyGuard && enqueue > payload,
+  assert.ok(reconciliationCall >= 0 && loop >= 0 && missingQueueGuard > loop && offlineOnlyGuard >= 0
+    && payload > missingQueueGuard && enqueue > payload,
     'only explicitly offline-created sales may become individual Cloud replay jobs');
   assert.ok(queueWriteSource.includes('cloudScope: getCloudActivityScope() || undefined'),
     'an offline sale must retain the Cloud identity active when its queue entry is created');
@@ -1736,4 +1761,44 @@ test('offline snapshot replay is gated by the verified Cloud Admin role and clea
   assert.match(offlineSource, /snapshotOps\.filter\(op=>op\.type==='state_write'\)/);
   assert.match(offlineSource, /await idbAcknowledgeQueue\(obsoleteStateMarkers\.map\(op=>op\.id\)\)/);
   assert.match(offlineSource, /const shop=snapshotShop/);
+});
+
+
+test('Safe Exit blocks Cloud catalog and queue work while recovered operations require Admin review', () => {
+  const bridgeSource = readFileSync(new URL('../src/lib/cloudSyncBridge.ts', import.meta.url), 'utf8');
+  const catalogSource = readFileSync(new URL('../src/lib/cloudSync.ts', import.meta.url), 'utf8');
+  const exitStart = bridgeSource.indexOf('export async function flushCloudSyncForExit');
+  const exitHold = bridgeSource.indexOf("if (await idbGetMetaValue('recovery_queue_hold') === true)", exitStart);
+  const exitShop = bridgeSource.indexOf("const shop = await ensureCloudShop('Nexfix Shop')", exitStart);
+  assert.ok(exitStart >= 0 && exitHold > exitStart && exitShop > exitHold,
+    'Safe Exit must stop before any Cloud write while the recovered queue is held');
+  assert.ok(catalogSource.includes("if (await idbGetMetaValue('recovery_queue_hold') === true)"),
+    'direct normalized catalog sync must also honor the recovery hold');
+  const offlineSource = readFileSync(new URL('../src/lib/offline.ts', import.meta.url), 'utf8');
+  assert.ok(offlineSource.includes('flushSyncQueue(allowRecoveredResume = false)'),
+    'queue replay must require an explicit recovery-resume argument while the hold is active');
+  assert.ok(offlineSource.includes('syncNormalizedCatalog(catalogState, shopId, { allowDuringRecovery: allowRecoveredResume })'),
+    'only the explicit recovered queue replay may upload the final catalog snapshot');
+});
+
+
+test('manual backup reconciles offline sales before capturing the atomic recovery snapshot', () => {
+  const storeSource = readFileSync(new URL('../src/lib/store.tsx', import.meta.url), 'utf8');
+  const backupStart = storeSource.indexOf('const runManualBackup');
+  const reconcile = storeSource.indexOf("queueWrite('manual_backup_reconcile', { enqueueSnapshot: false })", backupStart);
+  const capture = storeSource.indexOf("idbSaveRecoverySnapshot(snapshot, 'strict')", backupStart);
+  assert.ok(backupStart >= 0 && reconcile > backupStart && capture > reconcile,
+    'manual backup must materialize missing offline sale jobs before capturing state + queue');
+  assert.ok(storeSource.includes('stateRef.current !== snapshot'),
+    'manual backup must reject a stale in-memory state snapshot');
+});
+
+test('restore pauses Cloud sync and locks POS input before replacing local data', () => {
+  const settingsSource = readFileSync(new URL('../src/pages/Settings.tsx', import.meta.url), 'utf8');
+  const hold = settingsSource.indexOf("idbPutMetaValue('recovery_queue_hold', true)");
+  const apply = settingsSource.indexOf('await applyBackupRestore(state, restoreInput)');
+  assert.ok(hold >= 0 && apply > hold,
+    'Cloud sync must be held before restore checkpoint and state replacement');
+  assert.ok(settingsSource.includes('if (root) root.inert = true'),
+    'POS input must be locked during restore to prevent concurrent edits');
 });

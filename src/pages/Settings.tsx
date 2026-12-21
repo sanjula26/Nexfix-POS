@@ -11,7 +11,8 @@ import {
 } from '../lib/driveSync';
 import { clearRecoveryKey, decryptBackupEnvelope, getBackupSecurityMessage, getRecoveryKey, hasRecoveryKey, isEncryptedBackupEnvelope, setRecoveryKey, sha256Hex } from '../lib/backupCrypto';
 import { applyBackupRestore } from '../lib/restore';
-import { downloadBackup } from '../lib/backup';
+import { downloadBackup, validateBackup } from '../lib/backup';
+import { saveVerifiedDesktopFile } from '../lib/desktopFile';
 import { queueWrite } from '../lib/offline';
 import { ensureCloudShop, getCloudShopId, registerDesktopUpdaterDevice, seedCloudSnapshotFromVerifiedDriveBackup } from '../lib/cloudSync';
 import { cacheBranchStock, cacheDefaultBranchId } from '../lib/branchStock';
@@ -22,7 +23,29 @@ import { getMachineIdentity } from '../lib/machine';
 import { clearUpdaterCredentialsForRecovery, isUpdaterAuthorizationError } from '../lib/updaterErrors';
 import OwnerPhonePairingPanel from '../components/OwnerPhonePairingPanel';
 import { uid } from '../lib/utils';
+import { idbGetMetaValue, idbDeleteMetaValue, idbPutMetaValue, idbListQueue, type QueueOp } from '../lib/db';
 import { isValidReceiptLogoDataUrl } from '../lib/receiptBranding';
+
+
+function buildRecoveredQueuePreview(queue: readonly QueueOp[]) {
+  return queue.slice(0, 10).map((op) => {
+    let payload: Record<string, unknown> = {};
+    try {
+      const parsed: unknown = JSON.parse(op.payload || '');
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) payload = parsed as Record<string, unknown>;
+    } catch { /* Keep the stable queue ID as the safe fallback reference. */ }
+    const unit = payload.unit && typeof payload.unit === 'object' ? payload.unit as Record<string, unknown> : {};
+    const reference = payload.saleId || payload.purchaseId || payload.returnId || payload.repairId
+      || payload.requestId || payload.adjustmentId || payload.operationId
+      || unit.imei || unit.serial || unit.id || op.id;
+    return {
+      id: op.id,
+      type: op.type,
+      timestamp: op.ts,
+      reference: String(reference).slice(0, 48),
+    };
+  });
+}
 
 export default function Settings() {
   const navigate = useNavigate();
@@ -31,6 +54,11 @@ export default function Settings() {
     connectivity, backupMeta, runManualBackup, refreshBackupMeta, setAutoBackupHours, flushOfflineQueue, pendingQueueCount,
   } = usePOS();
   const [backupMsg, setBackupMsg] = useState('');
+  const [recoveredQueueHold, setRecoveredQueueHold] = useState<boolean | null>(null);
+  const [recoveredQueueCount, setRecoveredQueueCount] = useState(0);
+  const [recoveredQueuePreview, setRecoveredQueuePreview] = useState<ReturnType<typeof buildRecoveredQueuePreview>>([]);
+  const [recoveredUnitDeleteCount, setRecoveredUnitDeleteCount] = useState(0);
+  const [recoveredQueueMsg, setRecoveredQueueMsg] = useState('');
   const [autoHours, setAutoHours] = useState(backupMeta.autoBackupHours ?? 24);
   const gEnabled = isGoogleSyncEnabled();
   const [recoveryScope, setRecoveryScope] = useState(() => getDriveShopId() || getCloudShopId() || '');
@@ -314,6 +342,7 @@ export default function Settings() {
   const [recoveryKeyInput, setRecoveryKeyInput] = useState('');
   const [recoveryKeyMsg, setRecoveryKeyMsg] = useState('');
   const [recoveryKeyReady, setRecoveryKeyReady] = useState(() => hasRecoveryKey(recoveryScope));
+  const [manualRecoveryScope, setManualRecoveryScope] = useState(() => getLocalShopId());
   useEffect(() => {
     let active = true;
     setRecoveryScopeReady(false);
@@ -356,7 +385,7 @@ export default function Settings() {
   const [cloudSessionStatus, setCloudSessionStatus] = useState<{ loading: boolean; email?: string; error?: string; shopName?: string }>({ loading: true });
   const [legacyOtpBusy, setLegacyOtpBusy] = useState(false);
   const [legacyOtpMsg, setLegacyOtpMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  const desktopApi=(window as Window & {nexfixDesktop?:{isPackaged?:boolean;isPortable?:boolean;getUpdateStatus?:()=>Promise<{supported?:boolean;authorized?:boolean;available?:boolean;version?:string|null;downloading?:boolean}>;getVersion?:()=>Promise<string>;copyText?:(text:string)=>Promise<boolean>;saveVerifiedBackupFile?:(payload:{kind:'backup'|'recovery-key';fileName:string;content:string})=>Promise<{ok?:boolean;canceled?:boolean;size?:number;sha256?:string;error?:string}>;openExternal?:(url:string)=>Promise<boolean>;checkForUpdates?:()=>Promise<{supported?:boolean;available?:boolean;version?:string|null;error?:string}>;downloadAndInstallUpdate?:()=>Promise<{supported?:boolean;started?:boolean;error?:string}>;downloadPrivateCandidate?:(commitSha:string)=>Promise<{ok?:boolean;canceled?:boolean;path?:string;name?:string;version?:string;sourceSha?:string;size?:number;error?:string}>;clearUpdateCredentials?:()=>Promise<unknown>;clearCloudUpdaterDeviceToken?:()=>Promise<{ok?:boolean;error?:string}>;onUpdateEvent?:(listener:(event:{type:string;version?:string;percent?:number;message?:string})=>void)=>(()=>void);onAuthCallback?:(listener:(event:{code:string;flowId?:string})=>void)=>(()=>void)}}).nexfixDesktop;
+  const desktopApi=(window as Window & {nexfixDesktop?:{isPackaged?:boolean;isPortable?:boolean;getUpdateStatus?:()=>Promise<{supported?:boolean;authorized?:boolean;available?:boolean;version?:string|null;downloading?:boolean}>;getVersion?:()=>Promise<string>;copyText?:(text:string)=>Promise<boolean>;openExternal?:(url:string)=>Promise<boolean>;checkForUpdates?:()=>Promise<{supported?:boolean;available?:boolean;version?:string|null;error?:string}>;downloadAndInstallUpdate?:()=>Promise<{supported?:boolean;started?:boolean;error?:string}>;downloadPrivateCandidate?:(commitSha:string)=>Promise<{ok?:boolean;canceled?:boolean;path?:string;name?:string;version?:string;sourceSha?:string;size?:number;error?:string}>;clearUpdateCredentials?:()=>Promise<unknown>;clearCloudUpdaterDeviceToken?:()=>Promise<{ok?:boolean;error?:string}>;onUpdateEvent?:(listener:(event:{type:string;version?:string;percent?:number;message?:string})=>void)=>(()=>void);onAuthCallback?:(listener:(event:{code:string;flowId?:string})=>void)=>(()=>void)}}).nexfixDesktop;
 
   const refreshCloudSessionStatus = useCallback(async () => {
     if (!supabaseConfigured || !supabase) {
@@ -401,6 +430,25 @@ export default function Settings() {
   }, [refreshCloudSessionStatus]);
 
   useEffect(() => { setAutoHours(backupMeta.autoBackupHours ?? 24); }, [backupMeta.autoBackupHours]);
+  useEffect(() => {
+    let active = true;
+    void Promise.all([idbGetMetaValue('recovery_queue_hold'), idbListQueue()])
+      .then(([hold, queue]) => {
+        if (!active) return;
+        setRecoveredQueueHold(hold === true);
+        setRecoveredQueueCount(queue.length);
+        setRecoveredQueuePreview(buildRecoveredQueuePreview(queue));
+        setRecoveredUnitDeleteCount(queue.filter(op => op.type === 'inventory_unit_delete').length);
+      })
+      .catch(() => {
+        if (!active) return;
+        setRecoveredQueueHold(null);
+        setRecoveredQueuePreview([]);
+        setRecoveredUnitDeleteCount(0);
+        setRecoveredQueueMsg('Could not verify recovered queue safety status. Do not resume or close POS until local storage is checked.');
+      });
+    return () => { active = false; };
+  }, []);
   useEffect(() => {
     if (!desktopApi) return;
     void desktopApi.getVersion?.().then(v=>{if(v)setAppVersion(v);}).catch(()=>{});
@@ -795,7 +843,7 @@ export default function Settings() {
           const meta = candidate._meta as Record<string, unknown>;
           if (meta.encrypted === true && isEncryptedBackupEnvelope(candidate.payload)) {
             const decrypted = await decryptBackupEnvelope(candidate.payload);
-            restoreInput = { __nexfixCloudSafe: true, state: decrypted };
+            restoreInput = validateBackup(decrypted) ? decrypted : { __nexfixCloudSafe: true, state: decrypted };
           }
         // Google Drive multipart backup: select the manifest plus all .partNNN files.
         } else if (candidate && typeof candidate === 'object' && candidate.encrypted === true && Array.isArray(candidate.partNames)) {
@@ -817,12 +865,17 @@ export default function Settings() {
           try { envelope = JSON.parse(rawPayload); } catch { throw new Error('Multipart encrypted payload is not valid JSON.'); }
           if (!isEncryptedBackupEnvelope(envelope)) throw new Error('Multipart encrypted backup envelope is invalid.');
           const decrypted = await decryptBackupEnvelope(envelope);
-          restoreInput = { __nexfixCloudSafe: true, state: decrypted };
+          restoreInput = validateBackup(decrypted) ? decrypted : { __nexfixCloudSafe: true, state: decrypted };
         } else if (isEncryptedBackupEnvelope(parsed)) {
           const decrypted = await decryptBackupEnvelope(parsed);
-          restoreInput = { __nexfixCloudSafe: true, state: decrypted };
+          restoreInput = validateBackup(decrypted) ? decrypted : { __nexfixCloudSafe: true, state: decrypted };
         }
 
+        const restoreHoldSaved = await idbPutMetaValue('recovery_queue_hold', true);
+        if (!restoreHoldSaved) throw new Error('Could not pause Cloud sync safely. Restore was cancelled.');
+        // Wait for a queue flush that started before the hold was written. New
+        // background flushes are blocked while the hold remains active.
+        await flushOfflineQueue();
         await applyBackupRestore(state, restoreInput);
       } catch (error) {
         rollbackImportedRecoveryKey(error);
@@ -855,11 +908,85 @@ export default function Settings() {
       window.setTimeout(() => window.location.reload(), 450);
     };
 
-    void importBackupFiles().catch(error => {
+    const root = typeof document !== 'undefined' ? document.documentElement : null;
+    const wasInert = root?.inert === true;
+    if (root) root.inert = true;
+    void importBackupFiles().catch(async error => {
       const message = error instanceof Error ? error.message : 'Restore failed';
       setImportMsg(message);
+      try {
+        const [hold, queue] = await Promise.all([idbGetMetaValue('recovery_queue_hold'), idbListQueue()]);
+        setRecoveredQueueHold(hold === true);
+        setRecoveredQueueCount(queue.length);
+        setRecoveredQueuePreview(buildRecoveredQueuePreview(queue));
+        setRecoveredUnitDeleteCount(queue.filter(op => op.type === 'inventory_unit_delete').length);
+      } catch {
+        setRecoveredQueueHold(null);
+      }
       window.setTimeout(() => setImportMsg(''), 5000);
+    }).finally(() => {
+      if (root) root.inert = wasInert;
     });
+  };
+
+  const resumeRecoveredQueue = async () => {
+    if (user?.role !== 'admin') {
+      setRecoveredQueueMsg('Only the shop Admin can resume recovered Cloud operations.');
+      return;
+    }
+    try {
+      const queue = await idbListQueue();
+      setRecoveredQueueCount(queue.length);
+      if (!queue.length) {
+        const cleared = await idbDeleteMetaValue('recovery_queue_hold');
+        if (cleared) {
+          setRecoveredQueueHold(false);
+          setRecoveredQueueMsg('No recovered operations are waiting.');
+        } else {
+          setRecoveredQueueMsg('Could not clear the recovery hold. Keep POS open and retry.');
+        }
+        return;
+      }
+      if (!(await confirmSensitiveAdmin('resume recovered pending Cloud operations'))) {
+        setRecoveredQueueMsg('Administrator confirmation cancelled. Recovered operations remain paused.');
+        return;
+      }
+      const approved = window.confirm(
+        `There are ${queue.length} recovered pending operation(s), including ${queue.filter(op => op.type === 'inventory_unit_delete').length} tracked-unit deletion(s). The read-only list above shows their types, references and queue IDs. Make sure the old PC is fully shut down and disconnected before resuming. Already-applied tracked-unit deletes are treated as completed without recreating the unit. Continue?`
+      );
+      if (!approved) {
+        setRecoveredQueueMsg('Resume cancelled. Recovered operations remain paused.');
+        return;
+      }
+      const root = typeof document !== 'undefined' ? document.documentElement : null;
+      const wasInert = root?.inert === true;
+      if (root) root.inert = true;
+      try {
+        setRecoveredQueueMsg('Admin confirmed. Running one guarded Cloud sync pass…');
+        const flushed = await flushOfflineQueue(true);
+        const remaining = await idbListQueue();
+        setRecoveredQueueCount(remaining.length);
+        if (remaining.length > 0) {
+          // Keep the hold active; only this explicit Admin call may replay the queue.
+          setRecoveredQueueHold(true);
+          setRecoveredQueueMsg(`${flushed} operation(s) synced; ${remaining.length} remain paused. Review the remaining operations before trying again.`);
+          return;
+        }
+        const cleared = await idbDeleteMetaValue('recovery_queue_hold');
+        if (cleared) {
+          setRecoveredQueueHold(false);
+          setRecoveredQueueMsg('All recovered operations were accepted by Cloud. The safety hold is cleared.');
+        } else {
+          setRecoveredQueueHold(true);
+          setRecoveredQueueMsg('The queue is clear, but the safety hold could not be cleared. Keep POS open and ask support to check local storage.');
+        }
+      } finally {
+        if (root) root.inert = wasInert;
+      }
+    } catch (error) {
+      setRecoveredQueueHold(true);
+      setRecoveredQueueMsg(error instanceof Error ? error.message : 'Could not complete recovery queue review. The safety hold remains active.');
+    }
   };
 
   const importRecoveryKeyFile = async (file?: File) => {
@@ -909,36 +1036,6 @@ export default function Settings() {
       setRecoveryKeyMsg(error instanceof Error ? error.message : 'Could not import the Recovery Key.');
     } finally {
       if (recoveryKeyFileRef.current) recoveryKeyFileRef.current.value = '';
-    }
-  };
-
-  const exportRecoveryKeyFile = async () => {
-    if (!user || user.role !== 'admin') return setRecoveryKeyMsg('Admin access is required to export the Recovery Key.');
-    if (!recoveryScopeReady || !recoveryScope) return setRecoveryKeyMsg('Shop Backup ID is not ready. Wait for shop identity verification.');
-    if (!(await confirmSensitiveAdmin('Recovery Key export'))) return setRecoveryKeyMsg('Recovery Key export cancelled.');
-    const recoveryKey = getRecoveryKey(recoveryScope);
-    if (!recoveryKey) return setRecoveryKeyMsg('No Recovery Key exists for this shop yet. Create a verified encrypted manual or Google Drive backup first.');
-    if (!desktopApi?.saveVerifiedBackupFile) return setRecoveryKeyMsg('Recovery Key export requires the Nexfix Windows desktop app.');
-    try {
-      const content = [
-        'NEXFIX POS - RECOVERY KEY',
-        'Keep this file separately from the encrypted backup.',
-        'Shop Backup ID: ' + recoveryScope,
-        'Recovery Key: ' + recoveryKey,
-        'Anyone with both this file and the encrypted backup can decrypt the shop data.',
-        'Do not send this file through WhatsApp, email, or public cloud links.',
-        '',
-      ].join('\n');
-      const saved = await desktopApi.saveVerifiedBackupFile({ kind: 'recovery-key', fileName: 'RECOVERY_KEY.txt', content });
-      if (saved.canceled) return setRecoveryKeyMsg('Recovery Key export cancelled. No file was saved.');
-      const expectedSize = new TextEncoder().encode(content).byteLength;
-      const expectedHash = await sha256Hex(content);
-      if (saved.ok !== true || saved.size !== expectedSize || saved.sha256 !== expectedHash) {
-        throw new Error(saved.error || 'Recovery Key file did not pass read-back verification.');
-      }
-      setRecoveryKeyMsg('RECOVERY_KEY.txt saved and SHA-256 verified. Keep it in a separate safe place from the backup.');
-    } catch (error) {
-      setRecoveryKeyMsg(error instanceof Error ? error.message : 'Recovery Key export failed.');
     }
   };
 
@@ -1335,12 +1432,12 @@ export default function Settings() {
           </div>
 
           <div className="card p-6 border border-emerald-500/20">
-            <h3 className="font-bold text-ink flex items-center gap-2 mb-2"><span className="w-8 h-8 rounded-lg bg-emerald-500/10 text-emerald-500 flex items-center justify-center"><ShieldCheck size={15} /></span>Google Backup Encryption</h3>
+            <h3 className="font-bold text-ink flex items-center gap-2 mb-2"><span className="w-8 h-8 rounded-lg bg-emerald-500/10 text-emerald-500 flex items-center justify-center"><ShieldCheck size={15} /></span>Backup Encryption</h3>
             <p className="text-xs text-faint mb-4">{getBackupSecurityMessage()}</p>
             <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/[0.06] px-3.5 py-3 text-[12px] font-semibold text-emerald-700 dark:text-emerald-300">
               Encryption is automatic. You do not need to enter or unlock a passphrase for normal backups.
             </div>
-            <Field label="Recovery Key" hint="Generated automatically on the first Google backup. Keep a private copy outside the PC.">
+            <Field label="Recovery Key" hint="Generated automatically for this shop's encrypted backups. Keep a private copy separate from the backup file and outside this PC.">
               {!recoveryScopeReady && <p className="text-[11px] text-amber-600 mb-2">Checking this shop's Cloud-to-Drive identity before loading its Recovery Key…</p>}
               <div className="flex gap-2">
                 <input type="text" className="input flex-1 font-mono text-xs" value={getRecoveryKey(recoveryScope)} readOnly placeholder="Will be generated automatically on first backup" />
@@ -1373,14 +1470,27 @@ export default function Settings() {
                 </div>
               </Field>
               <input ref={recoveryKeyFileRef} type="file" accept=".txt,text/plain" className="hidden" onChange={e => { void importRecoveryKeyFile(e.target.files?.[0]); }} />
-              <div className="flex flex-wrap gap-2 mt-2">
-                <button type="button" className="btn btn-soft" onClick={() => void exportRecoveryKeyFile()} disabled={!recoveryKeyReady || !recoveryScopeReady || user?.role !== 'admin'}><Download size={14} /> Export RECOVERY_KEY.txt</button>
-                <button type="button" className="btn btn-soft" onClick={() => recoveryKeyFileRef.current?.click()}><Upload size={14} /> Import RECOVERY_KEY.txt</button>
-              </div>
+              <button type="button" className="btn btn-soft mt-2" onClick={() => recoveryKeyFileRef.current?.click()}><Upload size={14} /> Import RECOVERY_KEY.txt</button>
+              <button type="button" className="btn btn-soft mt-2 ml-2" disabled={!recoveryScopeReady || !hasRecoveryKey(recoveryScope)} onClick={async () => {
+                if (!(await confirmSensitiveAdmin('Recovery Key export'))) { setRecoveryKeyMsg('Administrator confirmation cancelled.'); return; }
+                const key = getRecoveryKey(recoveryScope);
+                if (!key) { setRecoveryKeyMsg('This shop does not have a Recovery Key yet. Create an encrypted backup first.'); return; }
+                const content = [
+                  'NEXFIX POS - RECOVERY KEY',
+                  'Shop Backup ID: ' + recoveryScope,
+                  'Recovery Key: ' + key,
+                  'Keep this file separate from encrypted backup files. Anyone with both can read the shop backup.',
+                  '',
+                ].join('\n');
+                const saved = await saveVerifiedDesktopFile('RECOVERY_KEY.txt', content);
+                setRecoveryKeyMsg(saved.ok && saved.verified
+                  ? 'RECOVERY_KEY.txt saved and verified. Store it separately from the encrypted backup.'
+                  : (saved.error || 'Recovery Key file was not saved.'));
+              }}><Download size={14} /> Export RECOVERY_KEY.txt</button>
               <p className="text-[11px] text-faint mt-2">If Backup now says “Recovery Key mismatch”, import the original RECOVERY_KEY.txt from this shop instead of generating a new key.</p>
             </div>
-            {recoveryKeyMsg && <p className="text-[12px] font-medium mt-3 text-emerald-500">{recoveryKeyMsg}</p>}
-            <p className="text-[11px] text-faint mt-3">{recoveryKeyReady ? 'Encrypted manual and Google Drive backups are ready on this PC.' : 'The Recovery Key is generated when the first encrypted manual or Google Drive backup is created.'}</p>
+            {recoveryKeyMsg && <p className={`text-[12px] font-medium mt-3 ${/failed|could not|cancelled|error|mismatch|not saved/i.test(recoveryKeyMsg) ? 'text-rose-500' : 'text-emerald-500'}`}>{recoveryKeyMsg}</p>}
+            <p className="text-[11px] text-faint mt-3">{recoveryKeyReady ? 'Encrypted backups are ready for this shop on this device.' : 'The Recovery Key will be generated automatically when the first encrypted backup is created.'}</p>
           </div>
 
           <div className="card p-6 border border-violet-500/20">
@@ -1407,7 +1517,35 @@ export default function Settings() {
             <h3 className="font-bold text-ink flex items-center gap-2 mb-2"><span className="w-8 h-8 rounded-lg bg-sky-500/10 text-sky-500 flex items-center justify-center"><Database size={15} /></span>Data &amp; Backup</h3>
             <p className="text-xs text-faint mb-3">Primary store: <b className="text-ink">IndexedDB</b> (large capacity). localStorage kept as fast cache. Works fully offline — auto-syncs when the network returns.</p>
             <div className="flex flex-wrap gap-2 mb-4 text-[11px] font-semibold"><span className={`badge ${connectivity === 'online' ? 'bg-emerald-500/15 text-emerald-600' : 'bg-rose-500/15 text-rose-500'}`}>{connectivity === 'online' ? '● ONLINE' : '● OFFLINE'}</span>{pendingQueueCount > 0 && <span className="badge bg-amber-500/15 text-amber-600">{pendingQueueCount} queued write(s)</span>}{backupMeta.lastManualBackupAt && <span className="badge bg-sky-500/10 text-sky-600">Last manual: {new Date(backupMeta.lastManualBackupAt).toLocaleString()}</span>}{backupMeta.lastAutoBackupAt && <span className="badge bg-violet-500/10 text-violet-600">Last auto: {new Date(backupMeta.lastAutoBackupAt).toLocaleString()}</span>}{backupMeta.lastCloudBackupAt && <span className="badge bg-emerald-500/10 text-emerald-600">Last cloud: {new Date(backupMeta.lastCloudBackupAt).toLocaleString()}</span>}{backupMeta.lastCloudBackupError && <span className="badge bg-rose-500/10 text-rose-600" title={backupMeta.lastCloudBackupError}>Last cloud error: {backupMeta.lastCloudBackupError}</span>}</div>
+            {recoveredQueueHold === true && (
+              <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3.5 mb-4">
+                <div className="text-[12px] font-bold text-amber-700 dark:text-amber-300 mb-1">Recovered Cloud operations are paused for safety</div>
+                <p className="text-[11px] text-amber-700 dark:text-amber-300">{recoveredQueueCount} pending operation(s) were restored from the backup. They will not sync until the shop Admin reviews them. Before resuming, shut down and disconnect the old PC. Some operations may already have reached Cloud; stable operation IDs are used during replay. Tracked-unit deletions waiting: {recoveredUnitDeleteCount}.</p>
+                <div className="mt-3 rounded-lg border border-amber-500/20 bg-black/5 p-2.5">
+                  <div className="text-[10px] font-bold uppercase tracking-wide text-amber-700 dark:text-amber-300 mb-2">Recovered operation review</div>
+                  <ul className="space-y-1.5">
+                    {recoveredQueuePreview.map((item) => (
+                      <li key={item.id} className="flex flex-wrap gap-x-2 text-[10px] text-ink">
+                        <span className="font-semibold">{item.type}</span>
+                        <span className="font-mono break-all">ref: {item.reference}</span>
+                        <span className="font-mono text-faint break-all">queue: {item.id.slice(0, 32)}</span>
+                        <span className="text-faint">{Number.isNaN(Date.parse(item.timestamp)) ? item.timestamp : new Date(item.timestamp).toLocaleString()}</span>
+                      </li>
+                    ))}
+                  </ul>
+                  {recoveredQueueCount > recoveredQueuePreview.length && <p className="text-[10px] text-faint mt-2">Showing {recoveredQueuePreview.length} of {recoveredQueueCount} pending operations.</p>}
+                </div>
+                {user?.role === 'admin'
+                  ? <button type="button" className="btn btn-soft mt-3" onClick={() => void resumeRecoveredQueue()}>Review &amp; resume recovered operations</button>
+                  : <p className="text-[11px] font-semibold mt-2">Ask the shop Admin to review and resume these operations.</p>}
+                {recoveredQueueMsg && <p className="text-[11px] font-semibold mt-2">{recoveredQueueMsg}</p>}
+              </div>
+            )}
+            {recoveredQueueHold === null && (
+              <p className="text-[11px] text-rose-500 mb-3">{recoveredQueueMsg || 'Checking recovered queue safety status…'}</p>
+            )}
             <div className="rounded-xl border border-line bg-raised/40 p-3.5 mb-4"><div className="text-[12px] font-bold text-ink mb-2">Daily automatic backup</div><div className="flex flex-wrap items-center gap-2">{[0, 24].map(h => <button key={h} type="button" className={`btn !py-1.5 !px-3 text-[12px] ${autoHours === h ? 'btn-primary' : 'btn-soft'}`} onClick={async () => { setAutoHours(h); await setAutoBackupHours(h); setBackupMsg(h === 0 ? 'Auto-backup disabled' : 'Daily automatic backup enabled'); }}>{h === 0 ? 'OFF' : h === 24 ? 'Daily' : h < 1 ? `${Math.round(h * 60)}m` : `${h}h`}</button>)}</div><p className="text-[11px] text-faint mt-2">An encrypted backup is saved once per shop per calendar day. Repeated automatic runs on the same day safely update that day's existing Drive file. POS Exit is allowed only after Cloud sync and Google Drive both confirm success.</p></div>
+            <p className="text-[11px] text-faint mb-3">Encrypted manual backups include the current POS data and pending offline queue. When restored on another PC, recovered queue items stay paused until an Admin reviews the old-PC and Cloud status.</p>
             <div className="flex flex-wrap gap-2.5">
               {can('act:export') && (
                 <button
@@ -1415,18 +1553,48 @@ export default function Settings() {
                   onClick={async () => {
                     setBackupMsg('Preparing secure backup…');
                     const result = await runManualBackup();
-                    setRecoveryKeyReady(hasRecoveryKey(recoveryScope));
                     if (result.ok) {
-                      setBackupMsg(result.warning
-                        ? 'Encrypted manual backup saved and SHA-256 verified. ' + result.warning
-                        : 'Encrypted manual backup saved and SHA-256 verified. Export RECOVERY_KEY.txt separately for disaster recovery.');
-                    } else {
-                      setBackupMsg(result.error || 'Backup save failed.');
+                      // Manual exports use getLocalShopId(); keep that exact scope so
+                      // its Recovery Key can be exported even if Drive identity lookup is offline.
+                      const scope = getLocalShopId();
+                      if (scope) setManualRecoveryScope(scope);
                     }
+                    setBackupMsg(result.ok ? 'Encrypted manual backup saved and verified successfully.' : (result.error || 'Backup download failed.'));
                   }}
                 >
                   <Download size={15} /> Export backup
                 </button>
+                {manualRecoveryScope && (!recoveryScopeReady || manualRecoveryScope !== recoveryScope) && (
+                  <button
+                    type="button"
+                    className="btn btn-soft"
+                    disabled={!hasRecoveryKey(manualRecoveryScope)}
+                    onClick={async () => {
+                      if (!(await confirmSensitiveAdmin('manual backup Recovery Key export'))) {
+                        setBackupMsg('Administrator confirmation cancelled. Recovery Key was not exported.');
+                        return;
+                      }
+                      const key = getRecoveryKey(manualRecoveryScope);
+                      if (!key) {
+                        setBackupMsg('The Recovery Key for the latest manual backup is not available on this device.');
+                        return;
+                      }
+                      const keyText = [
+                        'NEXFIX POS - RECOVERY KEY',
+                        'Shop Backup ID: ' + manualRecoveryScope,
+                        'Recovery Key: ' + key,
+                        'Keep this file separate from encrypted backup files. Anyone with both can read the shop backup.',
+                        '',
+                      ].join('\n');
+                      const saved = await saveVerifiedDesktopFile('RECOVERY_KEY-MANUAL.txt', keyText);
+                      setBackupMsg(saved.ok && saved.verified
+                        ? 'Manual backup Recovery Key saved and verified. Store it separately from the encrypted backup.'
+                        : (saved.error || 'Manual backup Recovery Key was not saved.'));
+                    }}
+                  >
+                    <Download size={15} /> Export manual backup Recovery Key
+                  </button>
+                )}
               )}
               {user?.role === 'admin' && (
                 <button className="btn btn-soft" onClick={() => fileRef.current?.click()}>
@@ -1445,7 +1613,7 @@ export default function Settings() {
                   e.target.value = '';
                 }}
               />
-              {pendingQueueCount > 0 && connectivity === 'online' && (
+              {pendingQueueCount > 0 && connectivity === 'online' && recoveredQueueHold === false && (
                 <button
                   className="btn btn-emerald"
                   onClick={async () => {
@@ -1462,7 +1630,7 @@ export default function Settings() {
 
           {user?.role === 'admin' && <div className="card p-6 border border-rose-500/25"><h3 className="font-bold text-rose-600 dark:text-rose-400 flex items-center gap-2 mb-2"><span className="w-8 h-8 rounded-lg bg-rose-500/10 text-rose-500 flex items-center justify-center"><RotateCcw size={15} /></span>Danger Zone</h3><p className="text-xs text-faint mb-4">Clear the current local dataset and restore the demo dataset. This action replaces local POS records and cannot be undone.</p><button className="btn btn-danger-soft" onClick={() => setConfirmReset(true)}><RotateCcw size={15} /> Clear Demo Data</button></div>}
 
-          <div className="card p-6"><h3 className="font-bold text-ink flex items-center gap-2 mb-2"><span className="w-8 h-8 rounded-lg bg-emerald-500/10 text-emerald-600 flex items-center justify-center"><Cloud size={15} /></span>Google Drive Backup</h3><p className="text-xs text-faint mb-3">Automatic Google Drive backup is centrally managed. The POS sends each shop's backup to its own isolated folder; shop users do not need to configure a Google URL.</p><div className={`flex items-center gap-2 text-[12px] font-semibold mb-3 ${autoHours > 0 ? 'text-emerald-600' : 'text-slate-500 dark:text-slate-400'}`}>{autoHours > 0 ? <><CheckCircle2 size={15} /> Automatic backup is enabled</> : <>Automatic backup is disabled</>}</div>{!recoveryKeyReady && <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-3 text-[12px] font-semibold text-amber-700 dark:text-amber-300 mb-3">The first encrypted manual or Google Drive backup generates the shop Recovery Key automatically. On a replacement PC, paste the saved Recovery Key before restoring.</div>}<div className="flex flex-wrap gap-2 mt-3">{user?.role === 'admin' && <><button type="button" className="btn btn-primary" disabled={!gEnabled || !recoveryScopeReady || connectivity !== 'online' || gRestoreBusy} onClick={runGoogleBackupNow}><Cloud size={15} /> {gRestoreBusy ? 'Uploading / confirming…' : 'Backup now to Google Drive'}</button><button type="button" className="btn btn-soft" disabled={!gEnabled || !recoveryScopeReady || connectivity !== 'online' || gRestoreBusy} onClick={requestGoogleRestore}><RotateCcw size={15} /> {gRestoreBusy ? 'Working…' : 'Restore latest Google backup'}</button></>}{user?.role === 'admin' && cloudSessionStatus.email && !phoneSalesShopId && <button type="button" className="btn btn-soft" disabled={!gEnabled || !recoveryScopeReady || !recoveryKeyReady || connectivity !== 'online' || cloudRecoveryBusy} onClick={recoverCloudSnapshotFromDrive}><Cloud size={15} /> {cloudRecoveryBusy ? 'Verifying recovery…' : 'Recover Cloud from restored Drive backup'}</button>}</div>{!gEnabled && user?.role === 'admin' && <p className="text-[12px] text-rose-500 mt-3">Google Drive restore is disabled in this installed build because its Google Backup API configuration is missing. Install a Windows build created with the production Google backup configuration; do not clear local data.</p>}{cloudRecoveryMsg && <p className={`text-[13px] font-medium mt-3 ${/failed|could not|different|requires|missing|not ready|not encrypted|cancelled|error|no verified/i.test(cloudRecoveryMsg) ? 'text-rose-500' : 'text-emerald-500'}`}>{cloudRecoveryMsg}</p>}{gMsg && <p className={`text-[13px] font-medium mt-3 ${/failed|unauthorized|outdated|invalid|missing|requires|could not|timed out|error|mismatch|not configured|not found|access|retry/i.test(gMsg) ? 'text-rose-500' : 'text-emerald-500'}`}>{gMsg}</p>}<p className="text-[11px] text-faint mt-3">If Windows is damaged or this POS is moved to a new PC, first use the existing Shop Backup ID above to reconnect to the same shop, then paste the Recovery Key from RECOVERY_KEY.txt and restore the latest encrypted backup.</p></div>
+          <div className="card p-6"><h3 className="font-bold text-ink flex items-center gap-2 mb-2"><span className="w-8 h-8 rounded-lg bg-emerald-500/10 text-emerald-600 flex items-center justify-center"><Cloud size={15} /></span>Google Drive Backup</h3><p className="text-xs text-faint mb-3">Automatic Google Drive backup is centrally managed. The POS sends each shop's backup to its own isolated folder; shop users do not need to configure a Google URL.</p><div className={`flex items-center gap-2 text-[12px] font-semibold mb-3 ${autoHours > 0 ? 'text-emerald-600' : 'text-slate-500 dark:text-slate-400'}`}>{autoHours > 0 ? <><CheckCircle2 size={15} /> Automatic backup is enabled</> : <>Automatic backup is disabled</>}</div>{!recoveryKeyReady && <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-3 text-[12px] font-semibold text-amber-700 dark:text-amber-300 mb-3">The first encrypted Google backup will generate the Recovery Key automatically. On a replacement PC, paste the saved Recovery Key before restoring.</div>}<div className="flex flex-wrap gap-2 mt-3">{user?.role === 'admin' && <><button type="button" className="btn btn-primary" disabled={!gEnabled || !recoveryScopeReady || connectivity !== 'online' || gRestoreBusy} onClick={runGoogleBackupNow}><Cloud size={15} /> {gRestoreBusy ? 'Uploading / confirming…' : 'Backup now to Google Drive'}</button><button type="button" className="btn btn-soft" disabled={!gEnabled || !recoveryScopeReady || connectivity !== 'online' || gRestoreBusy} onClick={requestGoogleRestore}><RotateCcw size={15} /> {gRestoreBusy ? 'Working…' : 'Restore latest Google backup'}</button></>}{user?.role === 'admin' && cloudSessionStatus.email && !phoneSalesShopId && <button type="button" className="btn btn-soft" disabled={!gEnabled || !recoveryScopeReady || !recoveryKeyReady || connectivity !== 'online' || cloudRecoveryBusy} onClick={recoverCloudSnapshotFromDrive}><Cloud size={15} /> {cloudRecoveryBusy ? 'Verifying recovery…' : 'Recover Cloud from restored Drive backup'}</button>}</div>{!gEnabled && user?.role === 'admin' && <p className="text-[12px] text-rose-500 mt-3">Google Drive restore is disabled in this installed build because its Google Backup API configuration is missing. Install a Windows build created with the production Google backup configuration; do not clear local data.</p>}{cloudRecoveryMsg && <p className={`text-[13px] font-medium mt-3 ${/failed|could not|different|requires|missing|not ready|not encrypted|cancelled|error|no verified/i.test(cloudRecoveryMsg) ? 'text-rose-500' : 'text-emerald-500'}`}>{cloudRecoveryMsg}</p>}{gMsg && <p className={`text-[13px] font-medium mt-3 ${/failed|unauthorized|outdated|invalid|missing|requires|could not|timed out|error|mismatch|not configured|not found|access|retry/i.test(gMsg) ? 'text-rose-500' : 'text-emerald-500'}`}>{gMsg}</p>}<p className="text-[11px] text-faint mt-3">If Windows is damaged or this POS is moved to a new PC, first use the existing Shop Backup ID above to reconnect to the same shop, then paste the Recovery Key from RECOVERY_KEY.txt and restore the latest encrypted backup.</p></div>
           <div className="card p-6"><h3 className="font-bold text-ink flex items-center gap-2 mb-3"><span className="w-8 h-8 rounded-lg bg-amber-500/10 text-amber-500 flex items-center justify-center"><ReceiptText size={15} /></span>Receipt Identity</h3><div className="flex flex-wrap gap-2"><Badge tone="violet">{form.shopName}</Badge><Badge tone="slate">{form.phone}</Badge><Badge tone="slate">{form.email}</Badge><Badge tone="amber">{form.exchangeDays}-day exchange policy</Badge></div><p className="text-xs text-faint mt-3">These print on every bill and price tag sheet.</p></div>
       </div>
 
