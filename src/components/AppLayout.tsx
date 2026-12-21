@@ -730,14 +730,14 @@ export default function AppLayout() {
       }
       if (cloudRetryConfirmed && getCloudShopId() !== pending.cloudShopId) {
         pendingCloud = true;
-        lastError = 'Cloud shop changed after upload confirmation. Cloud backup remains pending for the original shop.';
+        lastError = [lastError, 'Cloud shop changed after upload confirmation. Cloud backup remains pending for the original shop.'].filter(Boolean).join(' | ');
       }
       if (driveRetryConfirmed && getLocalShopId() !== pending.shopId) {
         pendingDrive = true;
         lastError = [lastError, 'Drive shop identity changed after upload confirmation; switch back to the original shop before retrying.'].filter(Boolean).join(' | ');
       }
       if (pendingCloud && pending.cloudShopId && getCloudShopId() !== pending.cloudShopId) {
-        lastError = 'Cloud shop changed during retry. Cloud backup remains pending for the original shop.';
+        lastError = [lastError, 'Cloud shop changed during retry. Cloud backup remains pending for the original shop.'].filter(Boolean).join(' | ');
       }
       if (pendingDrive && getLocalShopId() !== pending.shopId) {
         lastError = [lastError, 'Drive shop identity changed; switch back to the original shop before retrying.'].filter(Boolean).join(' | ');
