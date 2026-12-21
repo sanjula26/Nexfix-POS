@@ -744,3 +744,34 @@ test('restoring an empty recovery queue clears an old recovery hold', async () =
   assert.equal(await idbGetMetaValue('recovery_queue_hold'), null);
   assert.deepEqual(await idbListQueue(), []);
 });
+
+
+test('tracked-unit deletion queue operations are quarantined from automatic and Admin replay', async () => {
+  await idbClearQueue();
+  await idbPutMetaValue('recovery_queue_hold', true);
+  await setCloudActivityScope({ shopId: 'shop-test', userId: 'user-test' });
+  const op = {
+    id: 'inventory-unit-delete:recovery-test',
+    ts: new Date().toISOString(),
+    type: 'inventory_unit_delete' as const,
+    payload: JSON.stringify({
+      shopId: 'shop-test',
+      branchId: 'branch-test',
+      deviceId: 'device-test',
+      unit: { id: 'unit-test', productId: 'product-test' },
+      operationId: 'recovery-test',
+      cloudScope: { shopId: 'shop-test', userId: 'user-test' },
+    }),
+  };
+  try {
+    assert.equal(await idbEnqueue(op), true);
+    const result = await flushSyncQueue(true);
+    assert.equal(result.flushed, 0);
+    assert.equal(result.pending, 1);
+    assert.equal(result.conflict, true);
+    assert.deepEqual((await idbListQueue()).map(item => item.id), [op.id]);
+  } finally {
+    await setCloudActivityScope(null);
+    await idbClearQueue();
+  }
+});
