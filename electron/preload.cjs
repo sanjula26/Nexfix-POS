@@ -13,6 +13,9 @@ contextBridge.exposeInMainWorld('nexfixDesktop', {
   openExternal: (url) => ipcRenderer.invoke('app:open-external', url),
   exitApp: () => ipcRenderer.invoke('app:exit'),
   saveVerifiedBackupFile: (payload) => ipcRenderer.invoke('backup:save-verified', payload),
+  getSafeExitBackupFolder: () => ipcRenderer.invoke('safe-exit:get-folder'),
+  chooseSafeExitBackupFolder: () => ipcRenderer.invoke('safe-exit:choose-folder'),
+  saveSafeExitBackupFile: (payload) => ipcRenderer.invoke('safe-exit:save-verified', payload),
   cancelExitBackup: () => ipcRenderer.invoke('app:exit-cancel'),
   exitBackupReady: (backupConfirmed) => ipcRenderer.invoke('app:exit-ready', backupConfirmed === true),
   onExitRequest: (listener) => {
