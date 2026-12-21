@@ -80,9 +80,9 @@ test('verified backup IPC uses a native save dialog and verifies renderer reques
   const start = mainSource.indexOf(marker);
   assert.notEqual(start, -1);
   const handler = mainSource.slice(start, start + 2200);
-  assert.match(handler, /isTrustedRenderer\\(event\\)/);
+  assert.match(handler, /isTrustedRenderer\(event\)/);
   assert.match(handler, /dialog\\.showSaveDialog/);
-  assert.match(handler, /saveVerifiedFile\\(\\{targetPath:chosen\\.filePath,content\\}\\)/);
+  assert.match(handler, /saveVerifiedFile\(\{targetPath:chosen\.filePath,content\}\)/);
   assert.match(handler, /Buffer\\.byteLength\\(content,'utf8'\\)/);
   assert.match(handler, /kind!=='backup'&&kind!=='recovery-key'/);
 });
