@@ -904,6 +904,7 @@ export default function Settings() {
       return;
     }
     try {
+      await queueWrite('recovered_queue_reconcile', { enqueueSnapshot: false });
       const queue = await idbListQueue();
       setRecoveredQueueCount(queue.length);
       if (!queue.length) {
