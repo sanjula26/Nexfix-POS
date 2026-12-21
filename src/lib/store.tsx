@@ -4197,6 +4197,17 @@ const deletePurchase = useCallback((id: string) => {
     scheduleGoogleBackup(() => stateRef.current, 'settings');
   }, [user, can, pushAudit]);
 
+  const flushLocalPersistence = useCallback(async (): Promise<POSState | null> => {
+    if (!ready || !idbAvailable()) return null;
+    if (persistTimer.current) clearTimeout(persistTimer.current);
+    persistTimer.current = null;
+    // Return the exact immutable snapshot that was durably committed. Exit
+    // orchestration rechecks this reference after Cloud/Drive work so a state
+    // change during a long upload cannot be mistaken for a backed-up snapshot.
+    const snapshot = stateRef.current;
+    try { return await persistState(snapshot, true) ? snapshot : null; } catch { return null; }
+  }, [ready]);
+
   const runManualBackup = useCallback(async (): Promise<{ ok: boolean; error?: string; warning?: string }> => {
     if (!user || !can('act:export')) {
       pushAudit('DENIED', 'Settings', 'Blocked manual backup without export permission');
@@ -4249,16 +4260,7 @@ const deletePurchase = useCallback((id: string) => {
     return flushed;
   }, [pushAudit]);
 
-  const flushLocalPersistence = useCallback(async (): Promise<POSState | null> => {
-    if (!ready || !idbAvailable()) return null;
-    if (persistTimer.current) clearTimeout(persistTimer.current);
-    persistTimer.current = null;
-    // Return the exact immutable snapshot that was durably committed. Exit
-    // orchestration rechecks this reference after Cloud/Drive work so a state
-    // change during a long upload cannot be mistaken for a backed-up snapshot.
-    const snapshot = stateRef.current;
-    try { return await persistState(snapshot, true) ? snapshot : null; } catch { return null; }
-  }, [ready]);
+
 
   const value: StoreCtx = {
     state, user, viewingAs, dark, toggleTheme, can,
