@@ -659,27 +659,31 @@ export default function AppLayout() {
       let pendingCloud = pending.pendingCloud;
       let pendingDrive = pending.pendingDrive;
       let lastError = '';
+      const retrySnapshot = await flushLocalPersistence();
+      if (!retrySnapshot) throw new Error('The current POS state could not be verified before retrying pending backups.');
 
       if (pendingCloud && supabase) {
         const auth = await supabase.auth.getSession();
         if (!auth.error && auth.data.session && getCloudShopId()) {
-          const snapshot = await flushLocalPersistence();
-          if (snapshot) {
-            const sync = await flushCloudSyncForExit(snapshot);
-            const queue = await idbListQueue();
-            if (sync.status === 'synced' && sync.pending === 0 && queue.length === 0) pendingCloud = false;
-          }
+          const sync = await flushCloudSyncForExit(retrySnapshot);
+          const queue = await idbListQueue();
+          if (sync.status === 'synced' && sync.pending === 0 && queue.length === 0) pendingCloud = false;
         }
       }
 
       if (pendingDrive && isGoogleSyncEnabled() && getGoogleScriptUrl()
         && getLocalShopId() === pending.shopId && hasRecoveryKey(pending.shopId)) {
-        const snapshot = await flushLocalPersistence();
-        if (snapshot) {
-          const drive = await downloadBackup(snapshot, 'auto', { download: false, cloud: true });
-          if (drive.cloud) pendingDrive = false;
-          else lastError = drive.error || 'Google Drive has not confirmed the pending offline-exit backup yet.';
-        }
+        const drive = await downloadBackup(retrySnapshot, 'auto', { download: false, cloud: true });
+        if (drive.cloud) pendingDrive = false;
+        else lastError = drive.error || 'Google Drive has not confirmed the pending offline-exit backup yet.';
+      }
+
+      const afterRetrySnapshot = await flushLocalPersistence();
+      const afterRetryQueue = await idbListQueue();
+      if (!afterRetrySnapshot || afterRetrySnapshot !== retrySnapshot || afterRetryQueue.length > 0) {
+        pendingCloud = true;
+        pendingDrive = true;
+        lastError = 'POS data or pending operations changed during backup retry. Both online backups remain pending.';
       }
 
       if (!pendingCloud && !pendingDrive) {
