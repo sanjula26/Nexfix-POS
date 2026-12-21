@@ -1,10 +1,12 @@
 import type { POSState } from './types';
+import type { QueueOp } from './db';
 import { isValidInventoryTransaction } from './inventoryLedger.ts';
 import { hasValidCustomerCreditPayment } from './creditPaymentBackupValidation.ts';
 
 export interface BackupEnvelope {
   _meta: { app: 'Nexfix POS'; version: 2; exportedAt: string; kind: 'manual' | 'auto' };
   state: POSState;
+  _recovery?: { version: 1; queue: QueueOp[] };
 }
 
 function isValidIsoDate(value: unknown): value is string {
@@ -92,6 +94,43 @@ function normalizeRestoredState(state: POSState): POSState {
   };
 }
 
+function hasValidQueueOperation(value: unknown): value is QueueOp {
+  if (!hasPlainObjectShape(value) || typeof value.id !== 'string' || !value.id.trim()
+    || value.id.length > 300 || !isValidIsoDate(value.ts)) return false;
+  const type = value.type;
+  const simpleTypes = ['state_write', 'backup', 'custom'];
+  const businessTypes = [
+    'sale_create', 'return_create', 'sale_reversal_request', 'sale_reversal_approve',
+    'sale_reversal_reject', 'purchase_receive', 'repair_delivery',
+    'branch_stock_adjustment', 'inventory_units_add', 'inventory_unit_delete',
+  ];
+  if (!simpleTypes.includes(String(type)) && !businessTypes.includes(String(type))) return false;
+  if (type === 'state_write' || type === 'backup') {
+    return value.note === undefined || (typeof value.note === 'string' && value.note.length <= 1000);
+  }
+  if (type === 'custom') {
+    return typeof value.note === 'string' && value.note.length <= 1000
+      && (value.payload === undefined || (typeof value.payload === 'string' && value.payload.length <= 4_000_000));
+  }
+  if (typeof value.payload !== 'string' || value.payload.length < 2 || value.payload.length > 16_000_000) return false;
+  try {
+    const payload: unknown = JSON.parse(value.payload);
+    return hasPlainObjectShape(payload);
+  } catch {
+    return false;
+  }
+}
+
+function hasValidRecoveryPackage(value: unknown): value is { version: 1; queue: QueueOp[] } {
+  if (!hasPlainObjectShape(value) || value.version !== 1 || !hasArray(value.queue) || value.queue.length > 10000) return false;
+  const ids = new Set<string>();
+  for (const operation of value.queue) {
+    if (!hasValidQueueOperation(operation) || ids.has(operation.id)) return false;
+    ids.add(operation.id);
+  }
+  return true;
+}
+
 export function validateBackup(input: unknown): input is BackupEnvelope {
   if (!hasPlainObjectShape(input)) return false;
   const value = input as Partial<BackupEnvelope>;
@@ -100,7 +139,8 @@ export function validateBackup(input: unknown): input is BackupEnvelope {
   return meta.app === 'Nexfix POS' && meta.version === 2 &&
     isValidIsoDate(meta.exportedAt) &&
     (meta.kind === 'manual' || meta.kind === 'auto') &&
-    hasValidStateShape(value.state);
+    hasValidStateShape(value.state) &&
+    (value._recovery === undefined || hasValidRecoveryPackage(value._recovery));
 }
 
 export function parseBackup(raw: string): BackupEnvelope | null {
