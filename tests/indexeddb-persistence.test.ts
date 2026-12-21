@@ -18,6 +18,8 @@ import {
   idbMarkCloudRecordSyncRetry,
   idbAcknowledgeCloudRecordQueue,
   idbListQueue,
+  idbReadRecoverySnapshot,
+  idbSaveStateAndQueue,
   idbLoadRestoreCheckpoint,
   idbLoadState,
   idbSaveRestoreCheckpoint,
@@ -324,12 +326,41 @@ test('restore checkpoint can recover the previous IndexedDB state after a failed
   assert.equal((await idbLoadState())?.counters.bill, changed.counters.bill);
 
   const checkpoint = await idbLoadRestoreCheckpoint();
-  assert.ok(checkpoint);
-  assert.equal(checkpoint.counters.bill, original.counters.bill);
-  assert.equal(await idbSaveState(checkpoint), true);
+  assert.ok(checkpoint && 'state' in checkpoint);
+  assert.equal(checkpoint.state.counters.bill, original.counters.bill);
+  assert.equal(await idbSaveStateAndQueue(checkpoint.state, checkpoint.queue), true);
   assert.equal((await idbLoadState())?.counters.bill, original.counters.bill);
   assert.equal(await idbClearRestoreCheckpoint(), true);
   assert.equal(await idbLoadRestoreCheckpoint(), null);
+});
+
+
+test('recovery snapshot reads state and queue together and restores both atomically', async () => {
+  const original = { counters: { bill: 120 } } as unknown as POSState;
+  const queue = [
+    { id: 'recovery-queue-sale', ts: '2026-12-21T05:02:00.000Z', type: 'sale_create', payload: JSON.stringify({ saleId: 'sale-120' }) },
+    { id: 'recovery-queue-state', ts: '2026-12-21T05:01:00.000Z', type: 'state_write' },
+  ] as const;
+  assert.equal(await idbSaveStateAndQueue(original, [...queue]), true);
+  const snapshot = await idbReadRecoverySnapshot();
+  assert.ok(snapshot);
+  assert.equal(snapshot.state.counters.bill, 120);
+  assert.deepEqual(snapshot.queue.map(item => item.id), ['recovery-queue-state', 'recovery-queue-sale']);
+
+  assert.equal(await idbSaveRestoreCheckpoint(snapshot.state, snapshot.queue), true);
+  const changed = { ...original, counters: { bill: 121 } } as unknown as POSState;
+  assert.equal(await idbSaveStateAndQueue(changed, []), true);
+  assert.equal((await idbListQueue()).length, 0);
+
+  const checkpoint = await idbLoadRestoreCheckpoint();
+  assert.ok(checkpoint && 'state' in checkpoint);
+  assert.equal(checkpoint.state.counters.bill, 120);
+  assert.deepEqual(checkpoint.queue.map(item => item.id), ['recovery-queue-state', 'recovery-queue-sale']);
+  assert.equal(await idbSaveStateAndQueue(checkpoint.state, checkpoint.queue), true);
+  assert.equal((await idbReadRecoverySnapshot())?.state.counters.bill, 120);
+  assert.equal((await idbListQueue()).length, 2);
+  await idbClearQueue();
+  await idbClearRestoreCheckpoint();
 });
 
 test('critical exit save accepts strict IndexedDB durability and can be read back', async () => {
