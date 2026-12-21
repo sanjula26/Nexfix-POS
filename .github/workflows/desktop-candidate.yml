@@ -136,7 +136,7 @@ jobs:
           $installer = Get-ChildItem release -Filter '*-installer.exe' -File | Select-Object -First 1
           if (-not $installer -or $installer.Length -le 0) { throw 'Windows installer artifact is missing or empty.' }
           $sha512 = [Convert]::ToBase64String([Convert]::FromHexString((Get-FileHash -Algorithm SHA512 -Path $installer.FullName).Hash))
-          $sourceSha = '$env:SOURCE_SHA'
+          $sourceSha = $env:SOURCE_SHA
           $prefix = "candidates/$sourceSha"
           $objectKey = "$prefix/$($installer.Name)"
           $metadata = @{
@@ -210,7 +210,7 @@ jobs:
           $servedHash = (Get-FileHash -Algorithm SHA512 -Path $verifyInstaller).Hash
           if ($sourceHash -ne $servedHash) { throw 'Candidate R2 download-back SHA-512 verification failed.' }
           $savedMetadata = Get-Content $verifyMetadata -Raw | ConvertFrom-Json
-          if ($savedMetadata.sourceSha -ne '$env:SOURCE_SHA' -or $savedMetadata.installerKey -ne $env:INSTALLER_KEY -or [int64]$savedMetadata.installerSize -ne [int64]$installer.Length -or $savedMetadata.installerSha512 -ne [Convert]::ToBase64String([Convert]::FromHexString($sourceHash))) {
+          if ($savedMetadata.sourceSha -ne $env:SOURCE_SHA -or $savedMetadata.installerKey -ne $env:INSTALLER_KEY -or [int64]$savedMetadata.installerSize -ne [int64]$installer.Length -or $savedMetadata.installerSha512 -ne [Convert]::ToBase64String([Convert]::FromHexString($sourceHash))) {
             throw 'Candidate metadata download-back content did not match the built installer.'
           }
           Remove-Item $verifyInstaller,$verifyMetadata -Force -ErrorAction SilentlyContinue
