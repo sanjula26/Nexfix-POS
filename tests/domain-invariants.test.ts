@@ -100,7 +100,7 @@ test('Cloud queue preflight blocks malformed or unscoped Sale/GRN before any flu
 test('offline replay re-verifies the queued Cloud scope after resolving the shop', () => {
   const offlineSource = readFileSync(new URL('../src/lib/offline.ts', import.meta.url), 'utf8');
   const replayHandlers = [
-    ['inventory_unit_delete', 3], ['inventory_units_add', 2], ['branch_stock_adjustment', 3],
+    ['inventory_units_add', 2], ['branch_stock_adjustment', 3],
     ['repair_delivery', 1], ['sale_reversal_request', 1], ['sale_reversal_approve', 1],
     ['sale_reversal_reject', 1], ['return_create', 2],
   ] as const;
@@ -122,9 +122,14 @@ test('offline replay re-verifies the queued Cloud scope after resolving the shop
     assert.ok(writeIndex >= 0 && guardIndex >= 0 && guardIndex < writeIndex,
       `${type} must re-check identity before ${write}`);
   };
+  const deleteHandlerStart = offlineSource.indexOf("if(op.type==='inventory_unit_delete')");
+  const deleteHandlerEnd = offlineSource.indexOf("if(op.type==='", deleteHandlerStart + 1);
+  const deleteHandler = offlineSource.slice(deleteHandlerStart, deleteHandlerEnd);
+  assert.ok(deleteHandler.includes('blockedUnsafeInventoryDelete = true') && deleteHandler.includes('break;'),
+    'tracked-unit deletion must be quarantined before any Cloud mutation');
+  assert.ok(!deleteHandler.includes('addInventoryUnitsAtomic(') && !deleteHandler.includes('deleteInventoryUnitAtomic('),
+    'quarantined tracked-unit deletion must not use the unsafe two-RPC replay path');
   for (const [type, write] of [
-    ['inventory_unit_delete', 'addInventoryUnitsAtomic('],
-    ['inventory_unit_delete', 'deleteInventoryUnitAtomic('],
     ['inventory_units_add', 'addInventoryUnitsAtomic('],
     ['branch_stock_adjustment', 'adjustBranchStockAtomic('],
     ['branch_stock_adjustment', 'syncCatalogOnce(state,shop.shopId)'],
