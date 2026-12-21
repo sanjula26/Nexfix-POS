@@ -18,6 +18,10 @@ const mainSource = fs.readFileSync(
   path.join(__dirname, '..', 'electron', 'main.cjs'),
   'utf8',
 );
+const preloadSource = fs.readFileSync(
+  path.join(__dirname, '..', 'electron', 'preload.cjs'),
+  'utf8',
+);
 const crystalHelperSource = fs.readFileSync(
   path.join(__dirname, '..', 'crystal-helper', 'Program.cs'),
   'utf8',
@@ -226,4 +230,18 @@ test('Crystal helper runs out of process with a bounded timeout and one active r
   assert.match(mainSource, /CRYSTAL_HELPER_TIMEOUT_MS = 90 \* 1000/);
   assert.match(mainSource, /let crystalRenderActive = false/);
   assert.match(mainSource, /A Crystal report is already being generated/);
+});
+
+
+test('verified backup save IPC accepts only the trusted renderer and verifies native file bytes', () => {
+  const marker = "ipcMain.handle('backup:save-verified'";
+  const start = mainSource.indexOf(marker);
+  assert.notEqual(start, -1, 'Missing verified backup save IPC handler');
+  const handler = mainSource.slice(start, start + 2400);
+  assert.match(handler, /isTrustedRenderer\(event\)/);
+  assert.match(handler, /showSaveDialog/);
+  assert.match(handler, /saveVerifiedBuffer\(save\.filePath,bytes\)/);
+  assert.match(handler, /contentBase64\.length>357913944/);
+  assert.match(preloadSource, /saveVerifiedBackupFile: \(payload\) => ipcRenderer\.invoke\('backup:save-verified', payload\)/);
+  assert.match(fs.readFileSync(path.join(__dirname, '..', 'electron', 'verified-file.cjs'), 'utf8'), /readFile\(destination\)/);
 });
