@@ -827,3 +827,13 @@ test('Safe Exit outbox metadata is durably committed and preserves Recovery Key 
     recoveryKeyExportedHash: undefined,
   });
 });
+
+
+test('strict metadata updater aborts without writing when its update callback rejects', async () => {
+  const before = await idbGetMeta();
+  await assert.rejects(() => idbUpdateMetaStrict(() => {
+    throw new Error('reject metadata update');
+  }));
+  const after = await idbGetMeta();
+  assert.deepEqual(after.pendingOfflineExitSnapshot, before.pendingOfflineExitSnapshot);
+});
