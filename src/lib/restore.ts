@@ -1,5 +1,5 @@
 import type { POSState } from './types';
-import { idbClearRestoreCheckpoint, idbLoadRestoreCheckpoint, idbSaveRestoreCheckpoint, idbSaveState } from './db';
+import { idbClearRestoreCheckpoint, idbLoadRestoreCheckpoint, idbLoadRestoreQueueCheckpoint, idbListQueue, idbReplaceQueue, idbSaveRestoreCheckpoint, idbSaveState } from './db';
 import { validateBackupForRestore, type BackupEnvelope } from './backup';
 import { isCloudSafeBackup } from './driveSync';
 
@@ -25,8 +25,8 @@ function requireAdminRestoreAccess(state: POSState): void {
   }
 }
 
-export async function prepareRestore(current: POSState): Promise<void> {
-  const saved = await idbSaveRestoreCheckpoint(current);
+export async function prepareRestore(current: POSState, queue = await idbListQueue()): Promise<void> {
+  const saved = await idbSaveRestoreCheckpoint(current, queue);
   if (!saved) throw new Error('Could not create restore checkpoint. Restore cancelled.');
 }
 
@@ -35,6 +35,8 @@ export async function rollbackRestore(): Promise<boolean> {
   if (!checkpoint) return false;
   const restored = await idbSaveState(checkpoint);
   if (!restored) return false;
+  const queueCheckpoint = await idbLoadRestoreQueueCheckpoint();
+  if (queueCheckpoint && !(await idbReplaceQueue(queueCheckpoint))) return false;
   return idbClearRestoreCheckpoint();
 }
 
@@ -99,10 +101,14 @@ export async function applyBackupRestore(current: POSState, input: unknown): Pro
   const cloudSafe = isCloudSafeBackup(input);
   const backup = await restoreBackup(asRestoreEnvelope(input));
   const nextState = cloudSafe ? restoreLocalAuthentication(current, backup.state) : backup.state;
-  await prepareRestore(current);
+  const currentQueue = await idbListQueue();
+  await prepareRestore(current, currentQueue);
   try {
     const saved = await idbSaveState(nextState);
     if (!saved) throw new Error('Could not persist restored POS state.');
+    if (backup._recovery && !(await idbReplaceQueue(backup._recovery.queue))) {
+      throw new Error('Could not restore the pending offline operations. The previous POS data will be restored.');
+    }
     const checkpointCleared = await idbClearRestoreCheckpoint();
     if (!checkpointCleared) throw new Error('Could not clear the restore safety checkpoint.');
     return nextState;
