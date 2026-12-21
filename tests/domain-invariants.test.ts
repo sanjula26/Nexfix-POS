@@ -1830,3 +1830,14 @@ test('offline Safe Exit requires a verified encrypted local recovery file and du
   assert.match(appLayout, /window\.addEventListener\('online', onOnline\)/);
   assert.match(appLayout, /pendingOfflineExitSnapshot/);
 });
+
+
+test('Safe Exit Recovery Key proof is invalidated whenever the active key changes', () => {
+  const settings = readFileSync(new URL('../src/pages/Settings.tsx', import.meta.url), 'utf8');
+  assert.match(settings, /recoveryKeyExportedAt: new Date\(\)\.toISOString\(\)/);
+  assert.match(settings, /previousRecoveryKey !== keyMatch\[1\]/);
+  assert.match(settings, /previousKey !== recoveryKeyInput/);
+  assert.match(settings, /importedRecoveryKey !== previousRecoveryKey/);
+  const appLayout = readFileSync(new URL('../src/components/AppLayout.tsx', import.meta.url), 'utf8');
+  assert.match(appLayout, /recoveryKeyExportedShopId === shopId/);
+});
