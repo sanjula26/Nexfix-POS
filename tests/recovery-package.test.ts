@@ -41,24 +41,24 @@ test('recovery package rejects queue operations bound to another Cloud shop', ()
     input: { lines: [] },
     cloudScope: { shopId: 'different-cloud-shop', userId: 'cloud-user-a' },
   });
-  assert.throws(() => validateRecoveryQueue([wrongShop], shopId), /different Cloud shop/i);
+  assert.throws(() => validateRecoveryQueue([wrongShop], cloudShopId), /different Cloud shop/i);
 });
 
 test('recovery package rejects malformed, duplicate, or oversized queue entries', () => {
   const duplicate = saleQueue();
-  assert.throws(() => validateRecoveryQueue([duplicate, duplicate], shopId), /duplicate operation IDs/i);
-  assert.throws(() => validateRecoveryQueue([{ ...saleQueue(), payload: '{bad-json' }], shopId), /malformed business-operation JSON/i);
-  assert.throws(() => validateRecoveryQueue([{ ...saleQueue(), ts: 'not-a-date' }], shopId), /invalid timestamp/i);
+  assert.throws(() => validateRecoveryQueue([duplicate, duplicate], cloudShopId), /duplicate operation IDs/i);
+  assert.throws(() => validateRecoveryQueue([{ ...saleQueue(), payload: '{bad-json' }], cloudShopId), /malformed business-operation JSON/i);
+  assert.throws(() => validateRecoveryQueue([{ ...saleQueue(), ts: 'not-a-date' }], cloudShopId), /invalid timestamp/i);
 });
 
 test('recovery package rejects unsupported operation types and malformed business payloads', () => {
-  assert.throws(() => validateRecoveryQueue([{ id: 'x', ts: '2026-12-21T05:00:00.000Z', type: 'unknown' }], shopId), /unsupported operation type/i);
+  assert.throws(() => validateRecoveryQueue([{ id: 'x', ts: '2026-12-21T05:00:00.000Z', type: 'unknown' }], cloudShopId), /unsupported operation type/i);
   assert.throws(() => validateRecoveryQueue([{
     id: 'sale:sale-2',
     ts: '2026-12-21T05:00:00.000Z',
     type: 'sale_create',
     payload: JSON.stringify({ saleId: 'sale-2', input: {} }),
-  }], shopId), /no line items/i);
+  }], cloudShopId), /no line items/i);
 });
 
 test('recovery package envelope Shop Backup ID must match the encrypted envelope scope', () => {
