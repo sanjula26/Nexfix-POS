@@ -772,7 +772,7 @@ export default function AppLayout() {
     const onOnline = () => { void retryPendingExitBackup(); };
     window.addEventListener('online', onOnline);
     return () => window.removeEventListener('online', onOnline);
-  }, [retryPendingExitBackup, syncManagerState.status]);
+  }, [retryPendingExitBackup]);
 
   useEffect(() => {
     const desktop = (window as Window & {
