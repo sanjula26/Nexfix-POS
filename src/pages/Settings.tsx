@@ -1009,6 +1009,9 @@ export default function Settings() {
           setPendingExitMsg('Administrator confirmation cancelled. The Cloud backup remains paused.');
           return;
         }
+        if (getCloudShopId() !== currentCloudShopId) {
+          throw new Error('The selected Cloud shop changed during Admin confirmation. No shop binding was saved.');
+        }
         await idbSetMetaStrict({
           pendingOfflineExitSnapshot: {
             ...pending,
