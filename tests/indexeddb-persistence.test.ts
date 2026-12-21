@@ -12,6 +12,8 @@ import {
   idbEnqueue,
   idbDeleteMetaValue,
   idbGetMetaValue,
+  idbGetMeta,
+  idbSetMetaStrict,
   idbPutMetaValue,
   idbGetCloudSyncMeta,
   idbSetCloudSyncMeta,
@@ -337,6 +339,36 @@ test('restore checkpoint can recover the previous IndexedDB state after a failed
 });
 
 
+
+
+test('strict backup metadata persists the offline-exit outbox and Recovery Key export scope', async () => {
+  const pending = {
+    snapshotId: 'snapshot-test-1',
+    savedAt: '2026-12-21T06:30:00.000Z',
+    fileName: 'nexfix-exit-recovery_test.json',
+    sha256: 'a'.repeat(64),
+    shopId: 'backup-shop-test',
+    pendingCloud: true,
+    pendingDrive: true,
+    pendingQueueCount: 2,
+    unscopedQueueCount: 1,
+  };
+  await idbSetMetaStrict({
+    pendingOfflineExitSnapshot: pending,
+    recoveryKeyExportedAt: '2026-12-21T06:00:00.000Z',
+    recoveryKeyExportedShopId: 'backup-shop-test',
+  });
+  const meta = await idbGetMeta();
+  assert.equal(meta.pendingOfflineExitSnapshot?.snapshotId, pending.snapshotId);
+  assert.equal(meta.pendingOfflineExitSnapshot?.pendingCloud, true);
+  assert.equal(meta.pendingOfflineExitSnapshot?.pendingDrive, true);
+  assert.equal(meta.recoveryKeyExportedShopId, 'backup-shop-test');
+  await idbSetMetaStrict({
+    pendingOfflineExitSnapshot: undefined,
+    recoveryKeyExportedAt: undefined,
+    recoveryKeyExportedShopId: undefined,
+  });
+});
 
 test('restore rollback returns both POS state and the original pending sync queue', async () => {
   const original = { counters: { bill: 201 } } as unknown as POSState;

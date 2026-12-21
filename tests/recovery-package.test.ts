@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createRecoveryPackage, validateRecoveryPackage, validateRecoveryQueue } from '../src/lib/recoveryPackage.ts';
+import { countUnscopedBusinessQueueOperations, createRecoveryPackage, validateRecoveryPackage, validateRecoveryQueue } from '../src/lib/recoveryPackage.ts';
 import type { POSState } from '../src/lib/types.ts';
 import type { QueueOp } from '../src/lib/db.ts';
 
@@ -59,6 +59,17 @@ test('recovery package rejects unsupported operation types and malformed busines
     type: 'sale_create',
     payload: JSON.stringify({ saleId: 'sale-2', input: {} }),
   }], cloudShopId), /no line items/i);
+});
+
+
+test('legacy queue items without original Cloud scope are counted and retained for manual review', () => {
+  const legacy = saleQueue();
+  legacy.payload = JSON.stringify({
+    saleId: 'sale-legacy',
+    input: { lines: [{ productId: 'product-1', qty: 1 }] },
+  });
+  assert.equal(countUnscopedBusinessQueueOperations([legacy]), 1);
+  assert.equal(countUnscopedBusinessQueueOperations([saleQueue()]), 0);
 });
 
 test('recovery package envelope Shop Backup ID must match the encrypted envelope scope', () => {
