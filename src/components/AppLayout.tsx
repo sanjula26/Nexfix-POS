@@ -754,6 +754,16 @@ export default function AppLayout() {
           const online = typeof navigator !== 'undefined' && navigator.onLine;
           const shopId = getLocalShopId();
           const recoveryKeyAvailable = Boolean(shopId && hasRecoveryKey(shopId));
+          const recoveryMeta = await idbGetMeta();
+          const recoveryKeyExported = Boolean(
+            shopId
+            && recoveryMeta.recoveryKeyExportedShopId === shopId
+            && recoveryMeta.recoveryKeyExportedAt
+            && Number.isFinite(Date.parse(recoveryMeta.recoveryKeyExportedAt)),
+          );
+          if (!shopId || !recoveryKeyAvailable || !recoveryKeyExported) {
+            throw new Error('Safe Exit requires this shop’s Recovery Key to exist and be exported/imported as a verified RECOVERY_KEY.txt file stored separately outside this PC. Do that in Settings, then retry Exit.');
+          }
           let cloudConfirmed = false;
           let driveConfirmed = false;
           let cloudFailure = online ? 'Cloud sign-in or shop binding is not ready.' : 'Internet connection is offline.';
@@ -815,13 +825,6 @@ export default function AppLayout() {
             }
             backupConfirmed = true;
           } else {
-            if (!shopId || !recoveryKeyAvailable) {
-              throw new Error('Cloud and Google Drive backup could not both be confirmed, and the encrypted local Recovery Key is unavailable. Keep the POS open; create/export the shop Recovery Key before offline Safe Exit.');
-            }
-            const recoveryMeta = await idbGetMeta();
-            if (recoveryMeta.recoveryKeyExportedShopId !== shopId || !recoveryMeta.recoveryKeyExportedAt || !Number.isFinite(Date.parse(recoveryMeta.recoveryKeyExportedAt))) {
-              throw new Error('The Recovery Key has not been exported and verified as a separate file on this POS. Keep the POS open, export RECOVERY_KEY.txt to a safe location outside this PC, then retry Safe Exit.');
-            }
             const previewState = await flushLocalPersistence();
             const previewSnapshot = await idbReadRecoverySnapshot();
             if (!previewState || !previewSnapshot || JSON.stringify(previewState) !== JSON.stringify(previewSnapshot.state)) {
