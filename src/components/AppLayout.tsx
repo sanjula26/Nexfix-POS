@@ -10,9 +10,9 @@ import {
 } from 'lucide-react';
 import { usePOS } from '../lib/store';
 import { fmtNum } from '../lib/utils';
-import { downloadBackup } from '../lib/backup';
+import { buildBackupFilename, downloadBackup } from '../lib/backup';
 import { getLocalShopId, getGoogleScriptUrl, isGoogleSyncEnabled } from '../lib/driveSync';
-import { hasRecoveryKey } from '../lib/backupCrypto';
+import { encryptBackupState, hasRecoveryKey, sha256Hex } from '../lib/backupCrypto';
 import { Avatar, Modal } from './ui';
 import CommandPalette from './CommandPalette';
 import { getCloudActivityState, getCloudActivityScope, subscribeCloudActivity, setCloudActivityScope } from '../lib/cloudActivity';
@@ -21,7 +21,9 @@ import { getSyncManagerState, subscribeSyncManager, runSyncNow } from '../lib/sy
 import { getCloudShopId } from '../lib/cloudSync';
 import { flushCloudSyncForExit } from '../lib/cloudSyncBridge';
 import { supabase } from '../lib/supabase';
-import { idbGetMeta } from '../lib/db';
+import { idbGetMeta, idbListQueue, idbReadRecoverySnapshot, idbSetMetaStrict } from '../lib/db';
+import { getPendingBusinessQueueOperations } from '../lib/backupQueueGuard';
+import { countUnscopedBusinessQueueOperations, createRecoveryPackage } from '../lib/recoveryPackage';
 import { syncStableExitSnapshot } from '../lib/exitSnapshot';
 
 interface NavDef {
@@ -499,7 +501,7 @@ function AdminUnlockModal() {
 }
 
 export default function AppLayout() {
-  const { user, viewingAs, state, toggleTheme, dark, adminPrompt, connectivity, ready, flushLocalPersistence, refreshPOS, unlockSession, sensitiveAdminPrompt, resolveSensitiveAdmin, cancelSensitiveAdmin } = usePOS();
+  const { user, viewingAs, state, toggleTheme, dark, adminPrompt, connectivity, ready, flushLocalPersistence, refreshPOS, unlockSession, sensitiveAdminPrompt, resolveSensitiveAdmin, cancelSensitiveAdmin, confirmSensitiveAdmin } = usePOS();
   const location = useLocation();
   const navigate = useNavigate();
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -646,12 +648,95 @@ export default function AppLayout() {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [mobileOpen]);
+  const retryingExitBackupRef = useRef(false);
+
+  const retryPendingExitBackup = useCallback(async () => {
+    if (!ready || !user || typeof navigator === 'undefined' || !navigator.onLine || retryingExitBackupRef.current) return;
+    retryingExitBackupRef.current = true;
+    try {
+      const meta = await idbGetMeta();
+      const pending = meta.pendingOfflineExitSnapshot;
+      if (!pending) return;
+
+      let pendingCloud = pending.pendingCloud;
+      let pendingDrive = pending.pendingDrive;
+      let lastError = '';
+
+      if (pendingCloud && supabase) {
+        const auth = await supabase.auth.getSession();
+        if (!auth.error && auth.data.session && getCloudShopId()) {
+          const snapshot = await flushLocalPersistence();
+          if (snapshot) {
+            const sync = await flushCloudSyncForExit(snapshot);
+            const queue = await idbListQueue();
+            if (sync.status === 'synced' && sync.pending === 0 && queue.length === 0) pendingCloud = false;
+          }
+        }
+      }
+
+      if (pendingDrive && isGoogleSyncEnabled() && getGoogleScriptUrl() && hasRecoveryKey(pending.shopId)) {
+        const snapshot = await flushLocalPersistence();
+        if (snapshot) {
+          const drive = await downloadBackup(snapshot, 'auto', { download: false, cloud: true });
+          if (drive.cloud) pendingDrive = false;
+          else lastError = drive.error || 'Google Drive has not confirmed the pending offline-exit backup yet.';
+        }
+      }
+
+      if (!pendingCloud && !pendingDrive) {
+        await idbSetMetaStrict({
+          pendingOfflineExitSnapshot: undefined,
+          pendingAutoBackupAt: undefined,
+          nextAutoBackupRetryAt: undefined,
+          autoBackupFailureCount: 0,
+        });
+      } else {
+        await idbSetMetaStrict({
+          pendingOfflineExitSnapshot: {
+            ...pending,
+            pendingCloud,
+            pendingDrive,
+            lastAttemptAt: new Date().toISOString(),
+            ...(lastError ? { lastError } : {}),
+          },
+        });
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Pending offline-exit backup retry failed.';
+      try {
+        const meta = await idbGetMeta();
+        const pending = meta.pendingOfflineExitSnapshot;
+        if (pending) {
+          await idbSetMetaStrict({
+            pendingOfflineExitSnapshot: {
+              ...pending,
+              lastAttemptAt: new Date().toISOString(),
+              lastError: message,
+            },
+          });
+        }
+      } catch { /* retain the durable outbox if its metadata store is unavailable */ }
+    } finally {
+      retryingExitBackupRef.current = false;
+    }
+  }, [ready, user?.id, connectivity, flushLocalPersistence]);
+
+  useEffect(() => {
+    void retryPendingExitBackup();
+    const onOnline = () => { void retryPendingExitBackup(); };
+    window.addEventListener('online', onOnline);
+    return () => window.removeEventListener('online', onOnline);
+  }, [retryPendingExitBackup, syncManagerState.status]);
+
   useEffect(() => {
     const desktop = (window as Window & {
       nexfixDesktop?: {
         onExitRequest?: (listener: () => void) => () => void;
         exitBackupReady?: (backupConfirmed: boolean) => Promise<unknown>;
         cancelExitBackup?: () => Promise<unknown>;
+        saveVerifiedBackupFile?: (args: { kind: 'backup' | 'recovery-key'; fileName: string; content: string }) => Promise<{
+          ok: boolean; cancelled?: boolean; error?: string; name?: string; size?: number; sha256?: string;
+        }>;
       };
     }).nexfixDesktop;
     if (!desktop?.onExitRequest || !desktop.exitBackupReady) return;
@@ -662,48 +747,163 @@ export default function AppLayout() {
         let failure = 'POS exit was cancelled because backup could not be confirmed.';
         try {
           if (!ready) throw new Error('POS data is still loading from local storage. Wait until the POS is ready, then retry Exit.');
-          if (typeof navigator === 'undefined' || !navigator.onLine) {
-            throw new Error('Internet connection is required to confirm both Cloud sync and Google Drive backup. POS is still open; local data remains on this PC.');
-          }
-          if (!supabase) throw new Error('Cloud service is not configured. POS is still open.');
-          const auth = await supabase.auth.getSession();
-          if (auth.error || !auth.data.session || !getCloudShopId()) {
-            throw new Error('Cloud sign-in or shop binding is not ready. POS is still open; sign in and retry Exit.');
-          }
 
-          // Do not trust the React state captured when this listener was
-          // registered. Sync a durable snapshot and retry if it changes mid-sync.
-          const exitSnapshot = await syncStableExitSnapshot(
-            flushLocalPersistence,
-            flushCloudSyncForExit,
-          );
-
+          const online = typeof navigator !== 'undefined' && navigator.onLine;
           const shopId = getLocalShopId();
-          if (!isGoogleSyncEnabled() || !getGoogleScriptUrl() || !shopId || !hasRecoveryKey(shopId)) {
-            throw new Error('Google Drive backup is not configured or the shop Recovery Key is unavailable. POS is still open; resolve Backup settings first.');
+          const recoveryKeyAvailable = Boolean(shopId && hasRecoveryKey(shopId));
+          let cloudConfirmed = false;
+          let driveConfirmed = false;
+          let cloudFailure = online ? 'Cloud sign-in or shop binding is not ready.' : 'Internet connection is offline.';
+          let driveFailure = online ? 'Google Drive backup is not configured or did not confirm.' : 'Internet connection is offline.';
+          let exitSnapshot: typeof state | null = null;
+
+          if (online && supabase) {
+            try {
+              const auth = await supabase.auth.getSession();
+              if (!auth.error && auth.data.session && getCloudShopId()) {
+                exitSnapshot = await syncStableExitSnapshot(
+                  flushLocalPersistence,
+                  snapshot => flushCloudSyncForExit(snapshot),
+                );
+                cloudConfirmed = true;
+                cloudFailure = '';
+              } else if (auth.error) {
+                cloudFailure = auth.error.message || 'Cloud session could not be verified.';
+              }
+            } catch (error) {
+              cloudFailure = error instanceof Error ? error.message : 'Cloud sync could not be confirmed.';
+            }
+          } else if (!supabase) {
+            cloudFailure = 'Cloud service is not configured.';
           }
-          const backupStartedAt = Date.now();
-          const drive = await downloadBackup(exitSnapshot, 'auto', { download: false, cloud: true });
-          if (!drive.cloud) {
-            throw new Error(drive.error || 'Google Drive did not confirm the encrypted backup. POS is still open; retry Backup.');
+
+          if (online && isGoogleSyncEnabled() && getGoogleScriptUrl() && shopId && recoveryKeyAvailable) {
+            try {
+              const stateForDrive = exitSnapshot || await flushLocalPersistence();
+              if (!stateForDrive) throw new Error('Latest POS state could not be saved locally before Google Drive backup.');
+              const backupStartedAt = Date.now();
+              const drive = await downloadBackup(stateForDrive, 'auto', { download: false, cloud: true });
+              if (!drive.cloud) throw new Error(drive.error || 'Google Drive did not confirm the encrypted backup.');
+              const meta = await idbGetMeta();
+              const confirmedAt = Date.parse(meta.lastAutoBackupAt || '');
+              if (!Number.isFinite(confirmedAt) || confirmedAt < backupStartedAt - 5000) {
+                throw new Error('Google Drive upload returned, but its local success marker was not updated.');
+              }
+              driveConfirmed = true;
+              driveFailure = '';
+            } catch (error) {
+              driveFailure = error instanceof Error ? error.message : 'Google Drive backup could not be confirmed.';
+            }
+          } else if (!online) {
+            driveFailure = 'Internet connection is offline.';
+          } else if (!recoveryKeyAvailable) {
+            driveFailure = 'The shop Recovery Key is unavailable.';
           }
-          const meta = await idbGetMeta();
-          const confirmedAt = Date.parse(meta.lastAutoBackupAt || '');
-          if (!Number.isFinite(confirmedAt) || confirmedAt < backupStartedAt - 5000) {
-            throw new Error('Google Drive upload returned, but its local success marker was not updated. POS is still open.');
+
+          if (cloudConfirmed && driveConfirmed && exitSnapshot) {
+            document.documentElement.inert = true;
+            exitInputLocked = true;
+            const afterState = await flushLocalPersistence();
+            const afterSnapshot = await idbReadRecoverySnapshot();
+            if (!afterState || !afterSnapshot
+              || JSON.stringify(afterState) !== JSON.stringify(exitSnapshot)
+              || afterSnapshot.queue.length !== 0) {
+              throw new Error('POS data or pending queue changed while Cloud/Drive backup was running. The POS is still open; retry Exit.');
+            }
+            backupConfirmed = true;
+          } else {
+            if (!shopId || !recoveryKeyAvailable) {
+              throw new Error('Cloud and Google Drive backup could not both be confirmed, and the encrypted local Recovery Key is unavailable. Keep the POS open; create/export the shop Recovery Key before offline Safe Exit.');
+            }
+            const previewState = await flushLocalPersistence();
+            const previewSnapshot = await idbReadRecoverySnapshot();
+            if (!previewState || !previewSnapshot || JSON.stringify(previewState) !== JSON.stringify(previewSnapshot.state)) {
+              throw new Error('The latest POS state and sync queue could not be confirmed in IndexedDB. Keep the POS open and retry.');
+            }
+            const previewPending = getPendingBusinessQueueOperations(previewSnapshot.queue).length;
+            const details = [
+              cloudFailure ? 'Cloud: ' + cloudFailure : '',
+              driveFailure ? 'Google Drive: ' + driveFailure : '',
+            ].filter(Boolean).join(' | ');
+            const approved = await confirmSensitiveAdmin(
+              'Cloud and Google Drive backup could not both be confirmed (' + details + '). Save a verified encrypted local recovery file and close POS? Pending business operations: ' + previewPending + '.',
+            );
+            if (!approved) throw new Error('Admin did not confirm offline Safe Exit. POS remains open.');
+
+            document.documentElement.inert = true;
+            exitInputLocked = true;
+            const latestState = await flushLocalPersistence();
+            const localSnapshot = await idbReadRecoverySnapshot();
+            if (!latestState || !localSnapshot || JSON.stringify(latestState) !== JSON.stringify(localSnapshot.state)) {
+              throw new Error('The latest POS state and sync queue changed during offline-exit preparation. Keep the POS open and retry.');
+            }
+
+            const exportedAt = new Date().toISOString();
+            const recoveryPackage = createRecoveryPackage(
+              localSnapshot.state,
+              localSnapshot.queue,
+              shopId,
+              exportedAt,
+            );
+            const encrypted = await encryptBackupState(recoveryPackage, shopId, 'manual', exportedAt);
+            const pendingQueueCount = getPendingBusinessQueueOperations(localSnapshot.queue).length;
+            const unscopedQueueCount = countUnscopedBusinessQueueOperations(localSnapshot.queue);
+            const snapshotId = crypto.randomUUID();
+            const payload = JSON.stringify({
+              _meta: {
+                app: 'Nexfix POS',
+                version: 3,
+                exportedAt,
+                kind: 'manual',
+                encrypted: true,
+                format: 'nexfix-recovery-package-v1',
+                queueIncluded: true,
+                pendingQueueCount,
+                unscopedQueueCount,
+                snapshotId,
+              },
+              payload: encrypted,
+            }, null, 2);
+            const expectedHash = await sha256Hex(payload);
+            const expectedSize = new TextEncoder().encode(payload).byteLength;
+            const fileName = buildBackupFilename('nexfix-exit-recovery');
+            if (!desktop.saveVerifiedBackupFile) throw new Error('Verified native local backup saving is unavailable in this POS build.');
+            const saved = await desktop.saveVerifiedBackupFile({ kind: 'backup', fileName, content: payload });
+            if (!saved.ok || saved.sha256 !== expectedHash || saved.size !== expectedSize) {
+              throw new Error(saved.error || (saved.cancelled
+                ? 'Local recovery file save was cancelled. POS remains open.'
+                : 'Local recovery file could not be read back and verified. POS remains open.'));
+            }
+
+            const afterSaveState = await flushLocalPersistence();
+            const afterSaveSnapshot = await idbReadRecoverySnapshot();
+            if (!afterSaveState || !afterSaveSnapshot) throw new Error('Could not re-check POS data after saving the local recovery file.');
+            const beforeHash = await sha256Hex(JSON.stringify({ state: localSnapshot.state, queue: localSnapshot.queue }));
+            const afterHash = await sha256Hex(JSON.stringify({ state: afterSaveSnapshot.state, queue: afterSaveSnapshot.queue }));
+            if (beforeHash !== afterHash || JSON.stringify(afterSaveState) !== JSON.stringify(localSnapshot.state)) {
+              throw new Error('POS data or sync queue changed while the local recovery file was being saved. The POS remains open; retry Safe Exit.');
+            }
+
+            const savedAt = new Date().toISOString();
+            await idbSetMetaStrict({
+              pendingOfflineExitSnapshot: {
+                snapshotId,
+                savedAt,
+                fileName: saved.name || fileName,
+                sha256: expectedHash,
+                shopId,
+                pendingCloud: !cloudConfirmed,
+                pendingDrive: !driveConfirmed,
+                pendingQueueCount,
+                unscopedQueueCount,
+                lastError: [cloudFailure, driveFailure].filter(Boolean).join(' | ') || undefined,
+              },
+              pendingAutoBackupAt: savedAt,
+              nextAutoBackupRetryAt: savedAt,
+              autoBackupFailureCount: 0,
+            });
+            backupConfirmed = true;
           }
-          // A write during the Drive upload means the uploaded point-in-time
-          // artifact is no longer the latest local state. Do not close; the next
-          // Exit retry will update the same daily artifact with the newer state.
-          // Freeze the final handoff window so a new click cannot land after
-          // the last snapshot check but before Electron accepts the quit.
-          document.documentElement.inert = true;
-          exitInputLocked = true;
-          const afterDriveSnapshot = await flushLocalPersistence();
-          if (!afterDriveSnapshot || afterDriveSnapshot !== exitSnapshot) {
-            throw new Error('POS data changed while Google Drive backup was running. The POS is still open; retry Exit to back up the latest changes.');
-          }
-          backupConfirmed = true;
         } catch (error) {
           failure = error instanceof Error ? error.message : failure;
         } finally {
@@ -717,7 +917,7 @@ export default function AppLayout() {
           } catch (error) {
             backupConfirmed = false;
             failure = error instanceof Error
-              ? `POS exit confirmation failed: ${error.message}. Keep the POS open and retry Exit.`
+              ? 'POS exit confirmation failed: ' + error.message + '. Keep the POS open and retry Exit.'
               : 'POS exit confirmation failed. Keep the POS open and retry Exit.';
             try { await desktop.cancelExitBackup?.(); } catch { /* main process may already be unavailable */ }
           }
@@ -726,7 +926,7 @@ export default function AppLayout() {
         }
       })();
     });
-  }, [ready, flushLocalPersistence]);
+  }, [ready, flushLocalPersistence, confirmSensitiveAdmin]);
 
   useEffect(() => {
     lastActivityRef.current = Date.now();
