@@ -130,7 +130,7 @@ export async function idbSaveRecoverySnapshot(state:POSState,durability:IDBTrans
 export async function idbApplyRestoreSnapshot(state:POSState,queue?:readonly QueueOp[]):Promise<boolean>{
   try{
     const db=await getDB();
-    const tx=idbReadWriteTransaction(db,[STORE_STATE,STORE_QUEUE],'strict');
+    const tx=idbReadWriteTransaction(db,[STORE_STATE,STORE_QUEUE,STORE_META],'strict');
     const complete=idbTransactionComplete(tx,'POS restore commit failed');
     tx.objectStore(STORE_STATE).put({key:'main',value:state,updatedAt:new Date().toISOString()});
     if(queue!==undefined){
