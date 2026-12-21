@@ -1753,4 +1753,9 @@ test('Safe Exit blocks Cloud catalog and queue work while recovered operations r
     'Safe Exit must stop before any Cloud write while the recovered queue is held');
   assert.ok(catalogSource.includes("if (await idbGetMetaValue('recovery_queue_hold') === true)"),
     'direct normalized catalog sync must also honor the recovery hold');
+  const offlineSource = readFileSync(new URL('../src/lib/offline.ts', import.meta.url), 'utf8');
+  assert.ok(offlineSource.includes('flushSyncQueue(allowRecoveredResume = false)'),
+    'queue replay must require an explicit recovery-resume argument while the hold is active');
+  assert.ok(offlineSource.includes('syncNormalizedCatalog(catalogState, shopId, { allowDuringRecovery: allowRecoveredResume })'),
+    'only the explicit recovered queue replay may upload the final catalog snapshot');
 });
