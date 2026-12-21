@@ -21,7 +21,7 @@ import { getSyncManagerState, subscribeSyncManager, runSyncNow } from '../lib/sy
 import { getCloudShopId } from '../lib/cloudSync';
 import { flushCloudSyncForExit } from '../lib/cloudSyncBridge';
 import { supabase } from '../lib/supabase';
-import { idbGetMeta, idbListQueue, idbSaveRecoverySnapshot, idbSetMetaStrict } from '../lib/db';
+import { idbGetMeta, idbListQueue, idbSaveRecoverySnapshot, idbSetMetaStrict, idbUpdateMetaStrict } from '../lib/db';
 import { getPendingBusinessQueueOperations } from '../lib/backupQueueGuard';
 import { syncStableExitSnapshot } from '../lib/exitSnapshot';
 
@@ -730,25 +730,25 @@ export default function AppLayout() {
         lastError = [lastError, 'Drive shop identity changed; switch back to the original shop before retrying.'].filter(Boolean).join(' | ');
       }
 
-      // Re-read before writing so an Admin's concurrent Cloud-shop binding
-      // or a newer Safe Exit snapshot cannot be overwritten by this retry.
-      const latestMeta = await idbGetMeta();
-      const latestPending = latestMeta.pendingOfflineExitSnapshot;
-      if (latestPending?.snapshotId === pending.snapshotId) {
+      // Merge inside one IndexedDB transaction so an Admin's concurrent
+      // Cloud-shop binding or a newer Safe Exit snapshot cannot be overwritten.
+      await idbUpdateMetaStrict(current => {
+        const latestPending = current.pendingOfflineExitSnapshot;
+        if (!latestPending || latestPending.snapshotId !== pending.snapshotId) return current;
         if (!pendingCloud && !pendingDrive) {
-          await idbSetMetaStrict({ pendingOfflineExitSnapshot: undefined });
-        } else {
-          await idbSetMetaStrict({
-            pendingOfflineExitSnapshot: {
-              ...latestPending,
-              pendingCloud,
-              pendingDrive,
-              lastAttemptAt: new Date().toISOString(),
-              ...(lastError ? { lastError } : {}),
-            },
-          });
+          return { ...current, pendingOfflineExitSnapshot: undefined };
         }
-      }
+        return {
+          ...current,
+          pendingOfflineExitSnapshot: {
+            ...latestPending,
+            pendingCloud,
+            pendingDrive,
+            lastAttemptAt: new Date().toISOString(),
+            ...(lastError ? { lastError } : {}),
+          },
+        };
+      });
       await refreshBackupMeta();
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Pending offline-exit backup retry failed.';
