@@ -117,7 +117,7 @@ export async function downloadBackup(state: POSState, kind: 'manual' | 'auto' = 
       // owns retry timing and will keep the pending marker alive.
       await idbSetMeta({ lastCloudBackupError: errorMessage });
     }
-  } else if (successful || errorMessage) {
+  } else if (successful) {
     const now = new Date().toISOString();
     const meta = await idbGetMeta();
     await idbSetMeta({
