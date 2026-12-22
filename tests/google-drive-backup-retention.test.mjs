@@ -33,7 +33,7 @@ test('API-key documentation names the exact current transport setting and reject
   assert.match(apiKeyGuide, /NEXFIX_BACKUP_API_KEY/);
   assert.match(apiKeyGuide, /VITE_GOOGLE_BACKUP_API_KEY/);
   assert.match(apiKeyGuide, /transport gate, not a true secret/);
-  assert.doesNotMatch(apiKeyGuide, /no API key is used/);
+  assert.doesNotMatch(apiKeyGuide, /integration no longer uses a client API key/);
   assert.doesNotMatch(apiKeyGuide, /Do \*\*not\*\* create `NEXFIX_API_KEY`/);
   assert.match(productionGuide, /NEXFIX_BACKUP_API_KEY/);
   assert.match(productionGuide, /VITE_GOOGLE_BACKUP_API_KEY/);
