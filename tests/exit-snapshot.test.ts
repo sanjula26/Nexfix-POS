@@ -136,3 +136,17 @@ test('offline Exit remains open when the final Admin Exit confirmation is cancel
     /Offline Exit was cancelled/,
   );
 });
+
+
+test('offline Exit refuses to close when the durable pending queue changes after backup capture', async () => {
+  await assert.rejects(
+    saveVerifiedLocalExitRecovery(
+      async () => ({ revision: 1 }),
+      async () => ({ local: true, verified: true, verify: async () => false }),
+      async () => ({ ok: true, verified: true }),
+      async () => true,
+      async () => true,
+    ),
+    /pending offline queue changed/,
+  );
+});
