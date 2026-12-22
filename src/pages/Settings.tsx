@@ -1633,6 +1633,13 @@ export default function Settings() {
                               setPendingExitBackupMsg('Cloud sign-in is not active. Sign in to the correct shop account first.');
                               return;
                             }
+                            // A valid session alone does not prove membership in the cached shop.
+                            // Verify the signed-in account's active membership before binding.
+                            const verifiedCloudShop = await ensureCloudShop('Nexfix Shop');
+                            if (!verifiedCloudShop.ok || verifiedCloudShop.shopId !== currentCloudShopId || verifiedCloudShop.role !== 'admin') {
+                              setPendingExitBackupMsg(verifiedCloudShop.error || 'The signed-in Cloud account is not an active Admin of this exact shop. No retry binding was changed.');
+                              return;
+                            }
                             if (!(await confirmSensitiveAdmin(`bind pending recovery backup ${pendingExitBackup.fileName} to Cloud shop ${currentCloudShopId}`))) {
                               setPendingExitBackupMsg('Admin confirmation cancelled. Cloud retry remains pending.');
                               return;
