@@ -12,7 +12,7 @@ import { usePOS } from '../lib/store';
 import { fmtNum } from '../lib/utils';
 import { downloadBackup } from '../lib/backup';
 import { getLocalShopId, getGoogleScriptUrl, isGoogleSyncEnabled } from '../lib/driveSync';
-import { hasRecoveryKey } from '../lib/backupCrypto';
+import { hasRecoveryKey, hasRecoveryKeyExportProof } from '../lib/backupCrypto';
 import { Avatar, Modal } from './ui';
 import CommandPalette from './CommandPalette';
 import { getCloudActivityState, getCloudActivityScope, subscribeCloudActivity, setCloudActivityScope } from '../lib/cloudActivity';
@@ -728,6 +728,9 @@ export default function AppLayout() {
             const shopId = getLocalShopId();
             if (!shopId || !hasRecoveryKey(shopId)) {
               throw new Error('The shop Recovery Key is not available. Export or restore the correct Recovery Key in Settings before offline Exit.');
+            }
+            if (!(await hasRecoveryKeyExportProof(shopId))) {
+              throw new Error('Export and verify RECOVERY_KEY.txt in Settings before offline Exit. The encrypted local backup must have a separately saved Recovery Key to be recoverable after this PC is lost.');
             }
 
             const localSnapshot = await flushLocalPersistence();
