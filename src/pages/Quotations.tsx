@@ -41,6 +41,7 @@ export default function Quotations() {
   const [preview, setPreview] = useState<{ quote: Quotation; html: string } | null>(null);
   const [previewReady, setPreviewReady] = useState(false);
   const [previewError, setPreviewError] = useState('');
+  const [logoFallbackNotice, setLogoFallbackNotice] = useState('');
   const previewFrame = useRef<HTMLIFrameElement | null>(null);
 
   const quotes = state.quotations || [];
@@ -170,6 +171,7 @@ export default function Quotations() {
 
   const printQuote = async (quote: Quotation, omitLogo = false): Promise<void> => {
     setMsg('');
+    setLogoFallbackNotice(omitLogo ? 'Administrator approved this quotation to print without the shop logo.' : '');
     const s = state.settings;
     const title = s.invoiceTitle || 'QUOTATION';
     const subtitle = s.invoiceSubtitle || s.tagline || '';
@@ -360,8 +362,9 @@ tbody tr:nth-child(even){background:#f8fbfe}
         </div>
       </div>}
     </Modal>
-    <Modal open={!!preview} onClose={() => { setPreview(null); setPreviewReady(false); setPreviewError(''); }} title={preview ? "Quotation " + preview.quote.quoteNo : "Print preview"} sub="Preview the A4 quotation before printing or saving as PDF" wide>
+    <Modal open={!!preview} onClose={() => { setPreview(null); setPreviewReady(false); setPreviewError(''); setLogoFallbackNotice(''); }} title={preview ? "Quotation " + preview.quote.quoteNo : "Print preview"} sub="Preview the A4 quotation before printing or saving as PDF" wide>
       {preview && <div className="space-y-3">
+        {logoFallbackNotice && <p role="status" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">{logoFallbackNotice}</p>}
         <div className="flex justify-end gap-2">
           <button type="button" className="btn btn-primary" onClick={() => previewFrame.current?.contentWindow?.print()} disabled={!previewReady || !!previewError}><Printer size={15} /> Print</button>
           <button type="button" className="btn btn-soft" onClick={() => previewFrame.current?.contentWindow?.print()} disabled={!previewReady || !!previewError}><Printer size={15} /> Save as PDF</button>
