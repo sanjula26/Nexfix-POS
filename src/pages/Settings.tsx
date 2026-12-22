@@ -9,7 +9,7 @@ import { Modal, Field, PageHeading, Badge, Toggle } from '../components/ui';
 import {
   isGoogleSyncEnabled, getGoogleScriptUrl, fetchLatestGoogleBackup, getLocalShopId, getDriveShopId, resolveDriveShopId, setExistingDriveShopId as saveExistingDriveShopId, adoptBackupShopId, syncShopMetadataToGoogleDrive,
 } from '../lib/driveSync';
-import { clearRecoveryKey, decryptBackupEnvelope, getBackupSecurityMessage, getRecoveryKey, hasRecoveryKey, isEncryptedBackupEnvelope, setRecoveryKey, sha256Hex } from '../lib/backupCrypto';
+import { clearRecoveryKey, decryptBackupEnvelope, getBackupSecurityMessage, getRecoveryKey, hasRecoveryKey, isEncryptedBackupEnvelope, markRecoveryKeyExported, setRecoveryKey, sha256Hex } from '../lib/backupCrypto';
 import { applyBackupRestore } from '../lib/restore';
 import { downloadBackup, validateBackup } from '../lib/backup';
 import { saveVerifiedDesktopFile } from '../lib/desktopFile';
@@ -1516,9 +1516,14 @@ export default function Settings() {
                   '',
                 ].join('\n');
                 const saved = await saveVerifiedDesktopFile('RECOVERY_KEY.txt', content, 'recovery-key');
-                setRecoveryKeyMsg(saved.ok && saved.verified
-                  ? 'RECOVERY_KEY.txt saved and verified. Store it separately from the encrypted backup.'
-                  : (saved.error || 'Recovery Key file was not saved.'));
+                const proofSaved = saved.ok && saved.verified && saved.sha256
+                  ? await markRecoveryKeyExported(recoveryScope, saved.sha256)
+                  : false;
+                setRecoveryKeyMsg(saved.ok && saved.verified && proofSaved
+                  ? 'RECOVERY_KEY.txt saved, read-back verified, and recovery proof recorded. Store it separately from the encrypted backup.'
+                  : saved.ok && saved.verified
+                    ? 'RECOVERY_KEY.txt was saved and verified, but its local proof could not be recorded. Re-export it before offline Safe Exit.'
+                    : (saved.error || 'Recovery Key file was not saved.'));
               }}><Download size={14} /> Export RECOVERY_KEY.txt</button>
               <p className="text-[11px] text-faint mt-2">If Backup now says “Recovery Key mismatch”, import the original RECOVERY_KEY.txt from this shop instead of generating a new key.</p>
             </div>
