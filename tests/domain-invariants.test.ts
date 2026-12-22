@@ -170,6 +170,8 @@ test('backup restore queues its snapshot marker without automatically assigning 
   assert.ok(settingsSource.includes("queueWrite('google_backup_restore', { materializeOfflineSales: false })"));
   assert.ok(settingsSource.includes('approveRecoveredQueueOperation(op)'));
   assert.ok(settingsSource.includes('verifyDriveRecoveryAdminContext'));
+  assert.ok(settingsSource.includes(".eq('user_id', scope.userId).eq('active', true).limit(2)"));
+  assert.ok(settingsSource.includes(".eq('user_id', scope.userId).eq('device_id', deviceId).is('revoked_at', null).limit(2)"));
   assert.ok(settingsSource.includes('const needsDriveRecoveryProof = initialQueue.some(operation =>'));
   assert.ok(settingsSource.includes('Restored POS snapshot changes are still held.'));
 });
