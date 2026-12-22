@@ -7,6 +7,8 @@ export interface PendingExitBackup {
   sha256: string;
   cloudPending: boolean;
   drivePending: boolean;
+  cloudShopId: string | null;
+  driveShopId: string | null;
 }
 
 export function isPendingExitBackup(value: unknown): value is PendingExitBackup {
@@ -25,7 +27,9 @@ export function isPendingExitBackup(value: unknown): value is PendingExitBackup 
     && typeof record.sha256 === 'string'
     && /^[a-f0-9]{64}$/i.test(record.sha256)
     && typeof record.cloudPending === 'boolean'
-    && typeof record.drivePending === 'boolean';
+    && typeof record.drivePending === 'boolean'
+    && (record.cloudShopId === null || (typeof record.cloudShopId === 'string' && record.cloudShopId.length > 0 && record.cloudShopId.length <= 128))
+    && (record.driveShopId === null || (typeof record.driveShopId === 'string' && record.driveShopId.length > 0 && record.driveShopId.length <= 128));
 }
 
 export function createPendingExitBackup(input: {
@@ -36,6 +40,8 @@ export function createPendingExitBackup(input: {
   sha256: string;
   cloudPending?: boolean;
   drivePending?: boolean;
+  cloudShopId?: string | null;
+  driveShopId?: string | null;
 }): PendingExitBackup {
   const record: PendingExitBackup = {
     version: 1,
@@ -46,6 +52,8 @@ export function createPendingExitBackup(input: {
     sha256: input.sha256,
     cloudPending: input.cloudPending ?? true,
     drivePending: input.drivePending ?? true,
+    cloudShopId: input.cloudShopId ?? null,
+    driveShopId: input.driveShopId ?? null,
   };
   if (!isPendingExitBackup(record)) {
     throw new Error('Offline exit backup receipt is invalid.');
@@ -65,3 +73,16 @@ export function markExitBackupDestinationComplete(
 export function isExitBackupFullyReconciled(pending: PendingExitBackup): boolean {
   return !pending.cloudPending && !pending.drivePending;
 }
+export function matchesPendingExitBackupShop(
+  pending: PendingExitBackup,
+  current: { cloudShopId: string | null; driveShopId: string | null },
+): boolean {
+  if (pending.cloudPending || pending.drivePending) {
+    if (!pending.cloudShopId || !current.cloudShopId || pending.cloudShopId !== current.cloudShopId) return false;
+  }
+  if (pending.drivePending) {
+    if (!pending.driveShopId || !current.driveShopId || pending.driveShopId !== current.driveShopId) return false;
+  }
+  return true;
+}
+
