@@ -347,8 +347,22 @@ tbody tr:nth-child(even){background:#f8fbfe}
           <button type="button" className="btn btn-soft" onClick={() => { setPreview(null); setPreviewReady(false); }}><X size={15} /> Close</button>
         </div>
         <div className="rounded-xl border border-line bg-slate-100 p-2"><iframe ref={previewFrame} title="Quotation print preview" srcDoc={preview.html} onLoad={() => {
-          const images = Array.from(previewFrame.current?.contentDocument?.images || []);
-          void Promise.all(images.map(image => image.decode().catch(() => undefined))).then(() => setPreviewReady(true));
+          const doc = previewFrame.current?.contentDocument;
+          const images = Array.from(doc?.images || []);
+          void Promise.all(images.map(async image => {
+            try {
+              await image.decode();
+            } catch {
+              // Keep the quotation printable if a previously saved logo is corrupt or unavailable.
+              const fallback = doc?.createElement('div');
+              if (!fallback) throw new Error('Could not prepare the quotation logo fallback.');
+              fallback.className = 'logo-fallback';
+              fallback.setAttribute('role', 'img');
+              fallback.setAttribute('aria-label', 'Shop logo unavailable');
+              fallback.textContent = image.alt.replace(/\\s+logo$/i, '').trim().slice(0, 2).toUpperCase() || 'NF';
+              image.replaceWith(fallback);
+            }
+          })).then(() => setPreviewReady(true)).catch(() => setPreviewReady(false));
         }} className="w-full h-[70vh] rounded-lg bg-white border border-line" /></div>
         <p className="text-xs text-faint text-center">Choose “Save as PDF” in the print dialog. Enable “Background graphics” for the full colour design and turn off “Headers and footers” for a clean page.</p>
       </div>}
