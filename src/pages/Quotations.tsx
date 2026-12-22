@@ -4,6 +4,7 @@ import { usePOS } from '../lib/store';
 import { Badge, Modal, Field, PageHeading, EmptyState, SearchInput } from '../components/ui';
 import { fmtDate, fmtRs, uid } from '../lib/utils';
 import type { Quotation, QuotationItem, QuoteStatus, Product } from '../lib/types';
+import { isValidReceiptLogoDataUrl } from '../lib/receiptBranding';
 
 const STATUS_TONE: Record<QuoteStatus, 'slate' | 'blue' | 'emerald' | 'rose' | 'amber' | 'violet'> = {
   draft: 'slate', sent: 'blue', accepted: 'emerald', rejected: 'rose', expired: 'amber', converted: 'violet',
@@ -32,13 +33,15 @@ function ProductCombobox({ value, products, onSelect, onFreeText }: {
   </div>;
 }
 export default function Quotations() {
-  const { user, logAudit, state, saveQuotations } = usePOS();
+  const { user, logAudit, state, saveQuotations, confirmSensitiveAdmin } = usePOS();
   const [q, setQ] = useState('');
   const [editing, setEditing] = useState<Quotation | null>(null);
   const [isNew, setIsNew] = useState(false);
   const [msg, setMsg] = useState('');
   const [preview, setPreview] = useState<{ quote: Quotation; html: string } | null>(null);
   const [previewReady, setPreviewReady] = useState(false);
+  const [previewError, setPreviewError] = useState('');
+  const [logoFallbackNotice, setLogoFallbackNotice] = useState('');
   const previewFrame = useRef<HTMLIFrameElement | null>(null);
 
   const quotes = state.quotations || [];
@@ -166,19 +169,127 @@ export default function Quotations() {
     window.location.hash = '#/pos';
   };
 
-  const printQuote = (quote: Quotation) => {
+  const printQuote = async (quote: Quotation, omitLogo = false): Promise<void> => {
+    setMsg('');
+    setLogoFallbackNotice(omitLogo ? 'Logo warning: the saved shop logo is invalid or could not display. Administrator approved printing this quotation without the logo.' : '');
     const s = state.settings;
     const title = s.invoiceTitle || 'QUOTATION';
     const subtitle = s.invoiceSubtitle || s.tagline || '';
     const terms = (s.invoiceTerms || '').split(/\r?\n/).map(x => x.trim()).filter(Boolean);
     const money = (n: number) => fmtRs(n);
     const rowsHtml = quote.items.map((it, i) => {
-      const lineTotal = Math.max(0, it.price * it.qty - (it.discount || 0));
-      return `<tr><td>${i + 1}</td><td>${esc(it.name)}</td><td class="num">${it.qty}</td><td class="num">${money(it.price)}</td><td class="num">${money(lineTotal)}</td></tr>`;
+      const lineDiscount = Math.max(0, it.discount || 0);
+      const lineTotal = Math.max(0, it.price * it.qty - lineDiscount);
+      return `<tr><td>${i + 1}</td><td>${esc(it.name)}</td><td class="num">${it.qty}</td><td class="num">${money(it.price)}</td><td class="num">${lineDiscount ? money(lineDiscount) : '—'}</td><td class="num">${money(lineTotal)}</td></tr>`;
     }).join('');
-    const html = `<!doctype html><html><head><title>${esc(quote.quoteNo)} - ${esc(title)}</title><style>@page{size:A4;margin:12mm}*{box-sizing:border-box}body{font-family:Arial,sans-serif;color:#111;margin:0;font-size:12px}.head{display:flex;justify-content:space-between;border-bottom:2px solid #111;padding-bottom:16px;margin-bottom:18px}.brand h1{margin:0;font-size:25px}.brand p{margin:5px 0 0;color:#555}.meta{text-align:right}.meta h2{margin:0 0 7px;font-size:21px}.customer{margin:14px 0 20px;display:flex;gap:12px}.box{border:1px solid #ddd;border-radius:6px;padding:10px;flex:1}.status{display:inline-block;margin-top:6px;padding:4px 8px;border:1px solid #ddd;border-radius:999px;font-size:10px;font-weight:700;text-transform:uppercase}table{width:100%;border-collapse:collapse}th{background:#f3f4f6;text-align:left}th,td{padding:8px;border-bottom:1px solid #ddd}.num{text-align:right}.totals{margin-left:auto;width:300px;margin-top:18px}.totals div{display:flex;justify-content:space-between;padding:4px 0}.grand{font-size:16px;font-weight:700;border-top:2px solid #111;margin-top:5px;padding-top:8px}.terms{margin-top:24px}.terms li{margin:4px 0}.foot{margin-top:35px;padding-top:12px;border-top:1px solid #ddd;text-align:center;color:#666;white-space:pre-line}@media print{button{display:none}}</style></head><body><div class="head"><div class="brand"><h1>${esc(s.shopName || 'Nexfix POS')}</h1><p>${esc(subtitle)}</p><p>${esc(s.address || '')}<br>${esc(s.phone || '')}${s.email ? ` · ${esc(s.email)}` : ''}</p></div><div class="meta"><h2>${esc(title)}</h2><div><b>No:</b> ${esc(quote.quoteNo)}</div><div><b>Date:</b> ${esc(fmtDate(quote.createdAt))}</div>${quote.validUntil ? `<div><b>Valid until:</b> ${esc(fmtDate(quote.validUntil))}</div>` : ''}</div></div><div class="customer"><div class="box"><b>Quotation For</b><br>${esc(quote.customerName)}${quote.customerPhone ? `<br>${esc(quote.customerPhone)}` : ''}</div><div class="box"><b>Status</b><br><span class="status">${esc(quote.status)}</span></div></div><table><thead><tr><th>#</th><th>Description</th><th class="num">Qty</th><th class="num">Unit price</th><th class="num">Amount</th></tr></thead><tbody>${rowsHtml}</tbody></table><div class="totals"><div><span>Subtotal</span><b>${money(quote.subtotal)}</b></div>${quote.discount ? `<div><span>Discount</span><b>- ${money(quote.discount)}</b></div>` : ''}${s.invoiceShowTax !== false ? `<div><span>${esc(s.invoiceTaxLabel || 'Tax')}</span><b>${money(quote.tax)}</b></div>` : ''}<div class="grand"><span>Total</span><span>${money(quote.total)}</span></div></div>${quote.notes ? `<div class="terms"><b>Notes / Terms for customer</b><p style="white-space:pre-line">${esc(quote.notes)}</p></div>` : ''}${terms.length ? `<div class="terms"><b>Terms & Conditions</b><ul>${terms.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>` : ''}<div class="foot">${esc(s.invoiceFooter || s.receiptFooter || 'Thank you!')}</div></body></html>`;
+    const configuredLogo = typeof s.receiptLogoDataUrl === 'string' ? s.receiptLogoDataUrl.trim() : '';
+    if (configuredLogo && !isValidReceiptLogoDataUrl(configuredLogo) && !omitLogo) {
+      setMsg('The saved shop logo is invalid. An administrator can approve printing this quotation without the logo.');
+      if (user?.role !== 'admin') return;
+      const approved = await confirmSensitiveAdmin('Print quotation without shop logo after logo error');
+      if (!approved) return;
+      return printQuote(quote, true);
+    }
+    const logoHtml = configuredLogo && !omitLogo && isValidReceiptLogoDataUrl(configuredLogo)
+      ? `<img class="shop-logo" src="${configuredLogo}" alt="${esc(s.shopName || 'Shop')} logo">`
+      : '';
+    const html = `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${esc(quote.quoteNo)} - ${esc(title)}</title>
+<style>
+@page{size:A4 portrait;margin:12mm}
+*{box-sizing:border-box}
+:root{color-scheme:light;--ink:#17324d;--muted:#64748b;--brand:#0b5fa5;--accent:#0f9f9a;--line:#d8e3ee;--soft:#eef5fb}
+html,body{margin:0;padding:0;background:#fff;color:var(--ink);font-family:Arial,Helvetica,sans-serif;font-size:11px;line-height:1.45;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.page{width:100%;margin:0 auto}
+.head{display:flex;align-items:center;justify-content:space-between;gap:16px;border-bottom:3px solid var(--brand);padding:0 0 14px;margin-bottom:16px}
+.brand-block{display:flex;align-items:center;gap:13px;min-width:0}
+.shop-logo{display:block;width:34mm;height:22mm;max-width:34mm;max-height:22mm;object-fit:contain;flex:0 0 auto;background:#fff;padding:1.5mm}
+.brand h1{margin:0;color:var(--ink);font-size:21px;line-height:1.15;font-weight:800;overflow-wrap:anywhere}
+.brand p{margin:4px 0 0;color:var(--muted);font-size:10px;overflow-wrap:anywhere}
+.meta{text-align:right;min-width:125px}
+.meta h2{margin:0 0 7px;color:var(--brand);font-size:19px;letter-spacing:.7px}
+.meta div{margin:2px 0;color:var(--muted)}
+.status{display:inline-block;margin-top:6px;padding:4px 9px;border-radius:999px;background:#e8f3fb;color:var(--brand);font-size:9px;font-weight:800;text-transform:uppercase;letter-spacing:.5px}
+.customer{margin:14px 0 18px;display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.box{border:1px solid var(--line);border-radius:7px;padding:10px 12px;background:#f8fbfe;min-width:0}
+.box-title{display:block;margin-bottom:5px;color:var(--brand);font-size:9px;font-weight:800;letter-spacing:.8px;text-transform:uppercase}
+table{width:100%;border-collapse:collapse;table-layout:fixed}
+thead{display:table-header-group}
+th{background:#e7f1fa;color:#164b75;text-align:left;font-size:9px;font-weight:800;letter-spacing:.35px;text-transform:uppercase}
+th,td{padding:8px 7px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+tbody tr{break-inside:avoid;page-break-inside:avoid}
+tbody tr:nth-child(even){background:#f8fbfe}
+.num{text-align:right;white-space:nowrap}
+.totals{margin:16px 0 0 auto;width:280px;max-width:100%;break-inside:avoid;page-break-inside:avoid}
+.totals div{display:flex;justify-content:space-between;gap:12px;padding:5px 8px;border-bottom:1px solid var(--line)}
+.totals .grand{margin-top:5px;padding:10px 9px;border:0;border-radius:6px;background:#e8f3fb;color:var(--brand);font-size:15px;font-weight:800}
+.terms{margin-top:20px;padding:11px 12px;border:1px solid var(--line);border-left:3px solid var(--accent);border-radius:5px;background:#fbfdff;break-inside:avoid;page-break-inside:avoid}
+.terms h3{margin:0 0 6px;color:var(--brand);font-size:10px;text-transform:uppercase;letter-spacing:.6px}
+.terms p{margin:4px 0;white-space:pre-line}
+.terms li{margin:4px 0}
+.foot{margin-top:24px;padding-top:10px;border-top:1px solid var(--line);text-align:center;color:var(--muted);white-space:pre-line;font-size:9px}
+@media print{html,body{background:#fff}thead{display:table-header-group}tr,.box,.terms,.totals{break-inside:avoid;page-break-inside:avoid}}
+</style>
+</head>
+<body>
+<div class="page">
+  <header class="head">
+    <div class="brand-block">
+      ${logoHtml}
+      <div class="brand">
+        <h1>${esc(s.shopName || 'Nexfix POS')}</h1>
+        ${subtitle ? `<p>${esc(subtitle)}</p>` : ''}
+        ${s.address ? `<p>${esc(s.address)}</p>` : ''}
+        ${s.phone || s.email ? `<p>${s.phone ? `Tel: ${esc(s.phone)}` : ''}${s.phone && s.email ? ' · ' : ''}${s.email ? esc(s.email) : ''}</p>` : ''}
+        ${s.taxRegistrationNo ? `<p>Tax Reg. No: ${esc(s.taxRegistrationNo)}</p>` : ''}
+      </div>
+    </div>
+    <div class="meta">
+      <h2>${esc(title)}</h2>
+      <div><b>No:</b> ${esc(quote.quoteNo)}</div>
+      <div><b>Date:</b> ${esc(fmtDate(quote.createdAt))}</div>
+      ${quote.validUntil ? `<div><b>Valid until:</b> ${esc(fmtDate(quote.validUntil))}</div>` : ''}
+      <span class="status">${esc(quote.status)}</span>
+    </div>
+  </header>
+  <section class="customer">
+    <div class="box"><span class="box-title">Quotation prepared for</span><b>${esc(quote.customerName)}</b>${quote.customerPhone ? `<div>${esc(quote.customerPhone)}</div>` : ''}</div>
+    <div class="box"><span class="box-title">Quotation reference</span><b>${esc(quote.quoteNo)}</b><div>Prepared by: ${esc(quote.by || 'Staff')}</div></div>
+  </section>
+  <table>
+    <thead><tr><th style="width:6%">#</th><th style="width:37%">Description</th><th class="num" style="width:9%">Qty</th><th class="num" style="width:16%">Unit price</th><th class="num" style="width:15%">Discount</th><th class="num" style="width:17%">Amount</th></tr></thead>
+    <tbody>${rowsHtml}</tbody>
+  </table>
+  <section class="totals">
+    <div><span>Subtotal</span><b>${money(quote.subtotal)}</b></div>
+    ${quote.discount ? `<div><span>Overall discount</span><b>- ${money(quote.discount)}</b></div>` : ''}
+    ${s.invoiceShowTax !== false ? `<div><span>${esc(s.invoiceTaxLabel || 'Tax')}</span><b>${money(quote.tax)}</b></div>` : ''}
+    <div class="grand"><span>GRAND TOTAL</span><span>${money(quote.total)}</span></div>
+  </section>
+  ${quote.notes ? `<section class="terms"><h3>Notes / Terms for customer</h3><p>${esc(quote.notes)}</p></section>` : ''}
+  ${terms.length ? `<section class="terms"><h3>Terms &amp; Conditions</h3><ul>${terms.map(x => `<li>${esc(x)}</li>`).join('')}</ul></section>` : ''}
+  <footer class="foot">${esc(s.invoiceFooter || s.receiptFooter || 'Thank you!')}</footer>
+</div>
+</body>
+</html>`;
     setPreviewReady(false);
+    setPreviewError('');
     setPreview({ quote, html });
+  };
+
+  const printQuoteWithoutLogo = async () => {
+    if (!preview) return;
+    const approved = await confirmSensitiveAdmin('Print quotation without shop logo after logo display error');
+    if (!approved) return;
+    const quote = preview.quote;
+    setPreview(null);
+    setPreviewReady(false);
+    setPreviewError('');
+    await printQuote(quote, true);
   };
 
   return <div className="space-y-4">
@@ -251,15 +362,25 @@ export default function Quotations() {
         </div>
       </div>}
     </Modal>
-    <Modal open={!!preview} onClose={() => { setPreview(null); setPreviewReady(false); }} title={preview ? "Quotation " + preview.quote.quoteNo : "Print preview"} sub="Preview the A4 quotation before printing or saving as PDF" wide>
+    <Modal open={!!preview} onClose={() => { setPreview(null); setPreviewReady(false); setPreviewError(''); setLogoFallbackNotice(''); }} title={preview ? "Quotation " + preview.quote.quoteNo : "Print preview"} sub="Preview the A4 quotation before printing or saving as PDF" wide>
       {preview && <div className="space-y-3">
+        {logoFallbackNotice && <p role="status" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">{logoFallbackNotice}</p>}
         <div className="flex justify-end gap-2">
-          <button type="button" className="btn btn-primary" onClick={() => previewFrame.current?.contentWindow?.print()} disabled={!previewReady}><Printer size={15} /> Print</button>
-          <button type="button" className="btn btn-soft" onClick={() => previewFrame.current?.contentWindow?.print()} disabled={!previewReady}><Printer size={15} /> Download PDF</button>
-          <button type="button" className="btn btn-soft" onClick={() => { setPreview(null); setPreviewReady(false); }}><X size={15} /> Close</button>
+          <button type="button" className="btn btn-primary" onClick={() => previewFrame.current?.contentWindow?.print()} disabled={!previewReady || !!previewError}><Printer size={15} /> Print</button>
+          <button type="button" className="btn btn-soft" onClick={() => previewFrame.current?.contentWindow?.print()} disabled={!previewReady || !!previewError}><Printer size={15} /> Save as PDF</button>
+          <button type="button" className="btn btn-soft" onClick={() => { setPreview(null); setPreviewReady(false); setPreviewError(''); }}><X size={15} /> Close</button>
         </div>
-        <div className="rounded-xl border border-line bg-slate-100 p-2"><iframe ref={previewFrame} title="Quotation print preview" srcDoc={preview.html} onLoad={() => setPreviewReady(true)} className="w-full h-[70vh] rounded-lg bg-white border border-line" /></div>
-        <p className="text-xs text-faint text-center">Use the browser print dialog and choose “Save as PDF” to download a PDF copy. For a clean PDF, uncheck “Headers and footers” in the print dialog.</p>
+        <div className="rounded-xl border border-line bg-slate-100 p-2"><iframe ref={previewFrame} title="Quotation print preview" srcDoc={preview.html} onLoad={() => {
+          const doc = previewFrame.current?.contentDocument;
+          const images = Array.from(doc?.images || []);
+          setPreviewError('');
+          void Promise.all(images.map(image => image.decode())).then(() => setPreviewReady(true)).catch(() => {
+            setPreviewReady(false);
+            setPreviewError('The shop logo could not be displayed. Re-upload it in Settings, or ask an administrator to print without the logo.');
+          });
+        }} className="w-full h-[70vh] rounded-lg bg-white border border-line" /></div>
+        {previewError && <div className="space-y-2"><p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">{previewError}</p>{user?.role === 'admin' && <button type="button" className="btn btn-soft w-full" onClick={() => void printQuoteWithoutLogo()}>Print Without Logo (Admin approval)</button>}</div>}
+        <p className="text-xs text-faint text-center">Choose “Save as PDF” in the print dialog. Enable “Background graphics” for the full colour design and turn off “Headers and footers” for a clean page.</p>
       </div>}
     </Modal>
   </div>;
