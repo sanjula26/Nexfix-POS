@@ -995,7 +995,7 @@ export default function Settings() {
       || Number(snapshot.data.revision) < markerValue.revision) {
       return { ok: false, error: 'The verified Cloud snapshot revision is missing or older than the Drive recovery proof.' };
     }
-    return { ok: true, ...scope, deviceId, marker: markerValue };
+    return { ok: true, shopId: scope.shopId, userId: scope.userId, deviceId, marker: markerValue };
   };
 
   const approveRecoveredQueueOperation = async (operation: Awaited<ReturnType<typeof idbListQueue>>[number]) => {
