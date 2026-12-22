@@ -9,7 +9,7 @@ import { Modal, Field, PageHeading, Badge, Toggle } from '../components/ui';
 import {
   isGoogleSyncEnabled, getGoogleScriptUrl, fetchLatestGoogleBackup, getLocalShopId, getDriveShopId, resolveDriveShopId, setExistingDriveShopId as saveExistingDriveShopId, adoptBackupShopId, syncShopMetadataToGoogleDrive,
 } from '../lib/driveSync';
-import { clearRecoveryKey, decryptBackupEnvelope, getBackupSecurityMessage, getRecoveryKey, hasRecoveryKey, isEncryptedBackupEnvelope, setRecoveryKey, sha256Hex } from '../lib/backupCrypto';
+import { clearRecoveryKey, decryptBackupEnvelope, getBackupSecurityMessage, getRecoveryKey, hasRecoveryKey, hasExportedRecoveryKey, markRecoveryKeyExported, isEncryptedBackupEnvelope, setRecoveryKey, sha256Hex } from '../lib/backupCrypto';
 import { applyBackupRestore } from '../lib/restore';
 import { downloadBackup, validateBackup } from '../lib/backup';
 import { saveVerifiedDesktopFile } from '../lib/desktopFile';
@@ -862,7 +862,13 @@ export default function Settings() {
         rollbackImportedRecoveryKey(error);
       }
 
-      if (importedRecoveryKey) setRecoveryKeyReady(true);
+      if (importedRecoveryKey) {
+        setRecoveryKeyReady(true);
+        // The imported key came from the selected Recovery Key file. Remember
+        // that this shop's key file was supplied, but never block a valid restore
+        // if the optional local marker cannot be written.
+        markRecoveryKeyExported(importedRecoveryKeyScope);
+      }
 
       // Bind a recovered PC to the imported shop only after the restore has
       // been fully validated, decrypted, persisted, and checkpoint-cleared.
@@ -1043,12 +1049,14 @@ export default function Settings() {
         setRecoveryScope(scope);
         setRecoveryScopeReady(true);
       }
+      const exported = markRecoveryKeyExported(scope);
       setRecoveryKeyReady(true);
-      setRecoveryKeyMsg(
-        idMatch?.[1]
-          ? 'Shop Backup ID + Recovery Key imported once. Future automatic and manual Google backups will reuse them without another paste.'
-          : 'Existing Recovery Key imported for this shop. Future automatic and manual Google backups will reuse it without another paste.',
-      );
+      const importedMessage = idMatch?.[1]
+        ? 'Shop Backup ID + Recovery Key imported once. Future automatic and manual Google backups will reuse them without another paste.'
+        : 'Existing Recovery Key imported for this shop. Future automatic and manual Google backups will reuse it without another paste.';
+      setRecoveryKeyMsg(exported.ok
+        ? importedMessage
+        : importedMessage + ' ' + (exported.error || 'Export status could not be recorded; export RECOVERY_KEY.txt again before Safe Exit.'));
       setGMsg('');
     } catch (error) {
       setRecoveryKeyMsg(error instanceof Error ? error.message : 'Could not import the Recovery Key.');
@@ -1516,14 +1524,19 @@ export default function Settings() {
                   '',
                 ].join('\n');
                 const saved = await saveVerifiedDesktopFile('RECOVERY_KEY.txt', content, 'recovery-key');
-                setRecoveryKeyMsg(saved.ok && saved.verified
-                  ? 'RECOVERY_KEY.txt saved and verified. Store it separately from the encrypted backup.'
-                  : (saved.error || 'Recovery Key file was not saved.'));
+                if (saved.ok && saved.verified) {
+                  const marker = markRecoveryKeyExported(recoveryScope);
+                  setRecoveryKeyMsg(marker.ok
+                    ? 'RECOVERY_KEY.txt saved and verified. Store it separately from the encrypted backup.'
+                    : (marker.error || 'Could not record the verified Recovery Key export.'));
+                } else {
+                  setRecoveryKeyMsg(saved.error || 'Recovery Key file was not saved.');
+                }
               }}><Download size={14} /> Export RECOVERY_KEY.txt</button>
               <p className="text-[11px] text-faint mt-2">If Backup now says “Recovery Key mismatch”, import the original RECOVERY_KEY.txt from this shop instead of generating a new key.</p>
             </div>
             {recoveryKeyMsg && <p className={`text-[12px] font-medium mt-3 ${/failed|could not|cancelled|error|mismatch|not saved/i.test(recoveryKeyMsg) ? 'text-rose-500' : 'text-emerald-500'}`}>{recoveryKeyMsg}</p>}
-            <p className="text-[11px] text-faint mt-3">{recoveryKeyReady ? 'Encrypted backups are ready for this shop on this device.' : 'The Recovery Key will be generated automatically when the first encrypted backup is created.'}</p>
+            <p className="text-[11px] text-faint mt-3">{recoveryKeyReady ? (hasExportedRecoveryKey(recoveryScope) ? 'RECOVERY_KEY.txt was exported and verified on this PC. Keep the external copy safe and separate from encrypted backups.' : 'The Recovery Key exists on this PC but has not been exported yet. Export RECOVERY_KEY.txt before moving or reinstalling Windows.') : 'For a new shop, create the first encrypted backup in Settings to generate a Recovery Key, then export RECOVERY_KEY.txt. If this shop already has backups, import its original RECOVERY_KEY.txt instead; do not generate a replacement key.'}</p>
           </div>
 
           <div className="card p-6 border border-violet-500/20">

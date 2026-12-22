@@ -8,11 +8,11 @@ import type { QueueOp } from './db';
 import { idbAvailable, idbGetMeta, idbListQueue, idbSaveRecoverySnapshot, idbSetMeta } from './db';
 import { getPendingBusinessQueueOperations } from './backupQueueGuard';
 import { dkey } from './utils';
-import { encryptBackupState } from './backupCrypto';
+import { encryptBackupState, hasRecoveryKey, sha256Hex } from './backupCrypto';
 import { saveVerifiedDesktopFile } from './desktopFile';
-import { backupStateToGoogle, getGoogleScriptUrl, getLocalShopId, isGoogleSyncEnabled } from './driveSync';
+import { backupStateToGoogle, getGoogleScriptUrl, getLocalShopId, hasExplicitDriveShopRecoveryOverride, isGoogleSyncEnabled } from './driveSync';
 import { validateBackup, type BackupEnvelope } from './backupValidation';
-import { isAutomaticBackupDue } from './backupSchedule';
+import { getAutoBackupRetryMarker, isAutomaticBackupDue, shouldRefuseMissingRecoveryKey } from './backupSchedule';
 export { parseBackup, validateBackup, validateBackupForRestore, type BackupEnvelope } from './backupValidation';
 
 export function buildBackupFilename(prefix = 'nexfix-backup'): string {
@@ -23,7 +23,25 @@ export function buildBackupFilename(prefix = 'nexfix-backup'): string {
 
 export interface BackupOptions { download?: boolean; cloud?: boolean; recoveryQueue?: readonly QueueOp[]; }
 
-export interface BackupResult { local: boolean; cloud: boolean; verified?: boolean; size?: number; sha256?: string; pendingQueueCount?: number; warning?: string; error?: string; }
+export interface BackupResult { local: boolean; cloud: boolean; verified?: boolean; size?: number; sha256?: string; pendingQueueCount?: number; queueSha256?: string; warning?: string; error?: string; }
+
+export async function markAutoBackupPendingForRetry(reason?: string): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const meta = await idbGetMeta();
+    const retryMarker = getAutoBackupRetryMarker(meta.pendingAutoBackupAt, new Date().toISOString());
+    await idbSetMeta({
+      ...(reason ? { lastCloudBackupError: reason } : {}),
+      pendingAutoBackupAt: retryMarker,
+    });
+    const verifiedMeta = await idbGetMeta();
+    if (verifiedMeta.pendingAutoBackupAt !== retryMarker) {
+      return { ok: false, error: 'The Drive retry marker could not be verified in local storage. Use Settings > Backup now after reopening.' };
+    }
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : 'Could not persist the Drive retry marker.' };
+  }
+}
 
 function pendingCloudOperationMessage(count: number): string {
   return `Google Drive backup is waiting for ${count} pending Cloud operation(s). Keep this PC online and run Sync; the backup will retry after those operations are confirmed.`;
@@ -33,11 +51,25 @@ export async function downloadBackup(state: POSState, kind: 'manual' | 'auto' = 
   // Automatic/reconnect backups are cloud-only. A local JSON file is an explicit manual action.
   const wantDownload = kind === 'manual' && options.download !== false;
   const wantCloud = options.cloud !== false && isGoogleSyncEnabled();
+  const shopIdAtStart = getLocalShopId();
+  const metaAtStart = await idbGetMeta();
+  if (shopIdAtStart && shouldRefuseMissingRecoveryKey(
+    hasRecoveryKey(shopIdAtStart),
+    hasExplicitDriveShopRecoveryOverride(),
+    Boolean(metaAtStart.lastManualBackupAt || metaAtStart.lastAutoBackupAt || metaAtStart.lastCloudBackupAt),
+  )) {
+    return {
+      local: false,
+      cloud: false,
+      error: 'This shop already has a recovery identity or backup history, but this PC has no matching Recovery Key. Import the original RECOVERY_KEY.txt. Refusing to generate a replacement key that cannot decrypt older backups.',
+    };
+  }
   let local = false;
   let cloud = false;
   let errorMessage: string | undefined;
   let warning: string | undefined;
   let pendingQueueCount = 0;
+  let queueSha256: string | undefined;
   const exportedAt = new Date().toISOString();
   const payload: BackupEnvelope = { _meta: { app: 'Nexfix POS', version: 2, exportedAt, kind }, state };
   let verified = false;
@@ -55,6 +87,7 @@ export async function downloadBackup(state: POSState, kind: 'manual' | 'auto' = 
       const queuePayloadBytes = pendingQueue.reduce((total, operation) => total + queueEncoder.encode(JSON.stringify(operation)).byteLength, 0);
       if (queuePayloadBytes > 64 * 1024 * 1024) throw new Error('Pending offline queue is too large for one manual recovery file. Sync or review the queue first.');
       pendingQueueCount = pendingQueue.length;
+      queueSha256 = await sha256Hex(JSON.stringify(pendingQueue));
       const recoveryPackage: BackupEnvelope = {
         ...payload,
         _recovery: { version: 1, queue: [...pendingQueue] },
@@ -147,9 +180,11 @@ export async function downloadBackup(state: POSState, kind: 'manual' | 'auto' = 
         autoBackupFailureCount: 0,
       });
     } else if (errorMessage) {
-      // Never advance lastAutoBackupAt on a failed cloud upload. The scheduler
-      // owns retry timing and will keep the pending marker alive.
-      await idbSetMeta({ lastCloudBackupError: errorMessage });
+      // Never advance lastAutoBackupAt on a failed cloud upload. Persist a
+      // retry marker even when this upload was initiated by Safe Exit rather
+      // than by the scheduler; the next launch/reconnect must retry Drive.
+      const retry = await markAutoBackupPendingForRetry(errorMessage);
+      if (!retry.ok) errorMessage += ' ' + (retry.error || 'The Drive retry marker could not be verified locally.');
     }
   } else if (successful) {
     const now = new Date().toISOString();
@@ -157,10 +192,16 @@ export async function downloadBackup(state: POSState, kind: 'manual' | 'auto' = 
     await idbSetMeta({
       lastManualBackupAt: now,
       backupCount: (meta.backupCount || 0) + 1,
-      ...(cloud ? { lastCloudBackupAt: now, lastCloudBackupError: undefined } : (errorMessage ? { lastCloudBackupError: errorMessage } : {})),
+      ...(cloud ? {
+        lastCloudBackupAt: now,
+        lastCloudBackupError: undefined,
+        pendingAutoBackupAt: undefined,
+        nextAutoBackupRetryAt: undefined,
+        autoBackupFailureCount: 0,
+      } : (errorMessage ? { lastCloudBackupError: errorMessage } : {})),
     });
   }
-  return { local, cloud, ...(verified ? { verified, size, sha256 } : {}), ...(pendingQueueCount ? { pendingQueueCount } : {}), ...(warning ? { warning } : {}), ...(errorMessage ? { error: errorMessage } : {}) };
+  return { local, cloud, ...(verified ? { verified, size, sha256 } : {}), ...(pendingQueueCount ? { pendingQueueCount } : {}), ...(queueSha256 ? { queueSha256 } : {}), ...(warning ? { warning } : {}), ...(errorMessage ? { error: errorMessage } : {}) };
 }
 
 type GoogleBackupReason = 'settings' | 'sale' | 'interval' | 'manual';
