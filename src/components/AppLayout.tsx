@@ -28,7 +28,7 @@ import {
   isExitBackupFullyReconciled,
   isPendingExitBackup,
   markExitBackupDestinationComplete,
-  matchesPendingExitBackupShop,
+  matchesPendingExitBackupDestinationShop,
   type PendingExitBackup,
 } from '../lib/offlineExitBackup';
 
@@ -830,30 +830,38 @@ export default function AppLayout() {
           return;
         }
         let pending = stored;
-        if (!matchesPendingExitBackupShop(pending, {
+        const currentShopIds = {
           cloudShopId: getCloudShopId() || null,
           driveShopId: getDriveShopId() || getLocalShopId() || null,
-        })) return;
+        };
         setPendingExitBackup(pending);
         setPendingExitBackupInvalid(false);
-        if (pending.cloudPending || pending.drivePending) {
-          const snapshot = await flushLocalPersistence();
-          if (!snapshot) return;
-          await flushCloudSyncForExit(snapshot);
-          if (pending.cloudPending) {
+        // Cloud and Drive are separate destinations. A missing or changed Cloud
+        // binding must not prevent a correctly bound Drive retry (and vice versa).
+        if (pending.cloudPending && matchesPendingExitBackupDestinationShop(pending, 'cloud', currentShopIds)) {
+          try {
+            const snapshot = await flushLocalPersistence();
+            if (!snapshot) throw new Error('Latest POS snapshot is unavailable for Cloud retry.');
+            await flushCloudSyncForExit(snapshot);
             pending = markExitBackupDestinationComplete(pending, 'cloud');
             if (!(await idbPutMetaValue('pending_exit_backup', pending))) return;
             setPendingExitBackup(pending);
+          } catch {
+            // Keep Cloud pending, but still attempt the independently scoped Drive destination.
           }
         }
-        if (pending.drivePending) {
-          const snapshot = await flushLocalPersistence();
-          if (!snapshot) return;
-          const drive = await downloadBackup(snapshot, 'auto', { download: false, cloud: true });
-          if (!drive.cloud) return;
-          pending = markExitBackupDestinationComplete(pending, 'drive');
-          if (!(await idbPutMetaValue('pending_exit_backup', pending))) return;
-          setPendingExitBackup(pending);
+        if (pending.drivePending && matchesPendingExitBackupDestinationShop(pending, 'drive', currentShopIds)) {
+          try {
+            const snapshot = await flushLocalPersistence();
+            if (!snapshot) throw new Error('Latest POS snapshot is unavailable for Drive retry.');
+            const drive = await downloadBackup(snapshot, 'auto', { download: false, cloud: true });
+            if (!drive.cloud) throw new Error(drive.error || 'Google Drive backup is still pending.');
+            pending = markExitBackupDestinationComplete(pending, 'drive');
+            if (!(await idbPutMetaValue('pending_exit_backup', pending))) return;
+            setPendingExitBackup(pending);
+          } catch {
+            // Keep Drive pending until its own confirmed upload succeeds.
+          }
         }
         if (isExitBackupFullyReconciled(pending)) {
           await idbDeleteMetaValue('pending_exit_backup');
