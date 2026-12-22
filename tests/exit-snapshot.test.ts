@@ -64,7 +64,7 @@ test('offline Exit requires Admin confirmation, verified encrypted backup, verif
     () => order.push('lock-input'),
   );
   assert.equal(result, snapshot);
-  assert.deepEqual(order, ['admin', 'lock-input', 'snapshot', 'backup', 'recovery-key', 'snapshot', 'confirm-exit']);
+  assert.deepEqual(order, ['admin', 'lock-input', 'snapshot', 'backup', 'recovery-key', 'snapshot', 'confirm-exit', 'snapshot']);
 });
 
 test('offline Exit stops before creating files when Admin confirmation is cancelled', async () => {
@@ -154,10 +154,11 @@ test('offline Exit refuses to close when the durable pending queue changes after
 
 
 test('offline Exit rechecks the queue after the final confirmation dialog', async () => {
+  const stable = { revision: 1 };
   let verifications = 0;
   await assert.rejects(
     saveVerifiedLocalExitRecovery(
-      async () => ({ revision: 1 }),
+      async () => stable,
       async () => ({
         local: true,
         verified: true,
