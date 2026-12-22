@@ -1,35 +1,30 @@
-# Google Apps Script API Key — Legacy Note
+# Google Apps Script transport API key — current configuration
 
-The Nexfix POS Google backup integration no longer uses a client API key.
+The current Nexfix POS Google Drive backup integration **does use a shared transport API-key value**. Older notes that say no API key is used are obsolete.
 
-The current production path is:
+## Exact configuration names
 
-```text
-Nexfix POS
-   |
-   v
-Google Apps Script Web App
-   |
-   v
-Dedicated Nexfix POS Backup Google Drive folder
-```
+- Apps Script **Script Property**: `NEXFIX_BACKUP_API_KEY`
+- POS build-time environment variable: `VITE_GOOGLE_BACKUP_API_KEY`
+- Current Apps Script version in GitHub `main`: **3.3.5**
+- Current POS version gate in `src/lib/driveSync.ts`: **3.3.5**
 
-## Current configuration
+The Script Property and the value supplied to the POS build must match. Do not create the legacy names `NEXFIX_API_KEY` or `VITE_GOOGLE_SCRIPT_API_KEY`; the current code does not read those names.
 
-- Do **not** create `NEXFIX_API_KEY` for the current `google-apps-script/Code.gs`.
-- Do **not** configure `VITE_GOOGLE_SCRIPT_API_KEY`; the current client does not use it.
-- Configure the Apps Script Web App to execute as the owner/operator so it can write to the dedicated Drive folder.
-- Configure the master folder through `ROOT_BACKUP_FOLDER_ID` when desired; the repository also contains the supplied master folder ID as its default.
-- In Nexfix POS Settings, use the deployed HTTPS `/macros/s/.../exec` URL.
+## Important security limitation
 
-## Security model
+The shared value is a **transport gate, not a true secret**. It is embedded in the released desktop application's client bundle and can be extracted by someone with access to the installed application. It must not be treated as POS login, Cloud shop membership, shop authorization, or a replacement for Supabase Row Level Security.
 
-The browser cannot safely keep a secret API key, so adding a frontend key would not create a private API boundary. The current direct endpoint instead isolates backup storage by deterministic `shopId` partitions and requires `shopId` plus `requestId` for backup operations.
+The Apps Script stores the server-side copy in Script Properties. Backup requests also validate the shop ID, request identity and Recovery-Key-derived shop proof, and Drive files are partitioned by stable shop identity. These controls are separate; do not publish the key value or put it in chat, Notion, screenshots, source code, or customer-facing documentation.
 
-Because a Web App that is reachable by the browser may be publicly callable, this should not be treated as a replacement for POS authentication or Supabase RLS. Do not place service-account keys, private OAuth secrets, or other private credentials in the frontend.
+The `ping` action is a public version/liveness response only. Protected backup operations and authenticated diagnostics require the matching transport value. The Apps Script Web App must be reachable by the POS browser and is deployed to execute as the Drive owner/operator.
+
+## Rotation / release coordination
+
+Changing only the Script Property will cause an already-released POS build with the old embedded value to fail the API-key check. Coordinate any rotation with a new POS build that contains the matching build-time value, then verify the new build and live Apps Script together. Do not share the actual value while coordinating the change.
 
 ## Restore safety
 
-Google restore is destructive to the current local dataset. The POS requires explicit admin confirmation and creates a local safety checkpoint before applying the validated cloud snapshot. Cloud restore is not a multi-PC merge operation.
+Google Drive restore replaces the local POS dataset after Admin confirmation and validation. The application creates a local safety checkpoint before applying the snapshot and preserves local authentication/security data. It is not a multi-PC merge operation.
 
-This file is retained only to prevent older API-key setup instructions from being mistaken for the current configuration. The authoritative guide is `google-apps-script/README.md`.
+For deployment steps and the live acceptance checklist, see `google-apps-script/README.md` and `docs/google-apps-script.md`.

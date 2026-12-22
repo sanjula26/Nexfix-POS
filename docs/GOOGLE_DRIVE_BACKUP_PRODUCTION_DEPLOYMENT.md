@@ -1,75 +1,55 @@
 # Nexfix POS Google Drive Backup — Production Deployment
 
-## Production contract
+## Current production contract
 
-- Client expected Apps Script version: **3.3.2**
-- Source of truth: `google-apps-script/Code.gs`
-- Documentation copy: `docs/GoogleAppsScript_Code.gs`
-- Production web-app URL must remain the centrally managed `script.google.com/macros/s/.../exec` URL already embedded in `src/lib/driveSync.ts`.
+- GitHub `main` Apps Script source: `google-apps-script/Code.gs`
+- Current server version: **3.3.5**
+- Current POS client version gate: **3.3.5**
+- Documentation mirror: `docs/GoogleAppsScript_Code.gs` (must remain byte-for-byte identical to the deployment source)
+- Production endpoint: centrally configured HTTPS `script.google.com/macros/s/.../exec` URL in `src/lib/driveSync.ts`
 - Master Drive root: `1CQZ746hm3pTKOOx2BDVj3NEmTj82yEeK`
-- Script Property: `NEXFIX_BACKUP_API_KEY`
-- Optional Script Property: `ROOT_BACKUP_FOLDER_ID` (if present it must point to the same master root)
-- Web app execution: **Me**
-- Keep the existing web-app access setting used by the production POS.
+- Required Script Property: `NEXFIX_BACKUP_API_KEY`
+- Optional Script Property: `ROOT_BACKUP_FOLDER_ID` (if set, it must point to the intended master root)
+- POS build-time variable: `VITE_GOOGLE_BACKUP_API_KEY` (must match the Script Property value)
+- Web app execution: **Execute as: Me**
+- Access: retain a setting that allows the released POS browser to reach the Web App.
+
+The shared transport value is embedded in the desktop client bundle. It is not a true secret and is not POS authentication. Do not put its value in documentation, chat, Notion, screenshots or source code.
 
 ## Required deployment after Code.gs changes
 
-1. Open the Google Apps Script project used by the production web-app URL.
-2. Replace `Code.gs` with the current repository `google-apps-script/Code.gs`.
+1. Open the Google Apps Script project associated with the production Web App URL.
+2. Replace `Code.gs` with the current repository file `google-apps-script/Code.gs`.
 3. Save the project.
 4. Open **Deploy → Manage deployments**.
-5. Edit the existing Web app deployment.
-6. Select **New version** for the deployment version.
-7. Keep **Execute as: Me**.
-8. Keep the existing production access setting.
-9. Deploy/update the deployment.
-10. Confirm the deployment keeps the same `/exec` URL.
-11. Open **Project Settings → Script properties** and confirm:
-    - `NEXFIX_BACKUP_API_KEY` exactly matches the production build secret.
-    - `ROOT_BACKUP_FOLDER_ID` is either absent (the source default is the production root) or equals `1CQZ746hm3pTKOOx2BDVj3NEmTj82yEeK`.
+5. Edit the existing Web App deployment and select **New version**.
+6. Keep **Execute as: Me** and the existing access setting that lets the POS reach the Web App.
+7. Deploy/update the deployment and confirm the existing production `/exec` URL remains the same.
+8. In **Project Settings → Script properties**, confirm `NEXFIX_BACKUP_API_KEY` matches the value used to build the released POS and that `ROOT_BACKUP_FOLDER_ID` is absent or points to the intended master root.
 
-## Version check
+Editing GitHub or saving the Apps Script editor does not update an already deployed Web App. A new deployment version is required.
 
-Open the production `/exec?action=ping` endpoint. The response must report:
+## Version and diagnostics checks
 
-`version: "3.3.2"`
+1. Open the production `/exec?action=ping` endpoint. It must return `version: "3.3.5"`. This public ping confirms version/liveness only.
+2. In the released POS, run the authenticated Google Drive backup diagnostics by starting a manual backup.
+3. Diagnostics must accept the shared transport value and confirm that the Apps Script execution account can access the master Drive folder.
+4. For an existing shop, the Recovery-Key-derived shop proof must match its stored shop authorization. A never-initialized test shop may report `not_initialized` before its first backup.
 
-If it reports **3.2.0** (or 3.0.1), the old deployment is still active and must be updated to a new Apps Script deployment version.
+If the Script Property value changes, an already-installed POS build containing the old value will fail the API-key check. Coordinate a new POS build/release with the matching build-time value; do not rotate only one side.
 
-## Backup success contract
+## Backup and restore acceptance
 
-A successful Drive write is authoritative. The client now checks:
+Use disposable data and two separate test shops before relying on this integration for live customer data:
 
-1. exact `verifyBackup` using shop ID + backup ID + day key + exportedAt;
-2. Drive-only `verifyRecentBackup` using the same shop/day/time window;
-3. status records;
-4. latest-backup fallback.
+1. Create a manual backup and confirm the exact committed artifact appears under the correct shop folder.
+2. Run the automatic backup flow twice on the same local date and confirm the stable shop/day automatic artifact is updated/reused as designed, not duplicated as a second daily restore point.
+3. Restore the latest snapshot into a disposable Windows profile and verify the expected POS data is present.
+4. Verify local login/security state is preserved.
+5. Attempt to access or restore the other shop's backup and confirm the identity check rejects it.
+6. Test offline Safe Exit, encrypted local recovery-file read-back/restore, and independent Cloud/Drive retry.
+7. Record actual app version, Windows version, test shop IDs (never Recovery Keys), and outcomes.
 
-Therefore a lost/late status poll must not turn an already committed `NEXFIX_*.json` or encrypted multipart manifest into a false failure.
+A green GitHub Actions run or successful R2 installer publication does not prove that the live Apps Script deployment, Google Drive upload, restore, or physical Windows Safe Exit works end to end.
 
-## Shop-folder rename contract
-
-After an accepted backup, the Apps Script sets the shop folder to:
-
-`Shop_<partition24> - <sanitizedShopName>`
-
-The rename is performed only after the backup artifact has passed freshness/integrity checks. The same successful operation updates `shop.json`, `SHOP_INFO.txt`, and recovery metadata with the current shop name and Apps Script version.
-
-## Already-installed POS verification
-
-After deploying Apps Script 3.3.2, an already-installed POS does not need a new EXE solely because of the Apps Script change **if that installed build already contains the current driveSync.ts code**.
-
-In the POS:
-
-1. Go to **Settings → Data & Backup**.
-2. Confirm the shop is online.
-3. Click **Backup now to Google Drive**.
-4. Confirm the UI says **Google Drive backup completed successfully.**
-5. In Drive, open the shop folder and confirm a new `NEXFIX_<partition>_<day>.json` or `.manifest.json` exists.
-6. Confirm Settings shows a new **Last cloud** timestamp and no **Last cloud error**.
-7. Change the POS shop name.
-8. Run another manual backup.
-9. Confirm the same partition folder is renamed to `Shop_<partition> - <newName>`.
-10. Confirm `shop.json` and `SHOP_INFO.txt` contain the new name and version 3.3.2.
-
-If the installed EXE predates the current `driveSync.ts` verification logic, build/install the current POS release after the Apps Script deployment. The Apps Script redeploy is mandatory for the new server-side `verifyRecentBackup` action.
+For full implementation details, see `google-apps-script/README.md` and `docs/google-apps-script.md`.
