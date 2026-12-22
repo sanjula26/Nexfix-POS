@@ -222,7 +222,7 @@ export default function ReceiptModal({ sale, preferredWhatsAppPhone, onClose, on
     </div>
     <p className="text-[11px] text-sub mt-2">WhatsApp bill image opens the device share sheet (choose WhatsApp). WhatsApp text receipt opens a pre-filled text message.</p>
     {logoError && <div className="mt-2 space-y-2"><p className="text-xs text-rose-600" role="alert">{logoError}</p>{user?.role==='admin' && <button type="button" className="btn btn-soft w-full" disabled={sharePreparing} onClick={()=>void allowPrintWithoutLogo()}>Print / Share Without Logo (Admin approval)</button>}</div>}
-    {printWithoutLogo && <p className="text-xs text-amber-700 mt-2" role="status">Administrator approved: this receipt will print and share without the shop logo.</p>}
+    {printWithoutLogo && <p className="text-xs text-amber-700 mt-2" role="status">Logo warning: the saved shop logo is invalid or could not load. Administrator approved printing and sharing this receipt without the logo.</p>}
     {!logoError&&shareMessage && <p className="text-xs text-sub mt-2" role="status">{shareMessage}</p>}
   </Modal>
   <Modal open={whatsappOpen} onClose={()=>setWhatsappOpen(false)} title="Send bill via WhatsApp" sub={sale.billNo}>
