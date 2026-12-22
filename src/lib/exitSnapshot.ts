@@ -50,6 +50,7 @@ export interface VerifiedLocalBackupResult {
   verified?: boolean;
   ok?: boolean;
   error?: string;
+  verify?: () => Promise<boolean>;
 }
 
 /**
@@ -83,6 +84,10 @@ export async function saveVerifiedLocalExitRecovery<T extends object>(
   const key = await saveRecoveryKey();
   if (key.ok !== true || key.verified !== true) {
     throw new Error(key.error || 'RECOVERY_KEY.txt was not saved and verified. POS is still open.');
+  }
+
+  if (backup.verify && !(await backup.verify())) {
+    throw new Error('The pending offline queue changed while the Recovery Key was being saved. Keep POS open and retry Exit.');
   }
 
   const latest = await getSnapshot();
