@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { getAutoBackupRetryMarker, isAutomaticBackupDue } from '../src/lib/backupSchedule.ts';
+import { getAutoBackupRetryMarker, isAutomaticBackupDue, shouldRefuseMissingRecoveryKey } from '../src/lib/backupSchedule.ts';
 
 test('daily schedule runs once when the local calendar date changes, even before 24 hours elapsed', () => {
   const previous = new Date(2026, 11, 19, 23, 59).toISOString();
@@ -42,4 +42,18 @@ test('failed Drive retry preserves the original pending marker instead of resett
 test('invalid retry timestamps are rejected and an invalid prior marker is replaced', () => {
   assert.equal(getAutoBackupRetryMarker('invalid', '2026-12-22T01:00:00.000Z'), '2026-12-22T01:00:00.000Z');
   assert.throws(() => getAutoBackupRetryMarker(undefined, 'invalid'), /failure time is invalid/);
+});
+
+
+test('a missing Recovery Key is not regenerated for an explicitly reconnected shop', () => {
+  assert.equal(shouldRefuseMissingRecoveryKey(false, true, false), true);
+});
+
+test('a missing Recovery Key is not regenerated when this PC has backup history', () => {
+  assert.equal(shouldRefuseMissingRecoveryKey(false, false, true), true);
+});
+
+test('a valid existing Recovery Key or a new shop without history may proceed', () => {
+  assert.equal(shouldRefuseMissingRecoveryKey(true, true, true), false);
+  assert.equal(shouldRefuseMissingRecoveryKey(false, false, false), false);
 });
