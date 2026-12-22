@@ -909,7 +909,7 @@ export default function Settings() {
         if (isEncryptedBackupEnvelope(importedEnvelope)) adoptImportedShop(importedEnvelope.shopId);
       }
 
-      await queueWrite('backup_restore');
+      await queueWrite('backup_restore', { materializeOfflineSales: false });
       setImportMsg('Backup restored safely. Reloading…');
       window.setTimeout(() => window.location.reload(), 450);
     };
@@ -1414,7 +1414,7 @@ export default function Settings() {
         }
       await flushOfflineQueue();
       await applyBackupRestore(state, confirmGoogleRestore.state);
-      await queueWrite('google_backup_restore');
+      await queueWrite('google_backup_restore', { materializeOfflineSales: false });
       setConfirmGoogleRestore(null);
       setGMsg('Google backup restored safely. Reloading…');
       window.setTimeout(() => window.location.reload(), 450);
