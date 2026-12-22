@@ -26,7 +26,9 @@ export async function queueWrite(note?:string, options:{enqueueSnapshot?:boolean
     if(!queued)throw new Error('Local sync storage is unavailable; write was not queued safely.');
   }
   const state=await idbLoadState();
-  if(!state || options.materializeOfflineSales === false) return;
+  if(!state) return;
+  const recoveryHold = await idbGetMetaValue('recovery_queue_hold');
+  if(options.materializeOfflineSales === false || (recoveryHold === true && options.materializeOfflineSales !== true)) return;
   const missingSaleIds=new Set(getMissingOfflineSaleQueueIds(state,await idbListQueue()));
   for(const sale of state.sales){
     // Only replay sales explicitly created offline. Historical/server-confirmed
