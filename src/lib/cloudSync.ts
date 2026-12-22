@@ -9,7 +9,7 @@ import { buildBranchStockAdjustmentRpcRequest } from './branchStockRpc';
 import { buildNormalizedCatalogSyncFingerprint } from './cloudSyncFingerprint';
 import { createSuccessfulSingleFlightCache } from './successfulSyncCache';
 import { withCloudActivity } from './cloudActivity';
-import { areCloudSnapshotStatesEquivalent, evaluateCloudShopBindingRecovery } from './cloudShopBindingRecovery';
+import { areCloudSnapshotStatesEquivalent, evaluateCloudShopBindingRecovery, evaluateVerifiedDriveSnapshotReuse } from './cloudShopBindingRecovery';
 
 const normalizedCatalogSyncCache = createSuccessfulSingleFlightCache<{ ok: boolean; error?: string; customerIdMap?: Record<string, string> }>(8);
 
@@ -476,14 +476,6 @@ export async function seedCloudSnapshotFromVerifiedDriveBackup(
     return { ok: false, error: 'This Windows PC does not have one active registration for the verified Cloud shop and account.' };
   }
 
-  const { data: existingSnapshot, error: snapshotError } = await supabase
-    .from('pos_state_snapshots')
-    .select('revision')
-    .eq('shop_id', shopId)
-    .maybeSingle();
-  if (snapshotError) return { ok: false, error: `Could not check the current Cloud snapshot: ${snapshotError.message}` };
-  if (existingSnapshot) return { ok: false, error: 'A Cloud snapshot already exists. Recovery will not overwrite it.' };
-
   const backupRecord = driveBackupStateInput && typeof driveBackupStateInput === 'object' && !Array.isArray(driveBackupStateInput)
     ? driveBackupStateInput as Record<string, unknown>
     : {};
@@ -493,19 +485,17 @@ export async function seedCloudSnapshotFromVerifiedDriveBackup(
     return { ok: false, error: 'This PC’s local POS data does not match the latest verified Google Drive backup. Restore that backup first; no Cloud snapshot was created.' };
   }
 
-  // Re-check all identity and no-overwrite evidence immediately before the
-  // expected-revision-zero RPC. The SQL advisory lock makes the first write
-  // atomic; a concurrent snapshot causes a conflict, never an overwrite.
+  // Re-check all identity and snapshot evidence immediately before either
+  // reusing an exact prior write or attempting the expected-revision-zero RPC.
   const [latestLocal, latestMemberships, latestDevices, latestSnapshot] = await Promise.all([
     idbLoadState(),
     supabase.from('shop_memberships').select('shop_id,role,active').eq('user_id', userId).eq('active', true).limit(2),
     supabase.from('pos_devices').select('shop_id,user_id,device_id,revoked_at').eq('device_id', currentDeviceId).eq('user_id', userId).is('revoked_at', null).limit(2),
-    supabase.from('pos_state_snapshots').select('revision').eq('shop_id', shopId).maybeSingle(),
+    supabase.from('pos_state_snapshots').select('state,revision').eq('shop_id', shopId).maybeSingle(),
   ]);
   if (latestMemberships.error || latestDevices.error || latestSnapshot.error) {
     return { ok: false, error: 'The final Cloud membership, device, or snapshot check failed. No snapshot was created.' };
   }
-  if (latestSnapshot.data) return { ok: false, error: 'A Cloud snapshot appeared during recovery. No existing snapshot was overwritten.' };
   if (!latestMemberships.data || latestMemberships.data.length !== 1
     || latestMemberships.data[0].role !== 'admin' || latestMemberships.data[0].shop_id !== shopId) {
     return { ok: false, error: 'The Cloud Admin membership changed or became ambiguous during recovery. No snapshot was created.' };
@@ -517,6 +507,7 @@ export async function seedCloudSnapshotFromVerifiedDriveBackup(
   if (!latestLocal || !areCloudSnapshotStatesEquivalent(latestLocal, backupState)) {
     return { ok: false, error: 'Local POS data changed during recovery. No Cloud snapshot was created.' };
   }
+
   const mappingResult = await ensureCloudDriveBackupShopMapping(shopId, driveShopId, backupState);
   if (!mappingResult.ok) return { ok: false, error: mappingResult.error || 'The Cloud-to-Drive shop mapping could not be verified.' };
   const verifiedMapping = await getCloudDriveBackupShopId(shopId);
@@ -542,24 +533,68 @@ export async function seedCloudSnapshotFromVerifiedDriveBackup(
   }
 
   const pendingOperations = await idbListQueue();
+  const persistVerifiedBinding = (revision: number): boolean => {
+    try {
+      setRevision(revision);
+      local.setItem(`${HYDRATED_PREFIX}${shopId}`, '1');
+      setCloudShopId(shopId);
+      return getRevision() === revision
+        && local.getItem(`${HYDRATED_PREFIX}${shopId}`) === '1'
+        && getCloudShopId() === shopId;
+    } catch {
+      return false;
+    }
+  };
+
+  if (latestSnapshot.data) {
+    const reusable = evaluateVerifiedDriveSnapshotReuse({
+      cloudRevision: latestSnapshot.data.revision,
+      cloudState: latestSnapshot.data.state,
+      driveState: backupState,
+      localState: latestLocal,
+    });
+    if (!reusable.ok) return { ok: false, error: reusable.error };
+    if (!persistVerifiedBinding(reusable.revision)) {
+      return { ok: false, error: 'The Cloud snapshot already matches the verified Drive backup, but this PC could not save its local shop binding. Keep the queue paused and retry recovery; the Cloud snapshot was not changed.' };
+    }
+    return { ok: true, shopId, revision: reusable.revision, pendingOperations: pendingOperations.length };
+  }
+
   const snapshotResult = await syncStateSnapshot(latestLocal, { shopId, expectedRevision: 0 });
   if (snapshotResult.status !== 'synced') {
+    // The server may have committed the first snapshot even if the client lost
+    // its response, or another recovery process may have won the revision-zero
+    // race. Re-read and reuse only if it is exactly the verified Drive state.
+    const committed = await supabase.from('pos_state_snapshots')
+      .select('state,revision')
+      .eq('shop_id', shopId)
+      .maybeSingle();
+    if (!committed.error && committed.data) {
+      const reusable = evaluateVerifiedDriveSnapshotReuse({
+        cloudRevision: committed.data.revision,
+        cloudState: committed.data.state,
+        driveState: backupState,
+        localState: latestLocal,
+      });
+      if (reusable.ok) {
+        if (!persistVerifiedBinding(reusable.revision)) {
+          return { ok: false, error: 'The verified Drive snapshot exists in Cloud, but this PC could not save its local shop binding. Keep the queue paused and retry recovery; no Cloud snapshot was overwritten.' };
+        }
+        return { ok: true, shopId, revision: reusable.revision, pendingOperations: pendingOperations.length };
+      }
+    }
     return {
       ok: false,
       error: snapshotResult.status === 'conflict'
-        ? 'A Cloud snapshot was created by another process. This recovery did not overwrite it; refresh Settings and verify the shop.'
+        ? 'A different Cloud snapshot won the recovery race. It was not overwritten; compare the Cloud and Drive versions before continuing.'
         : snapshotResult.status === 'error'
           ? snapshotResult.message
           : 'The initial Cloud snapshot could not be created.',
     };
   }
 
-  try {
-    local.setItem(`${HYDRATED_PREFIX}${shopId}`, '1');
-    setCloudShopId(shopId);
-    if (getCloudShopId() !== shopId) throw new Error('The Cloud snapshot was created, but this PC could not save the verified shop binding.');
-  } catch (error) {
-    return { ok: false, error: error instanceof Error ? error.message : 'The Cloud snapshot was created, but local shop binding could not be confirmed.' };
+  if (!persistVerifiedBinding(snapshotResult.revision)) {
+    return { ok: false, error: 'The Cloud snapshot was created, but this PC could not save its local shop binding. Keep the queue paused and retry recovery; the snapshot can be safely verified on the next attempt.' };
   }
 
   return { ok: true, shopId, revision: snapshotResult.revision, pendingOperations: pendingOperations.length };
