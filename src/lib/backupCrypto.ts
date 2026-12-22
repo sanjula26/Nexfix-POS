@@ -12,6 +12,35 @@ const IV_BYTES = 12;
 const RECOVERY_KEY_BYTES = 32;
 const RECOVERY_KEY_STORAGE = 'nexfix_backup_recovery_key_v1';
 const RECOVERY_KEY_MAP_STORAGE = 'nexfix_backup_recovery_keys_v2';
+const RECOVERY_KEY_EXPORT_MARKER_PREFIX = 'nexfix_backup_recovery_key_exported_v1:';
+
+function recoveryKeyExportMarkerKey(scope?: string): string {
+  const normalizedScope = normalizeRecoveryScope(scope);
+  return normalizedScope ? RECOVERY_KEY_EXPORT_MARKER_PREFIX + normalizedScope : '';
+}
+
+export function hasExportedRecoveryKey(scope?: string): boolean {
+  const marker = recoveryKeyExportMarkerKey(scope);
+  if (!marker) return false;
+  try { return localStorage.getItem(marker) === '1'; } catch { return false; }
+}
+
+export function markRecoveryKeyExported(scope?: string): { ok: boolean; error?: string } {
+  const marker = recoveryKeyExportMarkerKey(scope);
+  if (!marker) return { ok: false, error: 'Shop Backup ID is required to record Recovery Key export.' };
+  try {
+    localStorage.setItem(marker, '1');
+    return { ok: true };
+  } catch {
+    return { ok: false, error: 'Could not record the Recovery Key export on this PC.' };
+  }
+}
+
+function clearRecoveryKeyExportMarker(scope?: string): void {
+  const marker = recoveryKeyExportMarkerKey(scope);
+  if (marker) localStorage.removeItem(marker);
+}
+
 
 function normalizeRecoveryScope(scope?: string): string {
   const value = String(scope || '').trim();
@@ -186,8 +215,10 @@ export function setRecoveryKey(value: string, scope?: string): { ok: boolean; er
       const map = readRecoveryKeyMap();
       map[normalizedScope] = key;
       writeRecoveryKeyMap(map);
+      clearRecoveryKeyExportMarker(normalizedScope);
     } else {
       localStorage.setItem(RECOVERY_KEY_STORAGE, key);
+      clearRecoveryKeyExportMarker();
     }
     return { ok: true };
   } catch (error) {
@@ -209,8 +240,10 @@ export function clearRecoveryKey(scope?: string): { ok: boolean; error?: string 
         delete map[normalizedScope];
         writeRecoveryKeyMap(map);
       }
+      clearRecoveryKeyExportMarker(normalizedScope);
     } else {
       localStorage.removeItem(RECOVERY_KEY_STORAGE);
+      clearRecoveryKeyExportMarker();
     }
     return { ok: true };
   } catch (error) {
