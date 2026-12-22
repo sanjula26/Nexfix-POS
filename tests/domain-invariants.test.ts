@@ -969,7 +969,7 @@ test('Drive snapshot recovery requires exact shop mapping, active Admin/device p
   const seed = settingsSource.indexOf('seedCloudSnapshotFromVerifiedDriveBackup(latest.shopId, latest.state)', recoverStart);
   assert.ok(recoverStart >= 0 && queueHold > recoverStart && queueWait > queueHold && seed > queueWait,
     'Drive-to-Cloud snapshot recovery must pause the recovered queue and wait for an in-flight flush before seeding Cloud');
-  assert.ok(settingsSource.includes('pending local operation(s) remain unchanged'),
+  assert.ok(settingsSource.includes('pending local operation(s) remain queued and paused for Admin review'),
     'Drive-to-Cloud recovery must keep queued operations for explicit Admin review');
 });
 
