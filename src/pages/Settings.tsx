@@ -1138,6 +1138,10 @@ export default function Settings() {
 
     setCloudRecoveryBusy(true);
     setCloudRecoveryMsg('Verifying the latest encrypted Google Drive backup and original Cloud shop identity…');
+    const root = typeof document !== 'undefined' ? document.documentElement : null;
+    const wasInert = root?.inert === true;
+    let previousRecoveryHold: unknown = null;
+    let recoveryHoldApplied = false;
     try {
       const latest = await fetchLatestGoogleBackup();
       if (!latest || !latest.shopId || !latest.shopPartition) {
@@ -1154,15 +1158,56 @@ export default function Settings() {
         return;
       }
 
+      // Freeze POS input and hold the durable queue before creating the first
+      // Cloud snapshot. Wait for a flush that may already be in flight; all
+      // recovered operations remain for explicit Admin review afterwards.
+      if (root) root.inert = true;
+      previousRecoveryHold = await idbGetMetaValue('recovery_queue_hold');
+      const holdSaved = await idbPutMetaValue('recovery_queue_hold', true);
+      if (!holdSaved) throw new Error('Could not pause Cloud sync safely. Cloud snapshot recovery was cancelled.');
+      recoveryHoldApplied = true;
+      await flushOfflineQueue();
+
       const result = await seedCloudSnapshotFromVerifiedDriveBackup(latest.shopId, latest.state);
       if (!result.ok) throw new Error(result.error || 'The initial Cloud snapshot could not be recovered.');
+
+      const [hold, queue] = await Promise.all([idbGetMetaValue('recovery_queue_hold'), idbListQueue()]);
+      setRecoveredQueueHold(hold === true);
+      setRecoveredQueueCount(queue.length);
+      setRecoveredQueueItems(queue);
+      if (queue.length === 0 && previousRecoveryHold !== true) {
+        const cleared = await idbDeleteMetaValue('recovery_queue_hold');
+        if (!cleared) {
+          setRecoveredQueueHold(true);
+          setCloudRecoveryMsg('Cloud snapshot was created, but the temporary sync hold could not be cleared. Keep POS open and review the recovered queue status in Data & Backup.');
+          return;
+        }
+        setRecoveredQueueHold(false);
+      }
       setCloudRecoveryMsg(
-        `Cloud snapshot created safely for the verified shop (revision ${result.revision}). ${result.pendingOperations || 0} pending local operation(s) were kept unchanged. Reloading the POS…`,
+        `Cloud snapshot created safely for the verified shop (revision ${result.revision}). ${queue.length} pending local operation(s) remain unchanged${queue.length ? ' and paused for Admin review' : ''}. Reloading the POS…`,
       );
       window.setTimeout(() => window.location.reload(), 700);
     } catch (error) {
-      setCloudRecoveryMsg(error instanceof Error ? error.message : 'Cloud snapshot recovery failed. No pending local operations were removed.');
+      if (recoveryHoldApplied && previousRecoveryHold !== true) {
+        try {
+          const queue = await idbListQueue();
+          if (queue.length === 0) {
+            await idbDeleteMetaValue('recovery_queue_hold');
+          }
+        } catch { /* keep the recovery hold if queue state cannot be verified */ }
+      }
+      try {
+        const [hold, queue] = await Promise.all([idbGetMetaValue('recovery_queue_hold'), idbListQueue()]);
+        setRecoveredQueueHold(hold === true);
+        setRecoveredQueueCount(queue.length);
+        setRecoveredQueueItems(queue);
+      } catch {
+        setRecoveredQueueHold(null);
+      }
+      setCloudRecoveryMsg(error instanceof Error ? error.message : 'Cloud snapshot recovery failed. Pending local operations were not removed.');
     } finally {
+      if (root) root.inert = wasInert;
       setCloudRecoveryBusy(false);
     }
   };
