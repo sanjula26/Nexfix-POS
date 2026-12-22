@@ -862,7 +862,13 @@ export default function Settings() {
         rollbackImportedRecoveryKey(error);
       }
 
-      if (importedRecoveryKey) setRecoveryKeyReady(true);
+      if (importedRecoveryKey) {
+        setRecoveryKeyReady(true);
+        // The imported key came from the selected Recovery Key file. Remember
+        // that this shop's key file was supplied, but never block a valid restore
+        // if the optional local marker cannot be written.
+        markRecoveryKeyExported(importedRecoveryKeyScope);
+      }
 
       // Bind a recovered PC to the imported shop only after the restore has
       // been fully validated, decrypted, persisted, and checkpoint-cleared.
