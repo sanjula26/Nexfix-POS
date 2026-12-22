@@ -43,3 +43,56 @@ export async function syncStableExitSnapshot<T extends object>(
 
   throw new Error('POS data changed during Cloud sync. Keep the POS open and retry Exit.');
 }
+
+
+export interface VerifiedLocalBackupResult {
+  local?: boolean;
+  verified?: boolean;
+  ok?: boolean;
+  error?: string;
+}
+
+/**
+ * Offline Exit is permitted only after an Admin confirms, an encrypted local
+ * backup and its separate Recovery Key are both saved/read-back verified, and
+ * the durable POS snapshot is unchanged after the save dialogs.
+ */
+export async function saveVerifiedLocalExitRecovery<T extends object>(
+  getSnapshot: () => Promise<T | null>,
+  saveBackup: (snapshot: T) => Promise<VerifiedLocalBackupResult>,
+  saveRecoveryKey: () => Promise<VerifiedLocalBackupResult>,
+  confirmAdmin: () => Promise<boolean>,
+  confirmExit: () => Promise<boolean>,
+  onAdminConfirmed?: () => void,
+): Promise<T> {
+  if (!(await confirmAdmin())) {
+    throw new Error('Administrator confirmation was cancelled. POS is still open.');
+  }
+  onAdminConfirmed?.();
+
+  const snapshot = await getSnapshot();
+  if (!snapshot) {
+    throw new Error('The latest POS data could not be saved locally. POS is still open.');
+  }
+
+  const backup = await saveBackup(snapshot);
+  if (backup.local !== true || backup.verified !== true) {
+    throw new Error(backup.error || 'Encrypted local recovery backup was not saved and verified. POS is still open.');
+  }
+
+  const key = await saveRecoveryKey();
+  if (key.ok !== true || key.verified !== true) {
+    throw new Error(key.error || 'RECOVERY_KEY.txt was not saved and verified. POS is still open.');
+  }
+
+  const latest = await getSnapshot();
+  if (!latest || latest !== snapshot) {
+    throw new Error('POS data changed while the local recovery files were being saved. Keep POS open and retry Exit.');
+  }
+
+  if (!(await confirmExit())) {
+    throw new Error('Offline Exit was cancelled. The verified recovery files were saved, but POS remains open.');
+  }
+
+  return snapshot;
+}
