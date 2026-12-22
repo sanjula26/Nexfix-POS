@@ -1058,6 +1058,9 @@ export default function Settings() {
     try {
       const scope = await resolveRecoveredCloudAdminScope();
       if (!scope.ok) throw new Error(scope.error);
+      if (await idbGetMetaValue<unknown>('recovery_queue_hold') !== true) {
+        throw new Error('The recovered queue is not on its required Admin-review hold.');
+      }
       const [initialQueue, initialState] = await Promise.all([idbListQueue(), idbLoadState()]);
       if (!initialState) throw new Error('The restored local POS data could not be read safely.');
       const missingSaleIds = getMissingOfflineSaleQueueIds(initialState, initialQueue);
@@ -1806,8 +1809,8 @@ export default function Settings() {
                 </p>
                 <p className="text-[10px] font-semibold text-amber-700 dark:text-amber-300 mt-3 mb-1">Read-only operation summary (type and ID only; payloads are hidden):</p>
                 <p className="text-[10px] text-amber-700 dark:text-amber-300 mb-2">Only unscoped Sales and already-processed GRNs that exactly match the restored local records can be approved. Approval attaches the current verified Cloud Admin identity; it does not upload until you separately choose Review &amp; resume. Other operation types and mismatched identities remain blocked.</p>
-                <div className="space-y-2">
-                  {(recoveredQueueHold === true ? recoveredQueueItems : recoveredQueueItems.filter(op => op.type === 'inventory_unit_delete')).slice(0, 8).map(op => (
+                <div className="space-y-2 max-h-72 overflow-y-auto">
+                  {(recoveredQueueHold === true ? recoveredQueueItems : recoveredQueueItems.filter(op => op.type === 'inventory_unit_delete')).map(op => (
                     <div key={op.id} className="rounded-lg border border-amber-500/20 bg-white/40 dark:bg-black/10 p-2">
                       <div className="text-[10px] font-semibold text-ink break-all">{op.type.replace(/_/g, ' ')} · {op.id}</div>
                       {op.type === 'inventory_unit_delete' && user?.role === 'admin' && (
@@ -1824,7 +1827,6 @@ export default function Settings() {
                     </div>
                   ))}
                 </div>
-                {(recoveredQueueHold === true ? recoveredQueueItems : recoveredQueueItems.filter(op => op.type === 'inventory_unit_delete')).length > 8 && <p className="text-[10px] text-amber-700 dark:text-amber-300 mt-2">Showing up to 8 of {(recoveredQueueHold === true ? recoveredQueueItems : recoveredQueueItems.filter(op => op.type === 'inventory_unit_delete')).length} queued operation(s).</p>}
                 {recoveredQueueHold === true && (user?.role === 'admin'
                   ? <button type="button" className="btn btn-soft mt-3" onClick={() => void resumeRecoveredQueue()}>Review &amp; resume recovered operations</button>
                   : <p className="text-[11px] font-semibold mt-2">Ask the shop Admin to review and resume these operations.</p>)}
