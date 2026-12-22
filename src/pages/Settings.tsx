@@ -1163,6 +1163,10 @@ export default function Settings() {
       // recovered operations remain for explicit Admin review afterwards.
       if (root) root.inert = true;
       previousRecoveryHold = await idbGetMetaValue('recovery_queue_hold');
+      if (previousRecoveryHold !== undefined && previousRecoveryHold !== null
+        && typeof previousRecoveryHold !== 'boolean') {
+        throw new Error('The saved Cloud recovery queue hold is invalid. No Cloud snapshot was created.');
+      }
       const holdSaved = await idbPutMetaValue('recovery_queue_hold', true);
       if (!holdSaved) throw new Error('Could not pause Cloud sync safely. Cloud snapshot recovery was cancelled.');
       recoveryHoldApplied = true;
@@ -1184,8 +1188,11 @@ export default function Settings() {
         }
         setRecoveredQueueHold(false);
       }
+      const queueStatus = queue.length
+        ? `${queue.length} pending local operation(s) remain queued and paused for Admin review.`
+        : 'No pending local operations remain.';
       setCloudRecoveryMsg(
-        `Cloud snapshot created safely for the verified shop (revision ${result.revision}). ${queue.length} pending local operation(s) remain unchanged${queue.length ? ' and paused for Admin review' : ''}. Reloading the POS…`,
+        `Cloud snapshot created safely for the verified shop (revision ${result.revision}). ${queueStatus} Reloading the POS…`,
       );
       window.setTimeout(() => window.location.reload(), 700);
     } catch (error) {
