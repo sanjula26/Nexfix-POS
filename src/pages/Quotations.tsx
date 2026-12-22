@@ -359,7 +359,7 @@ tbody tr:nth-child(even){background:#f8fbfe}
               fallback.className = 'logo-fallback';
               fallback.setAttribute('role', 'img');
               fallback.setAttribute('aria-label', 'Shop logo unavailable');
-              fallback.textContent = image.alt.replace(/\\s+logo$/i, '').trim().slice(0, 2).toUpperCase() || 'NF';
+              fallback.textContent = image.alt.replace(/\s+logo$/i, '').trim().slice(0, 2).toUpperCase() || 'NF';
               image.replaceWith(fallback);
             }
           })).then(() => setPreviewReady(true)).catch(() => setPreviewReady(false));
