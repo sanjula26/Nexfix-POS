@@ -18,7 +18,7 @@ export default function SaleInvoiceSheet({ sale, captureRef }: { sale: Sale; cap
   return <div className="invoice-print-area"><div className="invoice-page" ref={captureRef}>
     <header className="invoice-header">
       <div className="invoice-brand">
-        {isValidReceiptLogoDataUrl(settings.receiptLogoDataUrl) ? <img src={settings.receiptLogoDataUrl} alt={settings.shopName + ' logo'} className="invoice-logo" style={{ objectFit: 'contain', background: '#fff', padding: '2mm' }} /> : <div className="invoice-logo">{settings.shopName.slice(0, 2).toUpperCase()}</div>}
+        {isValidReceiptLogoDataUrl(settings.receiptLogoDataUrl) ? <img src={settings.receiptLogoDataUrl} alt={settings.shopName + ' logo'} className="invoice-logo" style={{ objectFit: 'contain', background: '#fff', padding: '2mm' }} /> : null}
         <div><div className="invoice-shop-name">{settings.shopName}</div><div className="invoice-shop-subtitle">{settings.invoiceSubtitle || settings.tagline || 'SALES INVOICE'}</div>{settings.tagline && <div className="invoice-tagline">{settings.tagline}</div>}</div>
       </div>
       <div className="invoice-contact">{settings.address && <div>{settings.address}</div>}{settings.phone && <div>Tel: {settings.phone}</div>}{settings.email && <div>{settings.email}</div>}{settings.taxRegistrationNo && <div>Tax Reg. No: {settings.taxRegistrationNo}</div>}</div>
