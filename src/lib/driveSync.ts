@@ -115,10 +115,6 @@ export async function resolveDriveShopId(): Promise<string> {
   return resolveAuthorizedBackupShopId();
 }
 
-export function hasExplicitDriveShopRecoveryOverride(): boolean {
-  try { return Boolean((localStorage.getItem(DRIVE_SHOP_OVERRIDE_KEY) || '').trim()); } catch { return false; }
-}
-
 export function getDriveShopId(): string {
   try {
     return (
