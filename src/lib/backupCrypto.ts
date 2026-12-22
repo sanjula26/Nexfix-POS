@@ -30,6 +30,7 @@ export function markRecoveryKeyExported(scope?: string): { ok: boolean; error?: 
   if (!marker) return { ok: false, error: 'Shop Backup ID is required to record Recovery Key export.' };
   try {
     localStorage.setItem(marker, '1');
+    if (localStorage.getItem(marker) !== '1') return { ok: false, error: 'Recovery Key export marker read-back did not match.' };
     return { ok: true };
   } catch {
     return { ok: false, error: 'Could not record the Recovery Key export on this PC.' };
