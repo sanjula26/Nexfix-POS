@@ -508,13 +508,16 @@ export async function seedCloudSnapshotFromVerifiedDriveBackup(
     return { ok: false, error: 'Local POS data changed during recovery. No Cloud snapshot was created.' };
   }
 
-  const mappingResult = await ensureCloudDriveBackupShopMapping(shopId, driveShopId, backupState);
-  if (!mappingResult.ok) return { ok: false, error: mappingResult.error || 'The Cloud-to-Drive shop mapping could not be verified.' };
-  const verifiedMapping = await getCloudDriveBackupShopId(shopId);
-  const verifiedMappedDriveShopId = String(verifiedMapping.shopId || '').trim();
-  if (!verifiedMapping.ok || (verifiedMappedDriveShopId ? verifiedMappedDriveShopId !== driveShopId : driveShopId !== shopId)) {
-    return { ok: false, error: 'The Cloud-to-Drive shop mapping did not pass final verification. No snapshot was created.' };
-  }
+  const verifyDriveMapping = async (): Promise<{ ok: boolean; error?: string }> => {
+    const mappingResult = await ensureCloudDriveBackupShopMapping(shopId, driveShopId, backupState);
+    if (!mappingResult.ok) return { ok: false, error: mappingResult.error || 'The Cloud-to-Drive shop mapping could not be verified.' };
+    const verifiedMapping = await getCloudDriveBackupShopId(shopId);
+    const verifiedMappedDriveShopId = String(verifiedMapping.shopId || '').trim();
+    if (!verifiedMapping.ok || (verifiedMappedDriveShopId ? verifiedMappedDriveShopId !== driveShopId : driveShopId !== shopId)) {
+      return { ok: false, error: 'The Cloud-to-Drive shop mapping did not pass final verification. No snapshot was created.' };
+    }
+    return { ok: true };
+  };
 
   const local = storage();
   if (!local) return { ok: false, error: 'Local browser storage is unavailable. No Cloud snapshot was created.' };
@@ -554,11 +557,16 @@ export async function seedCloudSnapshotFromVerifiedDriveBackup(
       localState: latestLocal,
     });
     if (!reusable.ok) return { ok: false, error: reusable.error };
+    const mapping = await verifyDriveMapping();
+    if (!mapping.ok) return { ok: false, error: mapping.error || 'The Cloud-to-Drive shop mapping could not be verified.' };
     if (!persistVerifiedBinding(reusable.revision)) {
       return { ok: false, error: 'The Cloud snapshot already matches the verified Drive backup, but this PC could not save its local shop binding. Keep the queue paused and retry recovery; the Cloud snapshot was not changed.' };
     }
     return { ok: true, shopId, revision: reusable.revision, pendingOperations: pendingOperations.length };
   }
+
+  const mapping = await verifyDriveMapping();
+  if (!mapping.ok) return { ok: false, error: mapping.error || 'The Cloud-to-Drive shop mapping could not be verified.' };
 
   const snapshotResult = await syncStateSnapshot(latestLocal, { shopId, expectedRevision: 0 });
   if (snapshotResult.status !== 'synced') {
