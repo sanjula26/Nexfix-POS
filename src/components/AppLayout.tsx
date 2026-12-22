@@ -720,6 +720,7 @@ export default function AppLayout() {
             if (!shopId) {
               throw new Error((onlineFailure ? onlineFailure + ' ' : '') + 'Shop Backup ID is unavailable, so an encrypted local recovery file cannot be created.');
             }
+            let localPendingQueueCount = 0;
             await saveVerifiedLocalExitRecovery(
               flushLocalPersistence,
               async (snapshot) => {
@@ -727,6 +728,7 @@ export default function AppLayout() {
                 // offline-created sale operations before the atomic queue snapshot.
                 await queueWrite('offline_exit_backup_reconcile', { enqueueSnapshot: false });
                 const result = await downloadBackup(snapshot, 'manual', { download: true, cloud: false });
+                localPendingQueueCount = result.pendingQueueCount || 0;
                 return { local: result.local, verified: result.verified, error: result.error };
               },
               async () => {
@@ -746,7 +748,7 @@ export default function AppLayout() {
               },
               () => confirmSensitiveAdmin('offline Exit after Cloud / Google Drive could not be confirmed'),
               async () => window.confirm(
-                'Cloud and Google Drive could not both confirm the latest backup. An encrypted local recovery backup and its separate RECOVERY_KEY.txt have now been saved and verified. Pending Cloud / Drive work will remain on this PC and retry after the POS is reopened online. Make sure both files are kept safely (preferably on separate storage). Close POS now?'
+                `Cloud and Google Drive could not both confirm the latest backup. An encrypted local recovery backup and its separate RECOVERY_KEY.txt have now been saved and verified. The recovery file contains ${localPendingQueueCount} pending offline operation(s). Pending Cloud changes and failed Drive backups will retry when the POS is reopened online and the services are configured. Keep both files safely (preferably on separate storage). Close POS now?`
               ),
               () => {
                 document.documentElement.inert = true;
