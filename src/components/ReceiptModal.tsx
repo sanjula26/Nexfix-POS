@@ -211,7 +211,7 @@ export default function ReceiptModal({ sale, preferredWhatsAppPhone, onClose, on
     }
   };
   return <><Modal open={!!sale} onClose={onClose} title="Sale completed" sub={`Bill ${sale.billNo} saved to sales history`}>
-    <div className="bg-raised rounded-2xl p-4 max-h-[46vh] overflow-y-auto border border-line"><ReceiptSheet sale={sale}/></div>
+    <div className="bg-raised rounded-2xl p-4 max-h-[46vh] overflow-y-auto border border-line"><ReceiptSheet sale={sale} hideLogo={printWithoutLogo}/></div>
     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 mt-5">
       <button className="btn btn-primary min-h-11 w-full justify-center whitespace-normal text-center leading-tight" disabled={sharePreparing||!!logoError} onClick={()=>window.print()}><Printer size={15}/> Print 80mm</button>
       <button type="button" className="btn btn-soft min-h-11 w-full justify-center whitespace-normal text-center leading-tight" disabled={sharePreparing||!!logoError} onClick={()=>printInvoice('A4')}><Printer size={15}/> A4 / Save PDF</button>
