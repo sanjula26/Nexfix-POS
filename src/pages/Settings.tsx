@@ -1009,7 +1009,7 @@ export default function Settings() {
         return;
       }
       const approved = window.confirm(
-        `This will attach ${label} ${operation.id} to Cloud shop ${context.shopId} under the currently signed-in Cloud Admin account. The original Cloud user identity cannot be reconstructed. First shut down/disconnect the old PC and confirm this record belongs to this shop. Nothing is uploaded by this approval; it remains paused until you separately choose Review & resume. Continue?`
+        `This will attach ${label} ${operation.id} to Cloud shop ${context.shopId} under the currently signed-in Cloud Admin account. The original Cloud user identity cannot be reconstructed. First shut down/disconnect the old PC and check Cloud for this exact ID. Cloud idempotency protects the same ID, but it cannot automatically detect a similar transaction saved under a different ID; if one exists, cancel and request manual review. Nothing is uploaded by this approval; it remains paused until you separately choose Review & resume. Continue?`
       );
       if (!approved) {
         setRecoveredQueueMsg('Recovery approval cancelled. The operation remains unchanged and paused.');
