@@ -113,3 +113,30 @@ test('encrypted manual recovery package keeps pending operations confidential an
   assert.ok(getRecoveryKey('shop-manual-package'));
   assert.deepEqual(await decryptBackupEnvelope(envelope), recoveryPackage);
 });
+
+
+test('Recovery Key export marker is shop-scoped and resets when the key changes', async () => {
+  const {
+    ensureRecoveryKey,
+    hasExportedRecoveryKey,
+    markRecoveryKeyExported,
+    setRecoveryKey,
+    clearRecoveryKey,
+  } = await loadBackupCrypto();
+
+  const keyA = ensureRecoveryKey('shop-export-marker-a');
+  const keyB = ensureRecoveryKey('shop-export-marker-b');
+  assert.equal(hasExportedRecoveryKey('shop-export-marker-a'), false);
+  assert.equal(markRecoveryKeyExported('shop-export-marker-a').ok, true);
+  assert.equal(hasExportedRecoveryKey('shop-export-marker-a'), true);
+  assert.equal(hasExportedRecoveryKey('shop-export-marker-b'), false);
+
+  assert.equal(setRecoveryKey(keyB, 'shop-export-marker-a').ok, true);
+  assert.equal(hasExportedRecoveryKey('shop-export-marker-a'), false);
+  assert.equal(markRecoveryKeyExported('shop-export-marker-a').ok, true);
+  assert.equal(hasExportedRecoveryKey('shop-export-marker-a'), true);
+
+  assert.equal(clearRecoveryKey('shop-export-marker-a').ok, true);
+  assert.equal(hasExportedRecoveryKey('shop-export-marker-a'), false);
+  assert.ok(keyA);
+});
