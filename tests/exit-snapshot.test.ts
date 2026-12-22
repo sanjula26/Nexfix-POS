@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { syncStableExitSnapshot } from '../src/lib/exitSnapshot.ts';
+import {
+  createPendingExitBackup,
+  isExitBackupFullyReconciled,
+  isPendingExitBackup,
+  markExitBackupDestinationComplete,
+} from '../src/lib/offlineExitBackup.ts';
 
 test('exit sync repeats with the newer durable snapshot when state changes during Cloud sync', async () => {
   const first = { revision: 1 };
@@ -49,4 +55,38 @@ test('exit sync rejects a missing durable snapshot', async () => {
     syncStableExitSnapshot(async () => null, async () => ({ status: 'synced', pending: 0 })),
     /IndexedDB/,
   );
+});
+
+
+test('offline Exit receipt is accepted only with a verified file identity and valid remote-pending flags', () => {
+  const receipt = createPendingExitBackup({
+    snapshotId: '9f20a49d-88a3-49b0-8f2c-4cb2c7a9b5e1',
+    createdAt: '2026-12-22T03:00:00.000Z',
+    fileName: 'nexfix-backup_20261222_0830.json',
+    fileSize: 4096,
+    sha256: 'a'.repeat(64),
+    cloudPending: true,
+    drivePending: true,
+  });
+  assert.equal(isPendingExitBackup(receipt), true);
+  assert.equal(isExitBackupFullyReconciled(receipt), false);
+  assert.equal(isPendingExitBackup({ ...receipt, sha256: 'bad' }), false);
+  assert.equal(isPendingExitBackup({ ...receipt, fileSize: 0 }), false);
+  assert.equal(isPendingExitBackup({ ...receipt, cloudPending: 'yes' }), false);
+});
+
+test('offline Exit outbox clears each remote destination independently and only completes after both', () => {
+  const receipt = createPendingExitBackup({
+    snapshotId: '9f20a49d-88a3-49b0-8f2c-4cb2c7a9b5e1',
+    createdAt: '2026-12-22T03:00:00.000Z',
+    fileName: 'nexfix-backup_20261222_0830.json',
+    fileSize: 4096,
+    sha256: 'b'.repeat(64),
+  });
+  const cloudDone = markExitBackupDestinationComplete(receipt, 'cloud');
+  assert.equal(cloudDone.cloudPending, false);
+  assert.equal(cloudDone.drivePending, true);
+  assert.equal(isExitBackupFullyReconciled(cloudDone), false);
+  const driveDone = markExitBackupDestinationComplete(cloudDone, 'drive');
+  assert.equal(isExitBackupFullyReconciled(driveDone), true);
 });
