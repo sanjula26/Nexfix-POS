@@ -877,6 +877,9 @@ export default function Settings() {
 
         const restoreHoldSaved = await idbPutMetaValue('recovery_queue_hold', true);
         if (!restoreHoldSaved) throw new Error('Could not pause Cloud sync safely. Restore was cancelled.');
+        if (!(await idbDeleteMetaValue('verified_drive_cloud_recovery'))) {
+          throw new Error('Could not clear the previous Drive recovery approval marker. Restore was cancelled.');
+        }
         // Wait for any queue flush that started before the hold was written.
         await flushOfflineQueue();
         await applyBackupRestore(state, restoreInput);
@@ -1333,6 +1336,9 @@ export default function Settings() {
       const holdSaved = await idbPutMetaValue('recovery_queue_hold', true);
       if (!holdSaved) throw new Error('Could not pause Cloud sync safely. Cloud snapshot recovery was cancelled.');
       recoveryHoldApplied = true;
+      if (!(await idbDeleteMetaValue('verified_drive_cloud_recovery'))) {
+        throw new Error('Could not clear the previous Drive recovery approval marker. Cloud snapshot recovery was cancelled.');
+      }
       await flushOfflineQueue();
 
       const result = await seedCloudSnapshotFromVerifiedDriveBackup(latest.shopId, latest.state);
@@ -1403,6 +1409,9 @@ export default function Settings() {
     try {
       const restoreHoldSaved = await idbPutMetaValue('recovery_queue_hold', true);
       if (!restoreHoldSaved) throw new Error('Could not pause Cloud sync safely. Restore was cancelled.');
+        if (!(await idbDeleteMetaValue('verified_drive_cloud_recovery'))) {
+          throw new Error('Could not clear the previous Drive recovery approval marker. Restore was cancelled.');
+        }
       await flushOfflineQueue();
       await applyBackupRestore(state, confirmGoogleRestore.state);
       await queueWrite('google_backup_restore');
@@ -1796,6 +1805,7 @@ export default function Settings() {
                     : 'Tracked-unit deletion is not replayed automatically because its current Cloud path uses two separate writes and could resurrect a unit if the app stops between them.'}
                 </p>
                 <p className="text-[10px] font-semibold text-amber-700 dark:text-amber-300 mt-3 mb-1">Read-only operation summary (type and ID only; payloads are hidden):</p>
+                <p className="text-[10px] text-amber-700 dark:text-amber-300 mb-2">Only unscoped Sales and already-processed GRNs that exactly match the restored local records can be approved. Approval attaches the current verified Cloud Admin identity; it does not upload until you separately choose Review &amp; resume. Other operation types and mismatched identities remain blocked.</p>
                 <div className="space-y-2">
                   {(recoveredQueueHold === true ? recoveredQueueItems : recoveredQueueItems.filter(op => op.type === 'inventory_unit_delete')).slice(0, 8).map(op => (
                     <div key={op.id} className="rounded-lg border border-amber-500/20 bg-white/40 dark:bg-black/10 p-2">
@@ -1803,6 +1813,12 @@ export default function Settings() {
                       {op.type === 'inventory_unit_delete' && user?.role === 'admin' && (
                         <button type="button" className="btn btn-soft !py-1 !px-2 text-[10px] mt-2" onClick={() => void markRecoveredDeleteResolved(op)}>
                           Mark manually reconciled (do not replay)
+                        </button>
+                      )}
+                      {(op.type === 'sale_create' || op.type === 'purchase_receive')
+                        && user?.role === 'admin' && isMissingCloudScopeQueueOperation(op) && (
+                        <button type="button" className="btn btn-soft !py-1 !px-2 text-[10px] mt-2" onClick={() => void approveRecoveredQueueOperation(op)}>
+                          Approve for verified Cloud shop
                         </button>
                       )}
                     </div>
