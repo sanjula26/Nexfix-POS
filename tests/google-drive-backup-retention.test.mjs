@@ -5,6 +5,8 @@ import { readFile } from 'node:fs/promises';
 const script = await readFile(new URL('../google-apps-script/Code.gs', import.meta.url), 'utf8');
 const mirror = await readFile(new URL('../docs/GoogleAppsScript_Code.gs', import.meta.url), 'utf8');
 const client = await readFile(new URL('../src/lib/driveSync.ts', import.meta.url), 'utf8');
+const deploymentGuide = await readFile(new URL('../docs/google-apps-script.md', import.meta.url), 'utf8');
+const apiKeyGuide = await readFile(new URL('../docs/google-apps-script-api-key.md', import.meta.url), 'utf8');
 
 test('Apps Script mirror stays byte-for-byte identical to deployment source', () => {
   assert.equal(mirror, script);
@@ -13,6 +15,22 @@ test('Apps Script mirror stays byte-for-byte identical to deployment source', ()
 test('Apps Script and desktop client require the same backup API version', () => {
   assert.ok(script.includes("var VERSION = '3.3.5';"));
   assert.ok(client.includes("const EXPECTED_GOOGLE_SCRIPT_VERSION = '3.3.5';"));
+});
+
+test('operator deployment documentation stays aligned with the current server/client version gate', () => {
+  assert.match(deploymentGuide, /Current repository server version: \*\*3\.3\.5\*\*/);
+  assert.match(deploymentGuide, /Current POS client version gate: \*\*3\.3\.5\*\*/);
+  assert.doesNotMatch(deploymentGuide, /3\.3\.2/);
+});
+
+test('API-key documentation names the exact current transport setting and rejects obsolete setup guidance', () => {
+  assert.match(script, /var BACKUP_API_KEY_PROPERTY = 'NEXFIX_BACKUP_API_KEY'/);
+  assert.match(client, /VITE_GOOGLE_BACKUP_API_KEY/);
+  assert.match(apiKeyGuide, /NEXFIX_BACKUP_API_KEY/);
+  assert.match(apiKeyGuide, /VITE_GOOGLE_BACKUP_API_KEY/);
+  assert.match(apiKeyGuide, /transport gate, not a true secret/);
+  assert.doesNotMatch(apiKeyGuide, /no API key is used/);
+  assert.doesNotMatch(apiKeyGuide, /Do \*\*not\*\* create `NEXFIX_API_KEY`/);
 });
 
 test('new single-file and multipart restore points include their unique backup id', () => {
