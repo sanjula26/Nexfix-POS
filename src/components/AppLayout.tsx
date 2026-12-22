@@ -12,7 +12,7 @@ import { usePOS } from '../lib/store';
 import { fmtNum } from '../lib/utils';
 import { downloadBackup } from '../lib/backup';
 import { getLocalShopId, getGoogleScriptUrl, isGoogleSyncEnabled } from '../lib/driveSync';
-import { getRecoveryKey, hasRecoveryKey, sha256Hex } from '../lib/backupCrypto';
+import { ensureRecoveryKey, hasRecoveryKey, sha256Hex } from '../lib/backupCrypto';
 import { saveVerifiedDesktopFile } from '../lib/desktopFile';
 import { queueWrite } from '../lib/offline';
 import { Avatar, Modal } from './ui';
@@ -723,6 +723,21 @@ export default function AppLayout() {
             let localPendingQueueCount = 0;
             await saveVerifiedLocalExitRecovery(
               flushLocalPersistence,
+              async () => {
+                let recoveryKey = '';
+                try { recoveryKey = ensureRecoveryKey(shopId); } catch (error) {
+                  return { ok: false, verified: false, error: error instanceof Error ? error.message : 'Recovery Key could not be created.' };
+                }
+                const content = [
+                  'NEXFIX POS - RECOVERY KEY',
+                  'Shop Backup ID: ' + shopId,
+                  'Recovery Key: ' + recoveryKey,
+                  'Keep this file separate from encrypted backup files. Anyone with both can read the shop backup.',
+                  '',
+                ].join('\\n');
+                const saved = await saveVerifiedDesktopFile('RECOVERY_KEY.txt', content, 'recovery-key');
+                return { ok: saved.ok, verified: saved.verified, error: saved.error };
+              },
               async (snapshot) => {
                 // Match the Settings manual-export path: materialize any missing
                 // offline-created sale operations before the atomic queue snapshot.
@@ -738,21 +753,6 @@ export default function AppLayout() {
                     return Boolean(result.queueSha256 && result.queueSha256 === await sha256Hex(JSON.stringify(currentQueue)));
                   },
                 };
-              },
-              async () => {
-                const recoveryKey = getRecoveryKey(shopId);
-                if (!recoveryKey) {
-                  return { ok: false, verified: false, error: 'Recovery Key could not be read after creating the encrypted backup. POS is still open.' };
-                }
-                const content = [
-                  'NEXFIX POS - RECOVERY KEY',
-                  'Shop Backup ID: ' + shopId,
-                  'Recovery Key: ' + recoveryKey,
-                  'Keep this file separate from encrypted backup files. Anyone with both can read the shop backup.',
-                  '',
-                ].join('\n');
-                const saved = await saveVerifiedDesktopFile('RECOVERY_KEY.txt', content, 'recovery-key');
-                return { ok: saved.ok, verified: saved.verified, error: saved.error };
               },
               () => confirmSensitiveAdmin('offline Exit after Cloud / Google Drive could not be confirmed'),
               async () => window.confirm(
