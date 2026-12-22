@@ -8,7 +8,7 @@ import type { QueueOp } from './db';
 import { idbAvailable, idbGetMeta, idbListQueue, idbSaveRecoverySnapshot, idbSetMeta } from './db';
 import { getPendingBusinessQueueOperations } from './backupQueueGuard';
 import { dkey } from './utils';
-import { encryptBackupState } from './backupCrypto';
+import { encryptBackupState, sha256Hex } from './backupCrypto';
 import { saveVerifiedDesktopFile } from './desktopFile';
 import { backupStateToGoogle, getGoogleScriptUrl, getLocalShopId, isGoogleSyncEnabled } from './driveSync';
 import { validateBackup, type BackupEnvelope } from './backupValidation';
@@ -23,7 +23,7 @@ export function buildBackupFilename(prefix = 'nexfix-backup'): string {
 
 export interface BackupOptions { download?: boolean; cloud?: boolean; recoveryQueue?: readonly QueueOp[]; }
 
-export interface BackupResult { local: boolean; cloud: boolean; verified?: boolean; size?: number; sha256?: string; pendingQueueCount?: number; warning?: string; error?: string; }
+export interface BackupResult { local: boolean; cloud: boolean; verified?: boolean; size?: number; sha256?: string; pendingQueueCount?: number; queueSha256?: string; warning?: string; error?: string; }
 
 function pendingCloudOperationMessage(count: number): string {
   return `Google Drive backup is waiting for ${count} pending Cloud operation(s). Keep this PC online and run Sync; the backup will retry after those operations are confirmed.`;
@@ -38,6 +38,7 @@ export async function downloadBackup(state: POSState, kind: 'manual' | 'auto' = 
   let errorMessage: string | undefined;
   let warning: string | undefined;
   let pendingQueueCount = 0;
+  let queueSha256: string | undefined;
   const exportedAt = new Date().toISOString();
   const payload: BackupEnvelope = { _meta: { app: 'Nexfix POS', version: 2, exportedAt, kind }, state };
   let verified = false;
@@ -55,6 +56,7 @@ export async function downloadBackup(state: POSState, kind: 'manual' | 'auto' = 
       const queuePayloadBytes = pendingQueue.reduce((total, operation) => total + queueEncoder.encode(JSON.stringify(operation)).byteLength, 0);
       if (queuePayloadBytes > 64 * 1024 * 1024) throw new Error('Pending offline queue is too large for one manual recovery file. Sync or review the queue first.');
       pendingQueueCount = pendingQueue.length;
+      queueSha256 = await sha256Hex(JSON.stringify(pendingQueue));
       const recoveryPackage: BackupEnvelope = {
         ...payload,
         _recovery: { version: 1, queue: [...pendingQueue] },
@@ -164,7 +166,7 @@ export async function downloadBackup(state: POSState, kind: 'manual' | 'auto' = 
       ...(cloud ? { lastCloudBackupAt: now, lastCloudBackupError: undefined } : (errorMessage ? { lastCloudBackupError: errorMessage } : {})),
     });
   }
-  return { local, cloud, ...(verified ? { verified, size, sha256 } : {}), ...(pendingQueueCount ? { pendingQueueCount } : {}), ...(warning ? { warning } : {}), ...(errorMessage ? { error: errorMessage } : {}) };
+  return { local, cloud, ...(verified ? { verified, size, sha256 } : {}), ...(pendingQueueCount ? { pendingQueueCount } : {}), ...(queueSha256 ? { queueSha256 } : {}), ...(warning ? { warning } : {}), ...(errorMessage ? { error: errorMessage } : {}) };
 }
 
 type GoogleBackupReason = 'settings' | 'sale' | 'interval' | 'manual';
