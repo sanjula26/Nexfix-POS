@@ -151,3 +151,40 @@ test('offline Exit refuses to close when the durable pending queue changes after
     /pending offline queue changed/,
   );
 });
+
+
+test('offline Exit rechecks the queue after the final confirmation dialog', async () => {
+  let verifications = 0;
+  await assert.rejects(
+    saveVerifiedLocalExitRecovery(
+      async () => ({ revision: 1 }),
+      async () => ({
+        local: true,
+        verified: true,
+        verify: async () => ++verifications === 1,
+      }),
+      async () => ({ ok: true, verified: true }),
+      async () => true,
+      async () => true,
+    ),
+    /queue changed during the final Exit confirmation/,
+  );
+  assert.equal(verifications, 2);
+});
+
+test('offline Exit rechecks POS state after the final confirmation dialog', async () => {
+  const stable = { revision: 1 };
+  const changed = { revision: 2 };
+  let reads = 0;
+  await assert.rejects(
+    saveVerifiedLocalExitRecovery(
+      async () => (++reads < 3 ? stable : changed),
+      async () => ({ local: true, verified: true }),
+      async () => ({ ok: true, verified: true }),
+      async () => true,
+      async () => true,
+    ),
+    /POS data changed during the final Exit confirmation/,
+  );
+  assert.equal(reads, 3);
+});
