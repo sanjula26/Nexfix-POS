@@ -131,7 +131,7 @@ export default function ReceiptModal({ sale, preferredWhatsAppPhone, onClose, on
       if(!node){if(active){setSharePreparing(false);setShareMessage('Could not prepare the branded bill image.');}return;}
       void (async()=>{
         // Wait for the shop logo and any other invoice images before capturing the WhatsApp bill.
-        await Promise.all(Array.from(node.querySelectorAll('img')).map(image=>image.decode().catch(()=>undefined)));
+        await Promise.all(Array.from(node.querySelectorAll('img')).map(image=>image.decode()));
         if(!active)return;
         const blob=await toBlob(node,{pixelRatio:2,backgroundColor:'#ffffff'});
         if(!active)return;
