@@ -24,6 +24,7 @@ import { supabase } from '../lib/supabase';
 import { idbDeleteMetaValue, idbGetMeta, idbGetMetaValue, idbListQueue, idbPutMetaValue } from '../lib/db';
 import { syncStableExitSnapshot } from '../lib/exitSnapshot';
 import {
+  canStartNewExitBackup,
   createPendingExitBackup,
   isExitBackupFullyReconciled,
   isPendingExitBackup,
@@ -734,6 +735,16 @@ export default function AppLayout() {
               throw new Error('Export and verify RECOVERY_KEY.txt in Settings before offline Exit. The encrypted local backup must have a separately saved Recovery Key to be recoverable after this PC is lost.');
             }
 
+            // This implementation intentionally has one durable outbox slot.
+            // Never replace an older unresolved receipt with a newer Exit receipt.
+            const existingOutbox = await idbGetMetaValue<unknown>('pending_exit_backup');
+            if (!canStartNewExitBackup(existingOutbox)) {
+              throw new Error('A previous offline recovery backup still has Cloud/Drive work pending or its retry record needs review. Resolve that record in Settings before creating another offline Exit backup; the existing recovery record was preserved.');
+            }
+            if (existingOutbox !== null && !(await idbDeleteMetaValue('pending_exit_backup', 'strict'))) {
+              throw new Error('The previous completed recovery record could not be cleared safely. POS is still open; retry after local storage is available.');
+            }
+
             const localSnapshot = await flushLocalPersistence();
             if (!localSnapshot) throw new Error('Latest POS data could not be saved to IndexedDB. POS is still open.');
             const queueBefore = await idbListQueue();
@@ -864,9 +875,13 @@ export default function AppLayout() {
           }
         }
         if (isExitBackupFullyReconciled(pending)) {
-          await idbDeleteMetaValue('pending_exit_backup');
-          setPendingExitBackup(null);
-          setPendingExitBackupInvalid(false);
+          // Keep the visible, fully-confirmed receipt until its durable deletion succeeds.
+          if (await idbDeleteMetaValue('pending_exit_backup', 'strict')) {
+            setPendingExitBackup(null);
+            setPendingExitBackupInvalid(false);
+          } else {
+            setPendingExitBackup(pending);
+          }
         }
       } catch {
         // Keep the outbox record. The next online event or app launch retries it.
