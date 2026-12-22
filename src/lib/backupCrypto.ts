@@ -12,6 +12,7 @@ const IV_BYTES = 12;
 const RECOVERY_KEY_BYTES = 32;
 const RECOVERY_KEY_STORAGE = 'nexfix_backup_recovery_key_v1';
 const RECOVERY_KEY_MAP_STORAGE = 'nexfix_backup_recovery_keys_v2';
+const RECOVERY_KEY_EXPORT_PROOF_STORAGE = 'nexfix_backup_recovery_key_export_proofs_v1';
 
 function normalizeRecoveryScope(scope?: string): string {
   const value = String(scope || '').trim();
@@ -189,6 +190,7 @@ export function setRecoveryKey(value: string, scope?: string): { ok: boolean; er
     } else {
       localStorage.setItem(RECOVERY_KEY_STORAGE, key);
     }
+    clearRecoveryKeyExportProof(normalizedScope);
     return { ok: true };
   } catch (error) {
     return {
@@ -212,6 +214,7 @@ export function clearRecoveryKey(scope?: string): { ok: boolean; error?: string 
     } else {
       localStorage.removeItem(RECOVERY_KEY_STORAGE);
     }
+    clearRecoveryKeyExportProof(normalizedScope);
     return { ok: true };
   } catch (error) {
     return {
@@ -237,6 +240,83 @@ export async function sha256Hex(value: string): Promise<string> {
   const digest = await crypto.subtle.digest('SHA-256', asArrayBuffer(new TextEncoder().encode(value)));
   return Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, '0')).join('');
 }
+interface RecoveryKeyExportProof {
+  keyFingerprint: string;
+  fileSha256: string;
+  exportedAt: string;
+}
+
+function readRecoveryKeyExportProofMap(): Record<string, RecoveryKeyExportProof> {
+  try {
+    const raw = localStorage.getItem(RECOVERY_KEY_EXPORT_PROOF_STORAGE);
+    if (!raw) return {};
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    const valid: Record<string, RecoveryKeyExportProof> = {};
+    for (const [scope, value] of Object.entries(parsed as Record<string, unknown>)) {
+      if (!scope || !value || typeof value !== 'object' || Array.isArray(value)) continue;
+      const proof = value as Record<string, unknown>;
+      if (typeof proof.keyFingerprint === 'string' && /^[a-f0-9]{64}$/i.test(proof.keyFingerprint)
+        && typeof proof.fileSha256 === 'string' && /^[a-f0-9]{64}$/i.test(proof.fileSha256)
+        && typeof proof.exportedAt === 'string' && Number.isFinite(Date.parse(proof.exportedAt))) {
+        valid[scope] = {
+          keyFingerprint: proof.keyFingerprint,
+          fileSha256: proof.fileSha256,
+          exportedAt: proof.exportedAt,
+        };
+      }
+    }
+    return valid;
+  } catch {
+    return {};
+  }
+}
+
+function clearRecoveryKeyExportProof(scope?: string): void {
+  const normalizedScope = normalizeRecoveryScope(scope);
+  if (!normalizedScope) return;
+  try {
+    const proofs = readRecoveryKeyExportProofMap();
+    delete proofs[normalizedScope];
+    localStorage.setItem(RECOVERY_KEY_EXPORT_PROOF_STORAGE, JSON.stringify(proofs));
+  } catch {
+    try { localStorage.removeItem(RECOVERY_KEY_EXPORT_PROOF_STORAGE); } catch { /* fail closed on proof reads */ }
+  }
+}
+
+/** Record only a non-secret fingerprint after RECOVERY_KEY.txt has been read-back verified. */
+export async function markRecoveryKeyExported(scope: string, fileSha256: string): Promise<boolean> {
+  const normalizedScope = normalizeRecoveryScope(scope);
+  const key = getRecoveryKey(normalizedScope);
+  if (!normalizedScope || !key || !/^[a-f0-9]{64}$/i.test(fileSha256)) return false;
+  try {
+    const proofs = readRecoveryKeyExportProofMap();
+    proofs[normalizedScope] = {
+      keyFingerprint: await sha256Hex(key),
+      fileSha256: fileSha256.toLowerCase(),
+      exportedAt: new Date().toISOString(),
+    };
+    localStorage.setItem(RECOVERY_KEY_EXPORT_PROOF_STORAGE, JSON.stringify(proofs));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** True only when the currently installed shop key matches a previously verified export. */
+export async function hasRecoveryKeyExportProof(scope: string): Promise<boolean> {
+  const normalizedScope = normalizeRecoveryScope(scope);
+  const key = getRecoveryKey(normalizedScope);
+  if (!normalizedScope || !key) return false;
+  const proof = readRecoveryKeyExportProofMap()[normalizedScope];
+  if (!proof) return false;
+  try {
+    return proof.keyFingerprint === await sha256Hex(key);
+  } catch {
+    return false;
+  }
+}
+
 
 export function getBackupSecurityMessage(): string {
   return 'Google Drive backups use automatic AES-256-GCM encryption. A unique Recovery Key is generated automatically for this shop. Keep a copy of the Recovery Key safe: anyone who has both the encrypted backup and the Recovery Key can decrypt the backup.';
