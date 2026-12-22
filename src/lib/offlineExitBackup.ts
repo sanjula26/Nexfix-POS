@@ -61,6 +61,16 @@ export function createPendingExitBackup(input: {
   return record;
 }
 
+/** Bind a previously unknown Cloud destination only after explicit Admin confirmation. */
+export function bindPendingExitBackupCloudShop(
+  pending: PendingExitBackup,
+  cloudShopId: string,
+): PendingExitBackup | null {
+  const id = String(cloudShopId || '').trim();
+  if (!pending.cloudPending || pending.cloudShopId !== null || !id || id.length > 128) return null;
+  return { ...pending, cloudShopId: id };
+}
+
 export function markExitBackupDestinationComplete(
   pending: PendingExitBackup,
   destination: 'cloud' | 'drive',
