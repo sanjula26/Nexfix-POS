@@ -168,6 +168,8 @@ test('backup restore queues its snapshot marker without automatically assigning 
   assert.ok(settingsSource.includes("queueWrite('google_backup_restore', { materializeOfflineSales: false })"));
   assert.ok(settingsSource.includes('approveRecoveredQueueOperation(op)'));
   assert.ok(settingsSource.includes('verifyDriveRecoveryAdminContext'));
+  assert.ok(settingsSource.includes('const needsDriveRecoveryProof = initialQueue.some(operation =>'));
+  assert.ok(settingsSource.includes('Restored POS snapshot changes are still held.'));
 });
 
 test('recovered queue payload updates use an IndexedDB compare-and-set transaction', () => {
