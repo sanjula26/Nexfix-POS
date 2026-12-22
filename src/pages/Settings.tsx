@@ -24,6 +24,7 @@ import { clearUpdaterCredentialsForRecovery, isUpdaterAuthorizationError } from 
 import OwnerPhonePairingPanel from '../components/OwnerPhonePairingPanel';
 import { uid } from '../lib/utils';
 import { idbGetMetaValue, idbDeleteMetaValue, idbPutMetaValue, idbAcknowledgeQueue, idbListQueue } from '../lib/db';
+import { bindPendingExitBackupCloudShop, isPendingExitBackup, type PendingExitBackup } from '../lib/offlineExitBackup';
 import { isValidReceiptLogoDataUrl } from '../lib/receiptBranding';
 
 export default function Settings() {
@@ -33,10 +34,24 @@ export default function Settings() {
     connectivity, backupMeta, runManualBackup, refreshBackupMeta, setAutoBackupHours, flushOfflineQueue, pendingQueueCount, logAudit,
   } = usePOS();
   const [backupMsg, setBackupMsg] = useState('');
+  const [pendingExitBackup, setPendingExitBackup] = useState<PendingExitBackup | null>(null);
+  const [pendingExitBackupInvalid, setPendingExitBackupInvalid] = useState(false);
+  const [pendingExitBackupMsg, setPendingExitBackupMsg] = useState('');
   const [recoveredQueueHold, setRecoveredQueueHold] = useState<boolean | null>(null);
   const [recoveredQueueCount, setRecoveredQueueCount] = useState(0);
   const [recoveredQueueItems, setRecoveredQueueItems] = useState<Awaited<ReturnType<typeof idbListQueue>>>([]);
   const [recoveredQueueMsg, setRecoveredQueueMsg] = useState('');
+  useEffect(() => {
+    let active = true;
+    void idbGetMetaValue<unknown>('pending_exit_backup').then(value => {
+      if (!active) return;
+      setPendingExitBackup(isPendingExitBackup(value) ? value : null);
+      setPendingExitBackupInvalid(value !== null && !isPendingExitBackup(value));
+    }).catch(() => {
+      if (active) setPendingExitBackupInvalid(true);
+    });
+    return () => { active = false; };
+  }, []);
   const [autoHours, setAutoHours] = useState(backupMeta.autoBackupHours ?? 24);
   const gEnabled = isGoogleSyncEnabled();
   const [recoveryScope, setRecoveryScope] = useState(() => getDriveShopId() || getCloudShopId() || '');
@@ -1589,6 +1604,64 @@ export default function Settings() {
               <p className="text-[11px] text-rose-500 mb-3">{recoveredQueueMsg || 'Checking recovered queue safety status…'}</p>
             )}
             <div className="rounded-xl border border-line bg-raised/40 p-3.5 mb-4"><div className="text-[12px] font-bold text-ink mb-2">Daily automatic backup</div><div className="flex flex-wrap items-center gap-2">{[0, 24].map(h => <button key={h} type="button" className={`btn !py-1.5 !px-3 text-[12px] ${autoHours === h ? 'btn-primary' : 'btn-soft'}`} onClick={async () => { setAutoHours(h); await setAutoBackupHours(h); setBackupMsg(h === 0 ? 'Auto-backup disabled' : 'Daily automatic backup enabled'); }}>{h === 0 ? 'OFF' : h === 24 ? 'Daily' : h < 1 ? `${Math.round(h * 60)}m` : `${h}h`}</button>)}</div><p className="text-[11px] text-faint mt-2">An encrypted backup is saved once per shop per calendar day. Repeated automatic runs on the same day safely update that day's existing Drive file. POS Exit is allowed only after Cloud sync and Google Drive both confirm success.</p></div>
+            {(pendingExitBackup || pendingExitBackupInvalid) && (
+              <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3.5 mb-4">
+                <div className="text-[12px] font-bold text-amber-700 dark:text-amber-300 mb-1">Offline recovery backup reconciliation</div>
+                {pendingExitBackupInvalid ? (
+                  <p className="text-[11px] text-amber-700 dark:text-amber-300">The saved Cloud/Drive retry record could not be read. Do not assume remote backup is complete.</p>
+                ) : (
+                  <>
+                    <p className="text-[11px] text-amber-700 dark:text-amber-300">
+                      Verified local file: <b>{pendingExitBackup?.fileName}</b>. Cloud: {pendingExitBackup?.cloudPending ? 'pending' : 'confirmed'}; Google Drive: {pendingExitBackup?.drivePending ? 'pending' : 'confirmed'}.
+                    </p>
+                    {pendingExitBackup?.cloudPending && !pendingExitBackup.cloudShopId && user?.role === 'admin' && (
+                      <div className="mt-3">
+                        <p className="text-[11px] text-amber-700 dark:text-amber-300 mb-2">The original Cloud shop ID was unavailable at Exit. Sign in to the correct shop account, verify the current Cloud shop ID below, then explicitly confirm before binding the pending retry.</p>
+                        <p className="text-[11px] font-mono break-all mb-2">Current Cloud Shop ID: {getCloudShopId() || 'Not available'}</p>
+                        <button
+                          type="button"
+                          className="btn btn-primary !py-1.5 !px-3 text-[11px]"
+                          disabled={connectivity !== 'online' || !supabase || !getCloudShopId()}
+                          onClick={async () => {
+                            const currentCloudShopId = getCloudShopId();
+                            if (!currentCloudShopId || !supabase || connectivity !== 'online') {
+                              setPendingExitBackupMsg('Connect and sign in to the correct Cloud shop before confirming its identity.');
+                              return;
+                            }
+                            const session = await supabase.auth.getSession();
+                            if (session.error || !session.data.session) {
+                              setPendingExitBackupMsg('Cloud sign-in is not active. Sign in to the correct shop account first.');
+                              return;
+                            }
+                            if (!(await confirmSensitiveAdmin(`bind pending recovery backup ${pendingExitBackup.fileName} to Cloud shop ${currentCloudShopId}`))) {
+                              setPendingExitBackupMsg('Admin confirmation cancelled. Cloud retry remains pending.');
+                              return;
+                            }
+                            const stored = await idbGetMetaValue<unknown>('pending_exit_backup');
+                            if (!isPendingExitBackup(stored)) {
+                              setPendingExitBackupInvalid(true);
+                              setPendingExitBackupMsg('The pending recovery record changed or is invalid. No Cloud shop binding was changed.');
+                              return;
+                            }
+                            const bound = bindPendingExitBackupCloudShop(stored, currentCloudShopId);
+                            if (!bound || !(await idbPutMetaValue('pending_exit_backup', bound, 'strict'))) {
+                              setPendingExitBackupMsg('Cloud shop binding was not saved. The retry remains pending.');
+                              return;
+                            }
+                            setPendingExitBackup(bound);
+                            setPendingExitBackupMsg('Cloud shop identity confirmed. The pending Cloud retry will run when the app wakes or reconnects.');
+                            window.dispatchEvent(new Event('online'));
+                          }}
+                        >
+                          Confirm this Cloud shop for retry
+                        </button>
+                      </div>
+                    )}
+                  </>
+                )}
+                {pendingExitBackupMsg && <p className="text-[11px] font-semibold mt-2 text-amber-700 dark:text-amber-300">{pendingExitBackupMsg}</p>}
+              </div>
+            )}
             <p className="text-[11px] text-faint mb-3">Encrypted manual backups include the current POS data and pending offline queue. When restored on another PC, recovered queue items stay paused until an Admin reviews the old-PC and Cloud status.</p>
             <div className="flex flex-wrap gap-2.5">
               {can('act:export') && (
