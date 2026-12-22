@@ -14,6 +14,7 @@ import { downloadBackup } from '../lib/backup';
 import { getLocalShopId, getGoogleScriptUrl, isGoogleSyncEnabled } from '../lib/driveSync';
 import { getRecoveryKey, hasRecoveryKey } from '../lib/backupCrypto';
 import { saveVerifiedDesktopFile } from '../lib/desktopFile';
+import { queueWrite } from '../lib/offline';
 import { Avatar, Modal } from './ui';
 import CommandPalette from './CommandPalette';
 import { getCloudActivityState, getCloudActivityScope, subscribeCloudActivity, setCloudActivityScope } from '../lib/cloudActivity';
@@ -722,6 +723,9 @@ export default function AppLayout() {
             await saveVerifiedLocalExitRecovery(
               flushLocalPersistence,
               async (snapshot) => {
+                // Match the Settings manual-export path: materialize any missing
+                // offline-created sale operations before the atomic queue snapshot.
+                await queueWrite('offline_exit_backup_reconcile', { enqueueSnapshot: false });
                 const result = await downloadBackup(snapshot, 'manual', { download: true, cloud: false });
                 return { local: result.local, verified: result.verified, error: result.error };
               },
