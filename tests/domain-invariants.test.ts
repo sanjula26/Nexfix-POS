@@ -164,6 +164,8 @@ test('backup restore queues its snapshot marker without automatically assigning 
   const saleMaterialization = offlineSource.indexOf('getMissingOfflineSaleQueueIds(state', queueStart);
   assert.ok(queueStart >= 0 && materializeGuard > queueStart && saleMaterialization > materializeGuard,
     'restored backup queue markers must not silently assign the current Cloud identity to missing offline sales');
+  assert.ok(offlineSource.includes('recoveryHold === true && options.materializeOfflineSales !== true'));
+  assert.ok(settingsSource.includes("queueWrite('recovered_queue_reconcile', { enqueueSnapshot: false, materializeOfflineSales: true })"));
   assert.ok(settingsSource.includes("queueWrite('backup_restore', { materializeOfflineSales: false })"));
   assert.ok(settingsSource.includes("queueWrite('google_backup_restore', { materializeOfflineSales: false })"));
   assert.ok(settingsSource.includes('approveRecoveredQueueOperation(op)'));
