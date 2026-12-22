@@ -748,7 +748,7 @@ export default function AppLayout() {
               fileName: localBackup.fileName,
               fileSize: localBackup.size,
               sha256: localBackup.sha256,
-              cloudPending: Boolean(supabase && getCloudShopId()),
+              cloudPending: Boolean(supabase),
               drivePending: Boolean(isGoogleSyncEnabled() && getGoogleScriptUrl() && shopId),
             });
             if (!isExitBackupFullyReconciled(pending) && !(await idbPutMetaValue('pending_exit_backup', pending))) {
