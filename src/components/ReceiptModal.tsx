@@ -175,6 +175,7 @@ export default function ReceiptModal({ sale, preferredWhatsAppPhone, onClose, on
     setWhatsappOpen(false);
   };
   const printInvoice=(paper:'A4'|'A5')=>{
+    if(sharePreparing){setShareMessage('Please wait while the bill logo is checked.');return;}
     if(logoError){setShareMessage(logoError);return;}
     document.body.classList.add('printing-invoice');
     document.body.classList.toggle('printing-invoice-a5',paper==='A5');
@@ -202,9 +203,9 @@ export default function ReceiptModal({ sale, preferredWhatsAppPhone, onClose, on
   return <><Modal open={!!sale} onClose={onClose} title="Sale completed" sub={`Bill ${sale.billNo} saved to sales history`}>
     <div className="bg-raised rounded-2xl p-4 max-h-[46vh] overflow-y-auto border border-line"><ReceiptSheet sale={sale}/></div>
     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 mt-5">
-      <button className="btn btn-primary min-h-11 w-full justify-center whitespace-normal text-center leading-tight" disabled={!!logoError} onClick={()=>window.print()}><Printer size={15}/> Print 80mm</button>
-      <button type="button" className="btn btn-soft min-h-11 w-full justify-center whitespace-normal text-center leading-tight" disabled={!!logoError} onClick={()=>printInvoice('A4')}><Printer size={15}/> A4 / Save PDF</button>
-      <button type="button" className="btn btn-soft min-h-11 w-full justify-center whitespace-normal text-center leading-tight" disabled={!!logoError} onClick={()=>printInvoice('A5')}><Printer size={15}/> A5 / Save PDF</button>
+      <button className="btn btn-primary min-h-11 w-full justify-center whitespace-normal text-center leading-tight" disabled={sharePreparing||!!logoError} onClick={()=>window.print()}><Printer size={15}/> Print 80mm</button>
+      <button type="button" className="btn btn-soft min-h-11 w-full justify-center whitespace-normal text-center leading-tight" disabled={sharePreparing||!!logoError} onClick={()=>printInvoice('A4')}><Printer size={15}/> A4 / Save PDF</button>
+      <button type="button" className="btn btn-soft min-h-11 w-full justify-center whitespace-normal text-center leading-tight" disabled={sharePreparing||!!logoError} onClick={()=>printInvoice('A5')}><Printer size={15}/> A5 / Save PDF</button>
       <button type="button" className="btn btn-soft min-h-11 w-full sm:col-span-2 min-w-0 justify-center gap-2 whitespace-normal text-center leading-tight" disabled={!!logoError||sharePreparing||!brandedBillFile} onClick={shareBrandedBill}><MessageCircle size={15} className="shrink-0"/> <span className="min-w-0 break-words text-center">{sharePreparing?'Preparing image…':'WhatsApp bill image'}</span></button>
       <button type="button" className="btn min-h-11 w-full sm:col-span-2 min-w-0 justify-center gap-2 whitespace-normal text-center leading-tight !text-white" onClick={openWhatsApp} style={{background:'linear-gradient(135deg,#25d366,#128c7e)',boxShadow:'0 8px 20px -6px rgba(18,140,126,.5)'}}><MessageCircle size={15} className="shrink-0"/> <span className="min-w-0 break-words text-center">WhatsApp text receipt</span></button>
       <button className="btn btn-soft min-h-11 w-full justify-center whitespace-normal text-center leading-tight" onClick={()=>{onClose();onNewSale?.();}}><Plus size={15}/> New sale</button>
