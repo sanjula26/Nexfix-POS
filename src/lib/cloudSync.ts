@@ -1,5 +1,6 @@
 import type { InventoryUnit, POSState, Purchase } from './types';
-import { idbGetMetaValue, idbListQueue, idbLoadState, type QueueOp } from './db';
+import { idbGetMetaValue, idbListQueue, idbLoadState, idbPutMetaValue, type QueueOp } from './db';
+import { type VerifiedDriveCloudRecoveryMarker } from './recoveredQueueRecovery';
 import { hasLocalBusinessData, hasStoredLocalBusinessData } from './shopBindingSafety';
 import { restoreCloudSession, supabase, supabaseConfigured } from './supabase';
 import { getMachineIdentity } from './machine';
@@ -548,6 +549,23 @@ export async function seedCloudSnapshotFromVerifiedDriveBackup(
       return false;
     }
   };
+  const persistVerifiedRecoveryMarker = async (revision: number): Promise<boolean> => {
+    const marker: VerifiedDriveCloudRecoveryMarker = {
+      version: 1,
+      shopId,
+      driveShopId,
+      revision,
+      verifiedAt: new Date().toISOString(),
+    };
+    if (!(await idbPutMetaValue('verified_drive_cloud_recovery', marker, 'strict'))) return false;
+    const saved = await idbGetMetaValue<unknown>('verified_drive_cloud_recovery');
+    return !!saved && typeof saved === 'object' && !Array.isArray(saved)
+      && (saved as VerifiedDriveCloudRecoveryMarker).version === 1
+      && (saved as VerifiedDriveCloudRecoveryMarker).shopId === shopId
+      && (saved as VerifiedDriveCloudRecoveryMarker).driveShopId === driveShopId
+      && (saved as VerifiedDriveCloudRecoveryMarker).revision === revision
+      && typeof (saved as VerifiedDriveCloudRecoveryMarker).verifiedAt === 'string';
+  };
 
   if (latestSnapshot.data) {
     const reusable = evaluateVerifiedDriveSnapshotReuse({
@@ -561,6 +579,9 @@ export async function seedCloudSnapshotFromVerifiedDriveBackup(
     if (!mappingVerification.ok) return { ok: false, error: mappingVerification.error || 'The Cloud-to-Drive shop mapping could not be verified.' };
     if (!persistVerifiedBinding(reusable.revision)) {
       return { ok: false, error: 'The Cloud snapshot already matches the verified Drive backup, but this PC could not save its local shop binding. Keep the queue paused and retry recovery; the Cloud snapshot was not changed.' };
+    }
+    if (!(await persistVerifiedRecoveryMarker(reusable.revision))) {
+      return { ok: false, error: 'The Cloud snapshot and shop binding are verified, but the local Drive-recovery approval marker could not be saved. Keep the queue paused and retry recovery.' };
     }
     return { ok: true, shopId, revision: reusable.revision, pendingOperations: pendingOperations.length };
   }
@@ -587,6 +608,9 @@ export async function seedCloudSnapshotFromVerifiedDriveBackup(
         if (!persistVerifiedBinding(reusable.revision)) {
           return { ok: false, error: 'The verified Drive snapshot exists in Cloud, but this PC could not save its local shop binding. Keep the queue paused and retry recovery; no Cloud snapshot was overwritten.' };
         }
+        if (!(await persistVerifiedRecoveryMarker(reusable.revision))) {
+          return { ok: false, error: 'The verified Cloud snapshot and shop binding exist, but the local Drive-recovery approval marker could not be saved. Keep the queue paused and retry recovery.' };
+        }
         return { ok: true, shopId, revision: reusable.revision, pendingOperations: pendingOperations.length };
       }
     }
@@ -605,6 +629,9 @@ export async function seedCloudSnapshotFromVerifiedDriveBackup(
 
   if (!persistVerifiedBinding(snapshotResult.revision)) {
     return { ok: false, error: 'The Cloud snapshot was created, but this PC could not save its local shop binding. Keep the queue paused and retry recovery; the snapshot can be safely verified on the next attempt.' };
+  }
+  if (!(await persistVerifiedRecoveryMarker(snapshotResult.revision))) {
+    return { ok: false, error: 'The Cloud snapshot and shop binding are verified, but the local Drive-recovery approval marker could not be saved. Keep the queue paused and retry recovery.' };
   }
 
   return { ok: true, shopId, revision: snapshotResult.revision, pendingOperations: pendingOperations.length };
