@@ -21,8 +21,14 @@ import { getSyncManagerState, subscribeSyncManager, runSyncNow } from '../lib/sy
 import { getCloudShopId } from '../lib/cloudSync';
 import { flushCloudSyncForExit } from '../lib/cloudSyncBridge';
 import { supabase } from '../lib/supabase';
-import { idbGetMeta } from '../lib/db';
+import { idbDeleteMetaValue, idbGetMeta, idbGetMetaValue, idbListQueue, idbPutMetaValue } from '../lib/db';
 import { syncStableExitSnapshot } from '../lib/exitSnapshot';
+import {
+  createPendingExitBackup,
+  isExitBackupFullyReconciled,
+  isPendingExitBackup,
+  markExitBackupDestinationComplete,
+} from '../lib/offlineExitBackup';
 
 interface NavDef {
   to: string; label: string; icon: React.ElementType; perm?: string; group: string; adminOnly?: boolean; badge?: boolean;
@@ -499,7 +505,7 @@ function AdminUnlockModal() {
 }
 
 export default function AppLayout() {
-  const { user, viewingAs, state, toggleTheme, dark, adminPrompt, connectivity, ready, flushLocalPersistence, refreshPOS, unlockSession, sensitiveAdminPrompt, resolveSensitiveAdmin, cancelSensitiveAdmin } = usePOS();
+  const { user, viewingAs, state, toggleTheme, dark, adminPrompt, connectivity, ready, flushLocalPersistence, refreshPOS, unlockSession, sensitiveAdminPrompt, resolveSensitiveAdmin, cancelSensitiveAdmin, confirmSensitiveAdmin } = usePOS();
   const location = useLocation();
   const navigate = useNavigate();
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -522,6 +528,7 @@ export default function AppLayout() {
   const [syncManagerState, setSyncManagerState] = useState(getSyncManagerState);
   const [cloudDetailsOpen, setCloudDetailsOpen] = useState(false);
   const lastActivityRef = useRef(Date.now());
+  const pendingExitBackupRetryRef = useRef(false);
 
   const title = TITLES.find(([re]) => re.test(location.pathname))?.[1] || 'Dashboard';
   const lowStock = useMemo(
@@ -663,7 +670,7 @@ export default function AppLayout() {
         try {
           if (!ready) throw new Error('POS data is still loading from local storage. Wait until the POS is ready, then retry Exit.');
           if (typeof navigator === 'undefined' || !navigator.onLine) {
-            throw new Error('Internet connection is required to confirm both Cloud sync and Google Drive backup. POS is still open; local data remains on this PC.');
+            throw new Error('Internet is unavailable. A verified encrypted local recovery backup and fresh Admin confirmation are required for offline Exit.');
           }
           if (!supabase) throw new Error('Cloud service is not configured. POS is still open.');
           const auth = await supabase.auth.getSession();
@@ -695,8 +702,6 @@ export default function AppLayout() {
           // A write during the Drive upload means the uploaded point-in-time
           // artifact is no longer the latest local state. Do not close; the next
           // Exit retry will update the same daily artifact with the newer state.
-          // Freeze the final handoff window so a new click cannot land after
-          // the last snapshot check but before Electron accepts the quit.
           document.documentElement.inert = true;
           exitInputLocked = true;
           const afterDriveSnapshot = await flushLocalPersistence();
@@ -706,6 +711,58 @@ export default function AppLayout() {
           backupConfirmed = true;
         } catch (error) {
           failure = error instanceof Error ? error.message : failure;
+          // The online path may have frozen the UI before its final snapshot
+          // check. Restore it before asking the local Admin to approve offline recovery.
+          if (exitInputLocked) {
+            document.documentElement.inert = false;
+            exitInputLocked = false;
+          }
+          try {
+            if (!ready) throw new Error('POS data is not ready for a local recovery backup.');
+            const adminConfirmed = await confirmSensitiveAdmin('offline Safe Exit with verified encrypted local recovery backup');
+            if (!adminConfirmed) throw new Error('Offline Exit was not approved by a local Admin. POS is still open.');
+            const shopId = getLocalShopId();
+            if (!shopId || !hasRecoveryKey(shopId)) {
+              throw new Error('The shop Recovery Key is not available. Export or restore the correct Recovery Key in Settings before offline Exit.');
+            }
+
+            const localSnapshot = await flushLocalPersistence();
+            if (!localSnapshot) throw new Error('Latest POS data could not be saved to IndexedDB. POS is still open.');
+            const queueBefore = await idbListQueue();
+            document.documentElement.inert = true;
+            exitInputLocked = true;
+            const localBackup = await downloadBackup(localSnapshot, 'manual', { download: true, cloud: false });
+            if (!localBackup.local || localBackup.verified !== true || !localBackup.fileName
+              || !localBackup.size || !localBackup.sha256) {
+              throw new Error(localBackup.error || 'Encrypted local recovery backup was not saved and verified. POS is still open.');
+            }
+            const latestSnapshot = await flushLocalPersistence();
+            const queueAfter = await idbListQueue();
+            if (!latestSnapshot || latestSnapshot !== localSnapshot || JSON.stringify(queueBefore) !== JSON.stringify(queueAfter)) {
+              throw new Error('POS data or pending offline operations changed while the local backup was being saved. Keep POS open and retry Safe Exit.');
+            }
+
+            const pending = createPendingExitBackup({
+              snapshotId: crypto.randomUUID(),
+              createdAt: new Date().toISOString(),
+              fileName: localBackup.fileName,
+              fileSize: localBackup.size,
+              sha256: localBackup.sha256,
+              cloudPending: Boolean(supabase && getCloudShopId()),
+              drivePending: Boolean(isGoogleSyncEnabled() && getGoogleScriptUrl() && shopId),
+            });
+            if (!isExitBackupFullyReconciled(pending) && !(await idbPutMetaValue('pending_exit_backup', pending))) {
+              throw new Error('The encrypted local backup was verified, but the Cloud/Drive retry record could not be saved. POS is still open; retry Safe Exit.');
+            }
+            if (isExitBackupFullyReconciled(pending)) {
+              await idbDeleteMetaValue('pending_exit_backup');
+            }
+            backupConfirmed = true;
+            failure = '';
+          } catch (localError) {
+            const localMessage = localError instanceof Error ? localError.message : 'Local recovery backup failed.';
+            failure = `${failure} Offline recovery: ${localMessage}`;
+          }
         } finally {
           try {
             const accepted = await desktop.exitBackupReady?.(backupConfirmed);
@@ -726,7 +783,53 @@ export default function AppLayout() {
         }
       })();
     });
-  }, [ready, flushLocalPersistence]);
+  }, [ready, flushLocalPersistence, confirmSensitiveAdmin]);
+
+  // When the POS reconnects after an approved offline Exit, reconcile the exact
+  // pending destinations. Never clear the durable outbox until Cloud and Drive
+  // independently confirm success.
+  useEffect(() => {
+    if (!ready || user?.role !== 'admin') return;
+    let disposed = false;
+    const retryPendingExitBackup = async () => {
+      if (disposed || pendingExitBackupRetryRef.current || typeof navigator === 'undefined' || !navigator.onLine) return;
+      pendingExitBackupRetryRef.current = true;
+      try {
+        const stored = await idbGetMetaValue<unknown>('pending_exit_backup');
+        if (!isPendingExitBackup(stored)) return;
+        let pending = stored;
+        if (pending.cloudPending || pending.drivePending) {
+          const snapshot = await flushLocalPersistence();
+          if (!snapshot) return;
+          await flushCloudSyncForExit(snapshot);
+          if (pending.cloudPending) {
+            pending = markExitBackupDestinationComplete(pending, 'cloud');
+            if (!(await idbPutMetaValue('pending_exit_backup', pending))) return;
+          }
+        }
+        if (pending.drivePending) {
+          const snapshot = await flushLocalPersistence();
+          if (!snapshot) return;
+          const drive = await downloadBackup(snapshot, 'auto', { download: false, cloud: true });
+          if (!drive.cloud) return;
+          pending = markExitBackupDestinationComplete(pending, 'drive');
+          if (!(await idbPutMetaValue('pending_exit_backup', pending))) return;
+        }
+        if (isExitBackupFullyReconciled(pending)) await idbDeleteMetaValue('pending_exit_backup');
+      } catch {
+        // Keep the outbox record. The next online event or app launch retries it.
+      } finally {
+        pendingExitBackupRetryRef.current = false;
+      }
+    };
+    const handleOnline = () => { void retryPendingExitBackup(); };
+    window.addEventListener('online', handleOnline);
+    void retryPendingExitBackup();
+    return () => {
+      disposed = true;
+      window.removeEventListener('online', handleOnline);
+    };
+  }, [ready, user?.role, flushLocalPersistence]);
 
   useEffect(() => {
     lastActivityRef.current = Date.now();
