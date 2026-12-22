@@ -176,7 +176,7 @@ test('pending Cloud shop can be bound only when it was missing and still require
     cloudShopId: null,
     driveShopId: null,
   });
-  assert.equal(bindPendingExitBackupCloudShop(pending, '').cloudShopId, null);
+  assert.equal(bindPendingExitBackupCloudShop(pending, ''), null);
   assert.equal(bindPendingExitBackupCloudShop(pending, 'cloud-shop-confirmed')?.cloudShopId, 'cloud-shop-confirmed');
   assert.equal(bindPendingExitBackupCloudShop({ ...pending, cloudShopId: 'already-bound' }, 'other-shop'), null);
   assert.equal(bindPendingExitBackupCloudShop({ ...pending, cloudPending: false }, 'other-shop'), null);
