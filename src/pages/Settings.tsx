@@ -1050,13 +1050,13 @@ export default function Settings() {
         setRecoveryScopeReady(true);
       }
       const exported = markRecoveryKeyExported(scope);
-      if (!exported.ok) throw new Error(exported.error || 'Could not record the imported Recovery Key file.');
       setRecoveryKeyReady(true);
-      setRecoveryKeyMsg(
-        idMatch?.[1]
-          ? 'Shop Backup ID + Recovery Key imported once. Future automatic and manual Google backups will reuse them without another paste.'
-          : 'Existing Recovery Key imported for this shop. Future automatic and manual Google backups will reuse it without another paste.',
-      );
+      const importedMessage = idMatch?.[1]
+        ? 'Shop Backup ID + Recovery Key imported once. Future automatic and manual Google backups will reuse them without another paste.'
+        : 'Existing Recovery Key imported for this shop. Future automatic and manual Google backups will reuse it without another paste.';
+      setRecoveryKeyMsg(exported.ok
+        ? importedMessage
+        : importedMessage + ' ' + (exported.error || 'Export status could not be recorded; export RECOVERY_KEY.txt again before Safe Exit.'));
       setGMsg('');
     } catch (error) {
       setRecoveryKeyMsg(error instanceof Error ? error.message : 'Could not import the Recovery Key.');
