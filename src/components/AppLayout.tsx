@@ -12,7 +12,7 @@ import { usePOS } from '../lib/store';
 import { fmtNum } from '../lib/utils';
 import { downloadBackup } from '../lib/backup';
 import { getLocalShopId, getGoogleScriptUrl, isGoogleSyncEnabled } from '../lib/driveSync';
-import { getRecoveryKey, hasRecoveryKey } from '../lib/backupCrypto';
+import { getRecoveryKey, hasRecoveryKey, sha256Hex } from '../lib/backupCrypto';
 import { saveVerifiedDesktopFile } from '../lib/desktopFile';
 import { queueWrite } from '../lib/offline';
 import { Avatar, Modal } from './ui';
@@ -23,7 +23,7 @@ import { getSyncManagerState, subscribeSyncManager, runSyncNow } from '../lib/sy
 import { getCloudShopId } from '../lib/cloudSync';
 import { flushCloudSyncForExit } from '../lib/cloudSyncBridge';
 import { supabase } from '../lib/supabase';
-import { idbGetMeta } from '../lib/db';
+import { idbGetMeta, idbListQueue } from '../lib/db';
 import { saveVerifiedLocalExitRecovery, syncStableExitSnapshot } from '../lib/exitSnapshot';
 
 interface NavDef {
@@ -729,7 +729,15 @@ export default function AppLayout() {
                 await queueWrite('offline_exit_backup_reconcile', { enqueueSnapshot: false });
                 const result = await downloadBackup(snapshot, 'manual', { download: true, cloud: false });
                 localPendingQueueCount = result.pendingQueueCount || 0;
-                return { local: result.local, verified: result.verified, error: result.error };
+                return {
+                  local: result.local,
+                  verified: result.verified,
+                  error: result.error,
+                  verify: async () => {
+                    const currentQueue = await idbListQueue();
+                    return Boolean(result.queueSha256 && result.queueSha256 === await sha256Hex(JSON.stringify(currentQueue)));
+                  },
+                };
               },
               async () => {
                 const recoveryKey = getRecoveryKey(shopId);
