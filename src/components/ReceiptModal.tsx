@@ -125,6 +125,7 @@ export default function ReceiptModal({ sale, preferredWhatsAppPhone, onClose, on
   const logoConfigError=configuredLogo&&!isValidReceiptLogoDataUrl(state.settings.receiptLogoDataUrl);
   const logoError=printWithoutLogo?'':logoConfigError?'The saved shop logo is invalid. Please upload it again in Settings.':logoLoadError;
   const invoiceCaptureRef=useRef<HTMLDivElement>(null);
+  useEffect(()=>setPrintWithoutLogo(false),[sale?.id]);
   useEffect(()=>{
     if(!sale){setBrandedBillFile(null);return;}
     let active=true;
