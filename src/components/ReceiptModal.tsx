@@ -119,6 +119,10 @@ export default function ReceiptModal({ sale, preferredWhatsAppPhone, onClose, on
   const [shareMessage,setShareMessage]=useState('');
   const [brandedBillFile,setBrandedBillFile]=useState<File|null>(null);
   const [sharePreparing,setSharePreparing]=useState(false);
+  const [logoLoadError,setLogoLoadError]=useState('');
+  const configuredLogo=typeof state.settings.receiptLogoDataUrl==='string'&&state.settings.receiptLogoDataUrl.trim().length>0;
+  const logoConfigError=configuredLogo&&!isValidReceiptLogoDataUrl(state.settings.receiptLogoDataUrl);
+  const logoError=logoConfigError?'The saved shop logo is invalid. Please upload it again in Settings.':logoLoadError;
   const invoiceCaptureRef=useRef<HTMLDivElement>(null);
   useEffect(()=>{
     if(!sale){setBrandedBillFile(null);return;}
@@ -126,6 +130,12 @@ export default function ReceiptModal({ sale, preferredWhatsAppPhone, onClose, on
     setBrandedBillFile(null);
     setSharePreparing(true);
     setShareMessage('');
+    setLogoLoadError('');
+    if(configuredLogo&&!isValidReceiptLogoDataUrl(state.settings.receiptLogoDataUrl)){
+      setSharePreparing(false);
+      setShareMessage('The saved shop logo is invalid. Please upload it again in Settings.');
+      return;
+    }
     const timer=window.setTimeout(()=>{
       const node=invoiceCaptureRef.current;
       if(!node){if(active){setSharePreparing(false);setShareMessage('Could not prepare the branded bill image.');}return;}
@@ -138,7 +148,11 @@ export default function ReceiptModal({ sale, preferredWhatsAppPhone, onClose, on
         if(!blob)throw new Error('Image generation returned no file.');
         setBrandedBillFile(new File([blob],`${sale.billNo.replace(/[^A-Za-z0-9_-]/g,'_')}.png`,{type:'image/png'}));
       })().catch(error=>{
-        if(active)setShareMessage(error instanceof Error?`Could not create branded bill image: ${error.message}`:'Could not create branded bill image.');
+        if(active){
+          const message=configuredLogo?'The shop logo was selected but could not be displayed. Please re-upload it in Settings.':error instanceof Error?`Could not create bill image: ${error.message}`:'Could not create bill image.';
+          if(configuredLogo)setLogoLoadError(message);
+          setShareMessage(message);
+        }
       }).finally(()=>{if(active)setSharePreparing(false);});
     },0);
     return()=>{active=false;window.clearTimeout(timer);};
@@ -161,6 +175,7 @@ export default function ReceiptModal({ sale, preferredWhatsAppPhone, onClose, on
     setWhatsappOpen(false);
   };
   const printInvoice=(paper:'A4'|'A5')=>{
+    if(logoError){setShareMessage(logoError);return;}
     document.body.classList.add('printing-invoice');
     document.body.classList.toggle('printing-invoice-a5',paper==='A5');
     let fallback=0;
@@ -170,6 +185,7 @@ export default function ReceiptModal({ sale, preferredWhatsAppPhone, onClose, on
     window.print();
   };
   const shareBrandedBill=()=>{
+    if(logoError){setShareMessage(logoError);return;}
     if(!brandedBillFile){setShareMessage(sharePreparing?'Branded bill image is still preparing…':'Branded bill image is not ready. Close and reopen this receipt to try again.');return;}
     const text=buildWhatsAppText(sale,state.settings);
     if(typeof navigator.share==='function'&&typeof navigator.canShare==='function'&&navigator.canShare({files:[brandedBillFile]})){
@@ -186,15 +202,16 @@ export default function ReceiptModal({ sale, preferredWhatsAppPhone, onClose, on
   return <><Modal open={!!sale} onClose={onClose} title="Sale completed" sub={`Bill ${sale.billNo} saved to sales history`}>
     <div className="bg-raised rounded-2xl p-4 max-h-[46vh] overflow-y-auto border border-line"><ReceiptSheet sale={sale}/></div>
     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 mt-5">
-      <button className="btn btn-primary min-h-11 w-full justify-center whitespace-normal text-center leading-tight" onClick={()=>window.print()}><Printer size={15}/> Print 80mm</button>
-      <button type="button" className="btn btn-soft min-h-11 w-full justify-center whitespace-normal text-center leading-tight" onClick={()=>printInvoice('A4')}><Printer size={15}/> A4 / Save PDF</button>
-      <button type="button" className="btn btn-soft min-h-11 w-full justify-center whitespace-normal text-center leading-tight" onClick={()=>printInvoice('A5')}><Printer size={15}/> A5 / Save PDF</button>
-      <button type="button" className="btn btn-soft min-h-11 w-full sm:col-span-2 min-w-0 justify-center gap-2 whitespace-normal text-center leading-tight" disabled={sharePreparing||!brandedBillFile} onClick={shareBrandedBill}><MessageCircle size={15} className="shrink-0"/> <span className="min-w-0 break-words text-center">{sharePreparing?'Preparing image…':'WhatsApp bill image'}</span></button>
+      <button className="btn btn-primary min-h-11 w-full justify-center whitespace-normal text-center leading-tight" disabled={!!logoError} onClick={()=>window.print()}><Printer size={15}/> Print 80mm</button>
+      <button type="button" className="btn btn-soft min-h-11 w-full justify-center whitespace-normal text-center leading-tight" disabled={!!logoError} onClick={()=>printInvoice('A4')}><Printer size={15}/> A4 / Save PDF</button>
+      <button type="button" className="btn btn-soft min-h-11 w-full justify-center whitespace-normal text-center leading-tight" disabled={!!logoError} onClick={()=>printInvoice('A5')}><Printer size={15}/> A5 / Save PDF</button>
+      <button type="button" className="btn btn-soft min-h-11 w-full sm:col-span-2 min-w-0 justify-center gap-2 whitespace-normal text-center leading-tight" disabled={!!logoError||sharePreparing||!brandedBillFile} onClick={shareBrandedBill}><MessageCircle size={15} className="shrink-0"/> <span className="min-w-0 break-words text-center">{sharePreparing?'Preparing image…':'WhatsApp bill image'}</span></button>
       <button type="button" className="btn min-h-11 w-full sm:col-span-2 min-w-0 justify-center gap-2 whitespace-normal text-center leading-tight !text-white" onClick={openWhatsApp} style={{background:'linear-gradient(135deg,#25d366,#128c7e)',boxShadow:'0 8px 20px -6px rgba(18,140,126,.5)'}}><MessageCircle size={15} className="shrink-0"/> <span className="min-w-0 break-words text-center">WhatsApp text receipt</span></button>
       <button className="btn btn-soft min-h-11 w-full justify-center whitespace-normal text-center leading-tight" onClick={()=>{onClose();onNewSale?.();}}><Plus size={15}/> New sale</button>
     </div>
     <p className="text-[11px] text-sub mt-2">WhatsApp bill image opens the device share sheet (choose WhatsApp). WhatsApp text receipt opens a pre-filled text message.</p>
-    {shareMessage && <p className="text-xs text-sub mt-2" role="status">{shareMessage}</p>}
+    {logoError && <p className="text-xs text-rose-600 mt-2" role="alert">{logoError}</p>}
+    {!logoError&&shareMessage && <p className="text-xs text-sub mt-2" role="status">{shareMessage}</p>}
   </Modal>
   <Modal open={whatsappOpen} onClose={()=>setWhatsappOpen(false)} title="Send bill via WhatsApp" sub={sale.billNo}>
     <div className="space-y-4">
