@@ -999,7 +999,7 @@ export default function Settings() {
   };
 
   const approveRecoveredQueueOperation = async (operation: Awaited<ReturnType<typeof idbListQueue>>[number]) => {
-    if (operation.type !== 'sale_create' && operation.type !== 'purchase_receive') return;
+    if (operation.type !== 'sale_create' && operation.type !== 'purchase_receive' && operation.type !== 'repair_delivery') return;
     try {
       const context = await verifyDriveRecoveryAdminContext();
       if (!context.ok) throw new Error(context.error);
@@ -1010,7 +1010,7 @@ export default function Settings() {
         marker: context.marker, currentDeviceId: context.deviceId, approvedAt: new Date().toISOString(),
       });
       if (!candidate.ok) throw new Error(candidate.error);
-      const label = operation.type === 'sale_create' ? 'offline Sale' : 'processed GRN';
+      const label = operation.type === 'sale_create' ? 'offline Sale' : operation.type === 'purchase_receive' ? 'processed GRN' : 'delivered Repair';
       if (!(await confirmSensitiveAdmin(`approve recovered ${label} ${operation.id} for Cloud shop ${context.shopId}`))) {
         setRecoveredQueueMsg('Admin confirmation cancelled. The operation remains unchanged and paused.');
         return;
@@ -1125,7 +1125,7 @@ export default function Settings() {
       const preflightIssue = findUnsafeCloudRecordQueueEntry(queue, { shopId: scope.shopId, userId: scope.userId });
       if (preflightIssue) {
         const detail = preflightIssue.reason === 'missing_cloud_scope'
-          ? 'Use the per-record Admin approval for an eligible Sale/GRN. Other operation types remain blocked for support review.'
+          ? 'Use the per-record Admin approval for an eligible Sale/GRN/Repair. Other operation types remain blocked for support review.'
           : preflightIssue.reason === 'cloud_scope_mismatch'
             ? 'Sign in to the original Cloud account/shop. This record will not be rebound to the current account.'
             : preflightIssue.reason === 'malformed_payload'
@@ -1824,7 +1824,7 @@ export default function Settings() {
                     : 'Tracked-unit deletion is not replayed automatically because its current Cloud path uses two separate writes and could resurrect a unit if the app stops between them.'}
                 </p>
                 <p className="text-[10px] font-semibold text-amber-700 dark:text-amber-300 mt-3 mb-1">Read-only operation summary (type and ID only; payloads are hidden):</p>
-                <p className="text-[10px] text-amber-700 dark:text-amber-300 mb-2">Only unscoped Sales and already-processed GRNs that exactly match the restored local records can be approved. Approval attaches the current verified Cloud Admin identity; it does not upload until you separately choose Review &amp; resume. Other operation types and mismatched identities remain blocked.</p>
+                <p className="text-[10px] text-amber-700 dark:text-amber-300 mb-2">Only unscoped Sales, already-processed GRNs, and delivered Repairs that exactly match the restored local records can be approved. Approval attaches the current verified Cloud Admin identity; it does not upload until you separately choose Review &amp; resume. Other operation types and mismatched identities remain blocked.</p>
                 <div className="space-y-2 max-h-72 overflow-y-auto">
                   {(recoveredQueueHold === true ? recoveredQueueItems : recoveredQueueItems.filter(op => op.type === 'inventory_unit_delete')).map(op => (
                     <div key={op.id} className="rounded-lg border border-amber-500/20 bg-white/40 dark:bg-black/10 p-2">
@@ -1834,7 +1834,7 @@ export default function Settings() {
                           Mark manually reconciled (do not replay)
                         </button>
                       )}
-                      {(op.type === 'sale_create' || op.type === 'purchase_receive')
+                      {(op.type === 'sale_create' || op.type === 'purchase_receive' || op.type === 'repair_delivery')
                         && user?.role === 'admin' && isMissingCloudScopeQueueOperation(op) && (
                         <button type="button" className="btn btn-soft !py-1 !px-2 text-[10px] mt-2" onClick={() => void approveRecoveredQueueOperation(op)}>
                           Approve for verified Cloud shop
