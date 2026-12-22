@@ -129,11 +129,15 @@ export default function ReceiptModal({ sale, preferredWhatsAppPhone, onClose, on
     const timer=window.setTimeout(()=>{
       const node=invoiceCaptureRef.current;
       if(!node){if(active){setSharePreparing(false);setShareMessage('Could not prepare the branded bill image.');}return;}
-      void toBlob(node,{pixelRatio:2,backgroundColor:'#ffffff'}).then(blob=>{
+      void (async()=>{
+        // Wait for the shop logo and any other invoice images before capturing the WhatsApp bill.
+        await Promise.all(Array.from(node.querySelectorAll('img')).map(image=>image.decode().catch(()=>undefined)));
+        if(!active)return;
+        const blob=await toBlob(node,{pixelRatio:2,backgroundColor:'#ffffff'});
         if(!active)return;
         if(!blob)throw new Error('Image generation returned no file.');
         setBrandedBillFile(new File([blob],`${sale.billNo.replace(/[^A-Za-z0-9_-]/g,'_')}.png`,{type:'image/png'}));
-      }).catch(error=>{
+      })().catch(error=>{
         if(active)setShareMessage(error instanceof Error?`Could not create branded bill image: ${error.message}`:'Could not create branded bill image.');
       }).finally(()=>{if(active)setSharePreparing(false);});
     },0);
