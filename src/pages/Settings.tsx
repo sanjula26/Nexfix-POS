@@ -973,16 +973,23 @@ export default function Settings() {
     if (!supabase) return { ok: false, error: 'Cloud connection is unavailable.' };
     const deviceId = getMachineIdentity().id.trim();
     if (!deviceId) return { ok: false, error: 'This Windows PC has no stable device identity.' };
-    const [devices, snapshot] = await Promise.all([
+    const [memberships, devices, snapshot] = await Promise.all([
+      supabase.from('shop_memberships').select('shop_id,role,active')
+        .eq('user_id', scope.userId).eq('active', true).limit(2),
       supabase.from('pos_devices').select('shop_id,user_id,device_id,revoked_at')
-        .eq('shop_id', scope.shopId).eq('user_id', scope.userId).eq('device_id', deviceId)
-        .is('revoked_at', null).limit(2),
+        .eq('user_id', scope.userId).eq('device_id', deviceId).is('revoked_at', null).limit(2),
       supabase.from('pos_state_snapshots').select('revision').eq('shop_id', scope.shopId).maybeSingle(),
     ]);
-    if (devices.error || snapshot.error) return { ok: false, error: 'The current Windows registration or Cloud snapshot could not be verified.' };
+    if (memberships.error || devices.error || snapshot.error) {
+      return { ok: false, error: 'The Cloud Admin membership, Windows registration, or Cloud snapshot could not be verified.' };
+    }
+    if (!memberships.data || memberships.data.length !== 1 || memberships.data[0].shop_id !== scope.shopId
+      || memberships.data[0].role !== 'admin' || memberships.data[0].active !== true) {
+      return { ok: false, error: 'The signed-in Cloud account must have exactly one active Admin membership for the recovered shop.' };
+    }
     if (!devices.data || devices.data.length !== 1 || devices.data[0].shop_id !== scope.shopId
       || devices.data[0].user_id !== scope.userId || devices.data[0].device_id !== deviceId || devices.data[0].revoked_at !== null) {
-      return { ok: false, error: 'This Windows PC is not actively registered to the current Cloud Admin account and shop.' };
+      return { ok: false, error: 'This Windows PC must have exactly one active registration for the current Cloud Admin account and recovered shop.' };
     }
     if (!snapshot.data || !Number.isSafeInteger(Number(snapshot.data.revision))
       || Number(snapshot.data.revision) < markerValue.revision) {
