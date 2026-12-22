@@ -169,6 +169,7 @@ export default function Quotations() {
   };
 
   const printQuote = (quote: Quotation) => {
+    setMsg('');
     const s = state.settings;
     const title = s.invoiceTitle || 'QUOTATION';
     const subtitle = s.invoiceSubtitle || s.tagline || '';
