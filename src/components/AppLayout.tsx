@@ -19,7 +19,7 @@ import { getCloudActivityState, getCloudActivityScope, subscribeCloudActivity, s
 import { deriveCloudSyncPresentation } from '../lib/cloudSyncPresentation';
 import { getSyncManagerState, subscribeSyncManager, runSyncNow } from '../lib/syncManager';
 import { getCloudShopId } from '../lib/cloudSync';
-import { flushCloudSyncForExit } from '../lib/cloudSyncBridge';
+import { cancelScheduledCloudSync, flushCloudSyncForExit } from '../lib/cloudSyncBridge';
 import { supabase } from '../lib/supabase';
 import { idbDeleteMetaValue, idbGetMeta, idbGetMetaValue, idbListQueue, idbPutMetaValue } from '../lib/db';
 import { syncStableExitSnapshot } from '../lib/exitSnapshot';
@@ -724,6 +724,7 @@ export default function AppLayout() {
             if (!ready) throw new Error('POS data is not ready for a local recovery backup.');
             const adminConfirmed = await confirmSensitiveAdmin('offline Safe Exit with verified encrypted local recovery backup');
             if (!adminConfirmed) throw new Error('Offline Exit was not approved by a local Admin. POS is still open.');
+            cancelScheduledCloudSync();
             const shopId = getLocalShopId();
             if (!shopId || !hasRecoveryKey(shopId)) {
               throw new Error('The shop Recovery Key is not available. Export or restore the correct Recovery Key in Settings before offline Exit.');
