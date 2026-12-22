@@ -10,7 +10,7 @@ import {
 } from 'lucide-react';
 import { usePOS } from '../lib/store';
 import { fmtNum } from '../lib/utils';
-import { downloadBackup } from '../lib/backup';
+import { downloadBackup, markAutoBackupPendingForRetry } from '../lib/backup';
 import { getLocalShopId, getGoogleScriptUrl, isGoogleSyncEnabled } from '../lib/driveSync';
 import { ensureRecoveryKey, hasExportedRecoveryKey, hasRecoveryKey, markRecoveryKeyExported, sha256Hex } from '../lib/backupCrypto';
 import { saveVerifiedDesktopFile } from '../lib/desktopFile';
@@ -743,6 +743,7 @@ export default function AppLayout() {
               throw new Error((onlineFailure ? onlineFailure + ' ' : '') + 'Shop Backup ID is unavailable, so an encrypted local recovery file cannot be created.');
             }
             let localPendingQueueCount = 0;
+            let driveRetryMarkerError = '';
             await saveVerifiedLocalExitRecovery(
               flushLocalPersistence,
               async () => {
@@ -769,6 +770,10 @@ export default function AppLayout() {
                 await queueWrite('offline_exit_backup_reconcile', { enqueueSnapshot: false });
                 const result = await downloadBackup(snapshot, 'manual', { download: true, cloud: false });
                 localPendingQueueCount = result.pendingQueueCount || 0;
+                if (result.local && result.verified) {
+                  const retry = await markAutoBackupPendingForRetry(onlineFailure || 'Safe Exit used the verified local recovery fallback.');
+                  driveRetryMarkerError = retry.error || '';
+                }
                 return {
                   local: result.local,
                   verified: result.verified,
@@ -781,7 +786,7 @@ export default function AppLayout() {
               },
               () => confirmSensitiveAdmin('offline Exit after Cloud / Google Drive could not be confirmed'),
               async () => window.confirm(
-                `Cloud and Google Drive could not both confirm the latest backup (${onlineFailure}). An encrypted local recovery backup and its separate RECOVERY_KEY.txt have now been saved and verified. The recovery file contains ${localPendingQueueCount} pending offline operation(s). Pending Cloud changes will retry after sign-in and reconnect. The failed Drive backup will retry after Google Drive is configured and Daily auto-backup is enabled; otherwise configure it and use Backup now in Settings. Keep both files safely (preferably on separate storage). Close POS now?`
+                `Cloud and Google Drive could not both confirm the latest backup (${onlineFailure}). An encrypted local recovery backup and its separate RECOVERY_KEY.txt have now been saved and verified. The recovery file contains ${localPendingQueueCount} pending offline operation(s). Pending Cloud changes will retry after sign-in and reconnect. Drive retry: ${driveRetryMarkerError ? driveRetryMarkerError : 'pending retry marker saved; it will retry after Google Drive is configured and Daily auto-backup is enabled.'} If automatic retry is disabled, configure Drive and use Backup now in Settings. Keep both files safely (preferably on separate storage). Close POS now?`
               ),
               () => {
                 document.documentElement.inert = true;
