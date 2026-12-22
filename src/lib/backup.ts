@@ -25,6 +25,24 @@ export interface BackupOptions { download?: boolean; cloud?: boolean; recoveryQu
 
 export interface BackupResult { local: boolean; cloud: boolean; verified?: boolean; size?: number; sha256?: string; pendingQueueCount?: number; queueSha256?: string; warning?: string; error?: string; }
 
+export async function markAutoBackupPendingForRetry(reason?: string): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const meta = await idbGetMeta();
+    const retryMarker = getAutoBackupRetryMarker(meta.pendingAutoBackupAt, new Date().toISOString());
+    await idbSetMeta({
+      ...(reason ? { lastCloudBackupError: reason } : {}),
+      pendingAutoBackupAt: retryMarker,
+    });
+    const verifiedMeta = await idbGetMeta();
+    if (verifiedMeta.pendingAutoBackupAt !== retryMarker) {
+      return { ok: false, error: 'The Drive retry marker could not be verified in local storage. Use Settings > Backup now after reopening.' };
+    }
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : 'Could not persist the Drive retry marker.' };
+  }
+}
+
 function pendingCloudOperationMessage(count: number): string {
   return `Google Drive backup is waiting for ${count} pending Cloud operation(s). Keep this PC online and run Sync; the backup will retry after those operations are confirmed.`;
 }
@@ -152,15 +170,8 @@ export async function downloadBackup(state: POSState, kind: 'manual' | 'auto' = 
       // Never advance lastAutoBackupAt on a failed cloud upload. Persist a
       // retry marker even when this upload was initiated by Safe Exit rather
       // than by the scheduler; the next launch/reconnect must retry Drive.
-      const retryMarker = getAutoBackupRetryMarker(meta.pendingAutoBackupAt, new Date().toISOString());
-      await idbSetMeta({
-        lastCloudBackupError: errorMessage,
-        pendingAutoBackupAt: retryMarker,
-      });
-      const verifiedMeta = await idbGetMeta();
-      if (verifiedMeta.pendingAutoBackupAt !== retryMarker) {
-        errorMessage += ' The Drive retry marker could not be verified in local storage; after reopening, use Settings > Backup now.';
-      }
+      const retry = await markAutoBackupPendingForRetry(errorMessage);
+      if (!retry.ok) errorMessage += ' ' + (retry.error || 'The Drive retry marker could not be verified locally.');
     }
   } else if (successful) {
     const now = new Date().toISOString();
