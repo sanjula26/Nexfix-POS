@@ -1638,7 +1638,7 @@ export default function Settings() {
                               return;
                             }
                             const stored = await idbGetMetaValue<unknown>('pending_exit_backup');
-                            if (!isPendingExitBackup(stored)) {
+                            if (!isPendingExitBackup(stored) || stored.snapshotId !== pendingExitBackup.snapshotId) {
                               setPendingExitBackupInvalid(true);
                               setPendingExitBackupMsg('The pending recovery record changed or is invalid. No Cloud shop binding was changed.');
                               return;
