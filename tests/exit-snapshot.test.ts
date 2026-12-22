@@ -7,6 +7,7 @@ import {
   isPendingExitBackup,
   markExitBackupDestinationComplete,
   matchesPendingExitBackupShop,
+  matchesPendingExitBackupDestinationShop,
 } from '../src/lib/offlineExitBackup.ts';
 
 test('exit sync repeats with the newer durable snapshot when state changes during Cloud sync', async () => {
@@ -120,5 +121,27 @@ test('offline Exit outbox retries only against the original Cloud and Drive shop
   assert.equal(matchesPendingExitBackupShop(pending, {
     cloudShopId: null,
     driveShopId: 'drive-shop-original',
+  }), false);
+});
+
+
+test('offline Exit retries Drive independently when the original Cloud shop is unavailable or changed', () => {
+  const pending = createPendingExitBackup({
+    snapshotId: '9f20a49d-88a3-49b0-8f2c-4cb2c7a9b5e1',
+    createdAt: '2026-12-22T03:00:00.000Z',
+    fileName: 'nexfix-backup_20261222_0830.json',
+    fileSize: 4096,
+    sha256: 'e'.repeat(64),
+    cloudPending: true,
+    drivePending: true,
+    cloudShopId: null,
+    driveShopId: 'drive-shop-original',
+  });
+  const current = { cloudShopId: 'cloud-shop-other', driveShopId: 'drive-shop-original' };
+  assert.equal(matchesPendingExitBackupDestinationShop(pending, 'cloud', current), false);
+  assert.equal(matchesPendingExitBackupDestinationShop(pending, 'drive', current), true);
+  assert.equal(matchesPendingExitBackupDestinationShop(pending, 'drive', {
+    cloudShopId: null,
+    driveShopId: 'drive-shop-other',
   }), false);
 });
