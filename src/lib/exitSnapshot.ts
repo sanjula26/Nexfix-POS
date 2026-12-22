@@ -60,8 +60,8 @@ export interface VerifiedLocalBackupResult {
  */
 export async function saveVerifiedLocalExitRecovery<T extends object>(
   getSnapshot: () => Promise<T | null>,
-  saveBackup: (snapshot: T) => Promise<VerifiedLocalBackupResult>,
   saveRecoveryKey: () => Promise<VerifiedLocalBackupResult>,
+  saveBackup: (snapshot: T) => Promise<VerifiedLocalBackupResult>,
   confirmAdmin: () => Promise<boolean>,
   confirmExit: () => Promise<boolean>,
   onAdminConfirmed?: () => void,
@@ -76,14 +76,16 @@ export async function saveVerifiedLocalExitRecovery<T extends object>(
     throw new Error('The latest POS data could not be saved locally. POS is still open.');
   }
 
-  const backup = await saveBackup(snapshot);
-  if (backup.local !== true || backup.verified !== true) {
-    throw new Error(backup.error || 'Encrypted local recovery backup was not saved and verified. POS is still open.');
-  }
-
+  // Save the key first. If power is lost after the encrypted backup is
+  // written, its matching Recovery Key must already exist outside this PC.
   const key = await saveRecoveryKey();
   if (key.ok !== true || key.verified !== true) {
     throw new Error(key.error || 'RECOVERY_KEY.txt was not saved and verified. POS is still open.');
+  }
+
+  const backup = await saveBackup(snapshot);
+  if (backup.local !== true || backup.verified !== true) {
+    throw new Error(backup.error || 'Encrypted local recovery backup was not saved and verified. POS is still open.');
   }
 
   if (backup.verify && !(await backup.verify())) {
