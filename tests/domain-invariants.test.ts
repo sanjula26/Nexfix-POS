@@ -946,7 +946,7 @@ test('unmapped Drive backups are linked only after an exact shop-name match and 
   assert.ok(mapping.includes('drive_backup_shop_id: driveShopId'));
 });
 
-test('Drive snapshot recovery requires exact shop mapping, active Admin/device proof and an absent snapshot', () => {
+test('Drive snapshot recovery requires exact shop mapping, active Admin/device proof and safe snapshot reuse', () => {
   const cloudSource = readFileSync(new URL('../src/lib/cloudSync.ts', import.meta.url), 'utf8');
   const start = cloudSource.indexOf('export async function seedCloudSnapshotFromVerifiedDriveBackup(');
   const end = cloudSource.indexOf('export async function syncCloudShopMetadata(', start);
@@ -958,7 +958,13 @@ test('Drive snapshot recovery requires exact shop mapping, active Admin/device p
   assert.ok(recovery.includes('getCloudDriveBackupShopId(shopId)'));
   assert.ok(recovery.includes('areCloudSnapshotStatesEquivalent'));
   assert.ok(recovery.includes('expectedRevision: 0'));
-  assert.ok(recovery.includes('A Cloud snapshot already exists'));
+  assert.ok(recovery.includes('evaluateVerifiedDriveSnapshotReuse'));
+  const existingSnapshotBranch = recovery.indexOf('if (latestSnapshot.data)');
+  const existingSnapshotCheck = recovery.indexOf('evaluateVerifiedDriveSnapshotReuse', existingSnapshotBranch);
+  const existingSnapshotMapping = recovery.indexOf('verifyDriveMapping()', existingSnapshotBranch);
+  assert.ok(existingSnapshotBranch >= 0 && existingSnapshotCheck > existingSnapshotBranch
+    && existingSnapshotMapping > existingSnapshotCheck,
+    'An existing snapshot must match the verified Drive state before the Drive mapping is updated');
   assert.ok(!recovery.includes('idbAcknowledgeQueue'));
   assert.ok(!recovery.includes('idbEnqueue'));
   const settingsSource = readFileSync(new URL('../src/pages/Settings.tsx', import.meta.url), 'utf8');
