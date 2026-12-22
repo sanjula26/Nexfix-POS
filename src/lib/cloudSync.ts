@@ -557,8 +557,8 @@ export async function seedCloudSnapshotFromVerifiedDriveBackup(
       localState: latestLocal,
     });
     if (!reusable.ok) return { ok: false, error: reusable.error };
-    const mapping = await verifyDriveMapping();
-    if (!mapping.ok) return { ok: false, error: mapping.error || 'The Cloud-to-Drive shop mapping could not be verified.' };
+    const mappingVerification = await verifyDriveMapping();
+    if (!mappingVerification.ok) return { ok: false, error: mappingVerification.error || 'The Cloud-to-Drive shop mapping could not be verified.' };
     if (!persistVerifiedBinding(reusable.revision)) {
       return { ok: false, error: 'The Cloud snapshot already matches the verified Drive backup, but this PC could not save its local shop binding. Keep the queue paused and retry recovery; the Cloud snapshot was not changed.' };
     }
@@ -582,8 +582,8 @@ export async function seedCloudSnapshotFromVerifiedDriveBackup(
         localState: latestLocal,
       });
       if (reusable.ok) {
-        const mapping = await verifyDriveMapping();
-        if (!mapping.ok) return { ok: false, error: mapping.error || 'The Cloud-to-Drive shop mapping could not be verified.' };
+        const mappingVerification = await verifyDriveMapping();
+        if (!mappingVerification.ok) return { ok: false, error: mappingVerification.error || 'The Cloud-to-Drive shop mapping could not be verified.' };
         if (!persistVerifiedBinding(reusable.revision)) {
           return { ok: false, error: 'The verified Drive snapshot exists in Cloud, but this PC could not save its local shop binding. Keep the queue paused and retry recovery; no Cloud snapshot was overwritten.' };
         }
@@ -600,8 +600,8 @@ export async function seedCloudSnapshotFromVerifiedDriveBackup(
     };
   }
 
-  const mapping = await verifyDriveMapping();
-  if (!mapping.ok) return { ok: false, error: mapping.error || 'The Cloud snapshot was created, but its Drive mapping could not be verified. Keep the queue paused and retry recovery.' };
+  const mappingVerification = await verifyDriveMapping();
+  if (!mappingVerification.ok) return { ok: false, error: mappingVerification.error || 'The Cloud snapshot was created, but its Drive mapping could not be verified. Keep the queue paused and retry recovery.' };
 
   if (!persistVerifiedBinding(snapshotResult.revision)) {
     return { ok: false, error: 'The Cloud snapshot was created, but this PC could not save its local shop binding. Keep the queue paused and retry recovery; the snapshot can be safely verified on the next attempt.' };
