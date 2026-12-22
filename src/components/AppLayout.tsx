@@ -18,12 +18,13 @@ import CommandPalette from './CommandPalette';
 import { getCloudActivityState, getCloudActivityScope, subscribeCloudActivity, setCloudActivityScope } from '../lib/cloudActivity';
 import { deriveCloudSyncPresentation } from '../lib/cloudSyncPresentation';
 import { getSyncManagerState, subscribeSyncManager, runSyncNow } from '../lib/syncManager';
-import { getCloudShopId } from '../lib/cloudSync';
+import { ensureCloudShop, getCloudShopId } from '../lib/cloudSync';
 import { cancelScheduledCloudSync, flushCloudSyncForExit } from '../lib/cloudSyncBridge';
 import { supabase } from '../lib/supabase';
 import { idbDeleteMetaValue, idbGetMeta, idbGetMetaValue, idbListQueue, idbPutMetaValue } from '../lib/db';
 import { syncStableExitSnapshot } from '../lib/exitSnapshot';
 import {
+  bindPendingExitBackupCloudShop,
   canStartNewExitBackup,
   createPendingExitBackup,
   isExitBackupFullyReconciled,
@@ -841,12 +842,42 @@ export default function AppLayout() {
           return;
         }
         let pending = stored;
+        setPendingExitBackup(pending);
+        setPendingExitBackupInvalid(false);
+        // A Safe Exit taken before Cloud identity was available leaves this
+        // destination unbound. Resolve the active shop through the existing
+        // device/membership checks, then require both local Admin approval and
+        // an explicit confirmation of the exact Cloud Shop ID before binding.
+        // Never guess from the Drive Shop ID or silently send data cross-shop.
+        if (pending.cloudPending && !pending.cloudShopId) {
+          try {
+            const cloud = await ensureCloudShop('Nexfix Shop');
+            if (!cloud.ok || !cloud.shopId || cloud.role !== 'admin') {
+              throw new Error(cloud.error || 'A verified Cloud Admin shop is required before retrying this backup.');
+            }
+            const adminApproved = await confirmSensitiveAdmin(
+              `bind this pending offline recovery backup to Cloud shop ${cloud.shopId}`,
+            );
+            if (!adminApproved) throw new Error('Cloud shop binding was not approved by a local Admin.');
+            const explicitlyApproved = window.confirm(
+              `This offline recovery record has no original Cloud shop ID. Bind it to the verified Cloud shop ${cloud.shopId}? Continue only if this is the same original shop. A different shop must not receive this backup.`,
+            );
+            if (!explicitlyApproved) throw new Error('Cloud shop binding was cancelled.');
+            const bound = bindPendingExitBackupCloudShop(pending, cloud.shopId);
+            if (!bound) throw new Error('The pending Cloud shop binding could not be prepared safely.');
+            if (!(await idbPutMetaValue('pending_exit_backup', bound, 'strict'))) {
+              throw new Error('The verified Cloud shop binding could not be saved durably. Cloud retry remains pending.');
+            }
+            pending = bound;
+            setPendingExitBackup(pending);
+          } catch {
+            // Keep Cloud pending, but still attempt the independently scoped Drive destination.
+          }
+        }
         const currentShopIds = {
           cloudShopId: getCloudShopId() || null,
           driveShopId: getDriveShopId() || getLocalShopId() || null,
         };
-        setPendingExitBackup(pending);
-        setPendingExitBackupInvalid(false);
         // Cloud and Drive are separate destinations. A missing or changed Cloud
         // binding must not prevent a correctly bound Drive retry (and vice versa).
         if (pending.cloudPending && matchesPendingExitBackupDestinationShop(pending, 'cloud', currentShopIds)) {
@@ -898,7 +929,7 @@ export default function AppLayout() {
       window.removeEventListener('online', handleWake);
       window.removeEventListener('focus', handleWake);
     };
-  }, [ready, user?.role, flushLocalPersistence, location.pathname, connectivity]);
+  }, [ready, user?.role, flushLocalPersistence, location.pathname, connectivity, confirmSensitiveAdmin]);
 
   useEffect(() => {
     lastActivityRef.current = Date.now();
@@ -1111,13 +1142,15 @@ export default function AppLayout() {
           {(pendingExitBackup || pendingExitBackupInvalid) && (
             <span
               className="hidden lg:inline-flex items-center gap-1.5 rounded-full border border-amber-500/30 bg-amber-500/10 px-3 py-1.5 text-[10px] font-bold text-amber-700 dark:text-amber-300"
-              title={pendingExitBackupInvalid ? 'The saved offline recovery status could not be read. Check Settings and do not assume Cloud/Drive retry is complete.' : `Verified local recovery file ${pendingExitBackup?.fileName}; ${pendingExitBackup?.cloudPending ? 'Cloud pending' : 'Cloud confirmed'}; ${pendingExitBackup?.drivePending ? 'Google Drive pending' : 'Google Drive confirmed'}.`}
+              title={pendingExitBackupInvalid ? 'The saved offline recovery status could not be read. Check Settings and do not assume Cloud/Drive retry is complete.' : `Verified local recovery file ${pendingExitBackup?.fileName}; ${pendingExitBackup?.cloudPending ? (pendingExitBackup?.cloudShopId ? 'Cloud pending' : 'Cloud shop needs Admin confirmation') : 'Cloud confirmed'}; ${pendingExitBackup?.drivePending ? 'Google Drive pending' : 'Google Drive confirmed'}.`}
               aria-live="polite"
             >
               <CloudUpload size={12} />
-              {pendingExitBackupInvalid ? 'Recovery status needs review' : pendingExitBackup?.cloudPending && pendingExitBackup?.drivePending
-                ? 'Cloud + Drive pending'
-                : pendingExitBackup?.cloudPending ? 'Cloud pending' : 'Drive pending'}
+              {pendingExitBackupInvalid ? 'Recovery status needs review' : pendingExitBackup?.cloudPending && !pendingExitBackup?.cloudShopId
+                ? 'Cloud link needed'
+                : pendingExitBackup?.cloudPending && pendingExitBackup?.drivePending
+                  ? 'Cloud + Drive pending'
+                  : pendingExitBackup?.cloudPending ? 'Cloud pending' : 'Drive pending'}
             </span>
           )}
           <Clock />
