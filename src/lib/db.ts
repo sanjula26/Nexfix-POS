@@ -451,11 +451,11 @@ export async function idbGetMetaValue<T>(key: string): Promise<T | null> {
   return row?.value ?? null;
 }
 
-export async function idbPutMetaValue<T>(key: string, value: T): Promise<boolean> {
+export async function idbPutMetaValue<T>(key: string, value: T, durability: IDBTransactionDurability = 'default'): Promise<boolean> {
   if (!key) return false;
   try {
     const db = await getDB();
-    const tx = db.transaction(STORE_META, 'readwrite');
+    const tx = idbReadWriteTransaction(db, STORE_META, durability);
     tx.objectStore(STORE_META).put({ key, value, updatedAt: new Date().toISOString() });
     await idbTransactionComplete(tx, 'Local metadata save failed');
     return true;
@@ -464,11 +464,11 @@ export async function idbPutMetaValue<T>(key: string, value: T): Promise<boolean
   }
 }
 
-export async function idbDeleteMetaValue(key: string): Promise<boolean> {
+export async function idbDeleteMetaValue(key: string, durability: IDBTransactionDurability = 'default'): Promise<boolean> {
   if (!key) return false;
   try {
     const db = await getDB();
-    const tx = db.transaction(STORE_META, 'readwrite');
+    const tx = idbReadWriteTransaction(db, STORE_META, durability);
     tx.objectStore(STORE_META).delete(key);
     await idbTransactionComplete(tx, 'Local metadata delete failed');
     return true;

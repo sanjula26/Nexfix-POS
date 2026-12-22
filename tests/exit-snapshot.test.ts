@@ -1,6 +1,16 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { syncStableExitSnapshot } from '../src/lib/exitSnapshot.ts';
+import {
+  bindPendingExitBackupCloudShop,
+  canStartNewExitBackup,
+  createPendingExitBackup,
+  isExitBackupFullyReconciled,
+  isPendingExitBackup,
+  markExitBackupDestinationComplete,
+  matchesPendingExitBackupShop,
+  matchesPendingExitBackupDestinationShop,
+} from '../src/lib/offlineExitBackup.ts';
 
 test('exit sync repeats with the newer durable snapshot when state changes during Cloud sync', async () => {
   const first = { revision: 1 };
@@ -49,4 +59,145 @@ test('exit sync rejects a missing durable snapshot', async () => {
     syncStableExitSnapshot(async () => null, async () => ({ status: 'synced', pending: 0 })),
     /IndexedDB/,
   );
+});
+
+
+test('offline Exit receipt is accepted only with a verified file identity and valid remote-pending flags', () => {
+  const receipt = createPendingExitBackup({
+    snapshotId: '9f20a49d-88a3-49b0-8f2c-4cb2c7a9b5e1',
+    createdAt: '2026-12-22T03:00:00.000Z',
+    fileName: 'nexfix-backup_20261222_0830.json',
+    fileSize: 4096,
+    sha256: 'a'.repeat(64),
+    cloudPending: true,
+    drivePending: true,
+  });
+  assert.equal(isPendingExitBackup(receipt), true);
+  assert.equal(isExitBackupFullyReconciled(receipt), false);
+  assert.equal(isPendingExitBackup({ ...receipt, sha256: 'bad' }), false);
+  assert.equal(isPendingExitBackup({ ...receipt, fileSize: 0 }), false);
+  assert.equal(isPendingExitBackup({ ...receipt, cloudPending: 'yes' }), false);
+});
+
+test('offline Exit outbox clears each remote destination independently and only completes after both', () => {
+  const receipt = createPendingExitBackup({
+    snapshotId: '9f20a49d-88a3-49b0-8f2c-4cb2c7a9b5e1',
+    createdAt: '2026-12-22T03:00:00.000Z',
+    fileName: 'nexfix-backup_20261222_0830.json',
+    fileSize: 4096,
+    sha256: 'b'.repeat(64),
+  });
+  const cloudDone = markExitBackupDestinationComplete(receipt, 'cloud');
+  assert.equal(cloudDone.cloudPending, false);
+  assert.equal(cloudDone.drivePending, true);
+  assert.equal(isExitBackupFullyReconciled(cloudDone), false);
+  const driveDone = markExitBackupDestinationComplete(cloudDone, 'drive');
+  assert.equal(isExitBackupFullyReconciled(driveDone), true);
+});
+
+
+test('offline Exit outbox retries only against the original Cloud and Drive shop identities', () => {
+  const pending = createPendingExitBackup({
+    snapshotId: '9f20a49d-88a3-49b0-8f2c-4cb2c7a9b5e1',
+    createdAt: '2026-12-22T03:00:00.000Z',
+    fileName: 'nexfix-backup_20261222_0830.json',
+    fileSize: 4096,
+    sha256: 'd'.repeat(64),
+    cloudPending: true,
+    drivePending: true,
+    cloudShopId: 'cloud-shop-original',
+    driveShopId: 'drive-shop-original',
+  });
+  assert.equal(matchesPendingExitBackupShop(pending, {
+    cloudShopId: 'cloud-shop-original',
+    driveShopId: 'drive-shop-original',
+  }), true);
+  assert.equal(matchesPendingExitBackupShop(pending, {
+    cloudShopId: 'cloud-shop-other',
+    driveShopId: 'drive-shop-original',
+  }), false);
+  assert.equal(matchesPendingExitBackupShop(pending, {
+    cloudShopId: 'cloud-shop-original',
+    driveShopId: 'drive-shop-other',
+  }), false);
+  assert.equal(matchesPendingExitBackupShop(pending, {
+    cloudShopId: null,
+    driveShopId: 'drive-shop-original',
+  }), false);
+});
+
+
+test('offline Exit retries Drive independently when the original Cloud shop is unavailable or changed', () => {
+  const pending = createPendingExitBackup({
+    snapshotId: '9f20a49d-88a3-49b0-8f2c-4cb2c7a9b5e1',
+    createdAt: '2026-12-22T03:00:00.000Z',
+    fileName: 'nexfix-backup_20261222_0830.json',
+    fileSize: 4096,
+    sha256: 'e'.repeat(64),
+    cloudPending: true,
+    drivePending: true,
+    cloudShopId: null,
+    driveShopId: 'drive-shop-original',
+  });
+  const current = { cloudShopId: 'cloud-shop-other', driveShopId: 'drive-shop-original' };
+  assert.equal(matchesPendingExitBackupDestinationShop(pending, 'cloud', current), false);
+  assert.equal(matchesPendingExitBackupDestinationShop(pending, 'drive', current), true);
+  assert.equal(matchesPendingExitBackupDestinationShop(pending, 'drive', {
+    cloudShopId: null,
+    driveShopId: 'drive-shop-other',
+  }), false);
+
+  const driveOnly = createPendingExitBackup({
+    snapshotId: '9f20a49d-88a3-49b0-8f2c-4cb2c7a9b5e1',
+    createdAt: '2026-12-22T03:00:00.000Z',
+    fileName: 'nexfix-backup_20261222_0830.json',
+    fileSize: 4096,
+    sha256: 'f'.repeat(64),
+    cloudPending: false,
+    drivePending: true,
+    cloudShopId: null,
+    driveShopId: 'drive-shop-original',
+  });
+  assert.equal(matchesPendingExitBackupShop(driveOnly, {
+    cloudShopId: null,
+    driveShopId: 'drive-shop-original',
+  }), true);
+});
+
+
+test('pending Cloud shop can be bound only when it was missing and still requires retry', () => {
+  const pending = createPendingExitBackup({
+    snapshotId: '9f20a49d-88a3-49b0-8f2c-4cb2c7a9b5e1',
+    createdAt: '2026-12-22T03:00:00.000Z',
+    fileName: 'nexfix-backup_20261222_0830.json',
+    fileSize: 4096,
+    sha256: 'a'.repeat(64),
+    cloudPending: true,
+    drivePending: false,
+    cloudShopId: null,
+    driveShopId: null,
+  });
+  assert.equal(bindPendingExitBackupCloudShop(pending, ''), null);
+  assert.equal(bindPendingExitBackupCloudShop(pending, 'cloud-shop-confirmed')?.cloudShopId, 'cloud-shop-confirmed');
+  assert.equal(bindPendingExitBackupCloudShop({ ...pending, cloudShopId: 'already-bound' }, 'other-shop'), null);
+  assert.equal(bindPendingExitBackupCloudShop({ ...pending, cloudPending: false }, 'other-shop'), null);
+});
+
+
+test('a single-slot offline Exit outbox never overwrites pending or malformed recovery work', () => {
+  assert.equal(canStartNewExitBackup(null), true);
+  const pending = createPendingExitBackup({
+    snapshotId: '9f20a49d-88a3-49b0-8f2c-4cb2c7a9b5e1',
+    createdAt: '2026-12-22T03:00:00.000Z',
+    fileName: 'nexfix-backup_20261222_0830.json',
+    fileSize: 4096,
+    sha256: 'a'.repeat(64),
+    cloudPending: true,
+    drivePending: false,
+    cloudShopId: 'shop-original',
+    driveShopId: null,
+  });
+  assert.equal(canStartNewExitBackup(pending), false);
+  assert.equal(canStartNewExitBackup({ ...pending, cloudPending: false }), true);
+  assert.equal(canStartNewExitBackup({ ...pending, sha256: 'invalid' }), false);
 });

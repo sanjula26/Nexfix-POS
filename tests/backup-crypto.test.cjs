@@ -113,3 +113,24 @@ test('encrypted manual recovery package keeps pending operations confidential an
   assert.ok(getRecoveryKey('shop-manual-package'));
   assert.deepEqual(await decryptBackupEnvelope(envelope), recoveryPackage);
 });
+
+
+test('offline Safe Exit requires a verified Recovery Key export matching the current shop key', async () => {
+  const {
+    ensureRecoveryKey,
+    hasRecoveryKeyExportProof,
+    markRecoveryKeyExported,
+    setRecoveryKey,
+  } = await loadBackupCrypto();
+  const scope = 'shop-recovery-export-proof';
+  ensureRecoveryKey(scope);
+
+  assert.equal(await hasRecoveryKeyExportProof(scope), false);
+  assert.equal(await markRecoveryKeyExported(scope, 'not-a-sha256'), false);
+  assert.equal(await markRecoveryKeyExported(scope, 'c'.repeat(64)), true);
+  assert.equal(await hasRecoveryKeyExportProof(scope), true);
+
+  const replacementKey = Buffer.from(webcrypto.getRandomValues(new Uint8Array(32))).toString('base64url');
+  assert.equal(setRecoveryKey(replacementKey, scope).ok, true);
+  assert.equal(await hasRecoveryKeyExportProof(scope), false);
+});
