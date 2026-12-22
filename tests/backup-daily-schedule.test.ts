@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { isAutomaticBackupDue } from '../src/lib/backupSchedule.ts';
+import { getAutoBackupRetryMarker, isAutomaticBackupDue } from '../src/lib/backupSchedule.ts';
 
 test('daily schedule runs once when the local calendar date changes, even before 24 hours elapsed', () => {
   const previous = new Date(2026, 11, 19, 23, 59).toISOString();
@@ -26,4 +26,20 @@ test('OFF disables automatic backups and shorter intervals remain elapsed-time b
   assert.equal(isAutomaticBackupDue(previous, now, 0), false);
   assert.equal(isAutomaticBackupDue(previous, now, 6), false);
   assert.equal(isAutomaticBackupDue(previous, now, 5), true);
+});
+
+
+test('failed Safe Exit Drive upload creates a durable retry marker when none exists', () => {
+  const failedAt = '2026-12-22T01:00:00.000Z';
+  assert.equal(getAutoBackupRetryMarker(undefined, failedAt), failedAt);
+});
+
+test('failed Drive retry preserves the original pending marker instead of resetting its age', () => {
+  const pending = '2026-12-21T20:00:00.000Z';
+  assert.equal(getAutoBackupRetryMarker(pending, '2026-12-22T01:00:00.000Z'), pending);
+});
+
+test('invalid retry timestamps are rejected and an invalid prior marker is replaced', () => {
+  assert.equal(getAutoBackupRetryMarker('invalid', '2026-12-22T01:00:00.000Z'), '2026-12-22T01:00:00.000Z');
+  assert.throws(() => getAutoBackupRetryMarker(undefined, 'invalid'), /failure time is invalid/);
 });
