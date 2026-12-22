@@ -8,11 +8,11 @@ import type { QueueOp } from './db';
 import { idbAvailable, idbGetMeta, idbListQueue, idbSaveRecoverySnapshot, idbSetMeta } from './db';
 import { getPendingBusinessQueueOperations } from './backupQueueGuard';
 import { dkey } from './utils';
-import { encryptBackupState, sha256Hex } from './backupCrypto';
+import { encryptBackupState, hasRecoveryKey, sha256Hex } from './backupCrypto';
 import { saveVerifiedDesktopFile } from './desktopFile';
-import { backupStateToGoogle, getGoogleScriptUrl, getLocalShopId, isGoogleSyncEnabled } from './driveSync';
+import { backupStateToGoogle, getGoogleScriptUrl, getLocalShopId, hasExplicitDriveShopRecoveryOverride, isGoogleSyncEnabled } from './driveSync';
 import { validateBackup, type BackupEnvelope } from './backupValidation';
-import { getAutoBackupRetryMarker, isAutomaticBackupDue } from './backupSchedule';
+import { getAutoBackupRetryMarker, isAutomaticBackupDue, shouldRefuseMissingRecoveryKey } from './backupSchedule';
 export { parseBackup, validateBackup, validateBackupForRestore, type BackupEnvelope } from './backupValidation';
 
 export function buildBackupFilename(prefix = 'nexfix-backup'): string {
@@ -51,6 +51,19 @@ export async function downloadBackup(state: POSState, kind: 'manual' | 'auto' = 
   // Automatic/reconnect backups are cloud-only. A local JSON file is an explicit manual action.
   const wantDownload = kind === 'manual' && options.download !== false;
   const wantCloud = options.cloud !== false && isGoogleSyncEnabled();
+  const shopIdAtStart = getLocalShopId();
+  const metaAtStart = await idbGetMeta();
+  if (shopIdAtStart && shouldRefuseMissingRecoveryKey(
+    hasRecoveryKey(shopIdAtStart),
+    hasExplicitDriveShopRecoveryOverride(),
+    Boolean(metaAtStart.lastManualBackupAt || metaAtStart.lastAutoBackupAt || metaAtStart.lastCloudBackupAt),
+  )) {
+    return {
+      local: false,
+      cloud: false,
+      error: 'This shop already has a recovery identity or backup history, but this PC has no matching Recovery Key. Import the original RECOVERY_KEY.txt. Refusing to generate a replacement key that cannot decrypt older backups.',
+    };
+  }
   let local = false;
   let cloud = false;
   let errorMessage: string | undefined;
