@@ -92,12 +92,7 @@ export function matchesPendingExitBackupShop(
   pending: PendingExitBackup,
   current: { cloudShopId: string | null; driveShopId: string | null },
 ): boolean {
-  if (pending.cloudPending || pending.drivePending) {
-    if (!pending.cloudShopId || !current.cloudShopId || pending.cloudShopId !== current.cloudShopId) return false;
-  }
-  if (pending.drivePending) {
-    if (!pending.driveShopId || !current.driveShopId || pending.driveShopId !== current.driveShopId) return false;
-  }
-  return true;
+  return matchesPendingExitBackupDestinationShop(pending, 'cloud', current)
+    && matchesPendingExitBackupDestinationShop(pending, 'drive', current);
 }
 
