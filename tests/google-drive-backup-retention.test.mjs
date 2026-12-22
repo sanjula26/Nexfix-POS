@@ -7,6 +7,7 @@ const mirror = await readFile(new URL('../docs/GoogleAppsScript_Code.gs', import
 const client = await readFile(new URL('../src/lib/driveSync.ts', import.meta.url), 'utf8');
 const deploymentGuide = await readFile(new URL('../docs/google-apps-script.md', import.meta.url), 'utf8');
 const apiKeyGuide = await readFile(new URL('../docs/google-apps-script-api-key.md', import.meta.url), 'utf8');
+const productionGuide = await readFile(new URL('../docs/GOOGLE_DRIVE_BACKUP_PRODUCTION_DEPLOYMENT.md', import.meta.url), 'utf8');
 
 test('Apps Script mirror stays byte-for-byte identical to deployment source', () => {
   assert.equal(mirror, script);
@@ -21,6 +22,9 @@ test('operator deployment documentation stays aligned with the current server/cl
   assert.match(deploymentGuide, /Current repository server version: \*\*3\.3\.5\*\*/);
   assert.match(deploymentGuide, /Current POS client version gate: \*\*3\.3\.5\*\*/);
   assert.doesNotMatch(deploymentGuide, /3\.3\.2/);
+  assert.match(productionGuide, /Current server version: \*\*3\.3\.5\*\*/);
+  assert.match(productionGuide, /Current POS client version gate: \*\*3\.3\.5\*\*/);
+  assert.doesNotMatch(productionGuide, /3\.3\.2/);
 });
 
 test('API-key documentation names the exact current transport setting and rejects obsolete setup guidance', () => {
@@ -31,6 +35,9 @@ test('API-key documentation names the exact current transport setting and reject
   assert.match(apiKeyGuide, /transport gate, not a true secret/);
   assert.doesNotMatch(apiKeyGuide, /no API key is used/);
   assert.doesNotMatch(apiKeyGuide, /Do \*\*not\*\* create `NEXFIX_API_KEY`/);
+  assert.match(productionGuide, /NEXFIX_BACKUP_API_KEY/);
+  assert.match(productionGuide, /VITE_GOOGLE_BACKUP_API_KEY/);
+  assert.match(productionGuide, /not a true secret/);
 });
 
 test('new single-file and multipart restore points include their unique backup id', () => {
