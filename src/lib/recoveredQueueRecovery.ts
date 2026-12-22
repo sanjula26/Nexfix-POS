@@ -50,7 +50,7 @@ function stableJson(value: unknown): string {
     return Object.fromEntries(Object.keys(record).filter(key => record[key] !== undefined).sort()
       .map(key => [key, normalize(record[key])]));
   };
-  return JSON.stringify(normalize(value));
+  return JSON.stringify(normalize(value)) ?? 'undefined';
 }
 
 function expectedOfflineSaleInput(sale: Sale, state: POSState): Record<string, unknown> {
