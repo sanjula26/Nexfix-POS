@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { syncStableExitSnapshot } from '../src/lib/exitSnapshot.ts';
 import {
+  bindPendingExitBackupCloudShop,
   createPendingExitBackup,
   isExitBackupFullyReconciled,
   isPendingExitBackup,
@@ -160,4 +161,23 @@ test('offline Exit retries Drive independently when the original Cloud shop is u
     cloudShopId: null,
     driveShopId: 'drive-shop-original',
   }), true);
+});
+
+
+test('pending Cloud shop can be bound only when it was missing and still requires retry', () => {
+  const pending = createPendingExitBackup({
+    snapshotId: '9f20a49d-88a3-49b0-8f2c-4cb2c7a9b5e1',
+    createdAt: '2026-12-22T03:00:00.000Z',
+    fileName: 'nexfix-backup_20261222_0830.json',
+    fileSize: 4096,
+    sha256: 'a'.repeat(64),
+    cloudPending: true,
+    drivePending: false,
+    cloudShopId: null,
+    driveShopId: null,
+  });
+  assert.equal(bindPendingExitBackupCloudShop(pending, '').cloudShopId, null);
+  assert.equal(bindPendingExitBackupCloudShop(pending, 'cloud-shop-confirmed')?.cloudShopId, 'cloud-shop-confirmed');
+  assert.equal(bindPendingExitBackupCloudShop({ ...pending, cloudShopId: 'already-bound' }, 'other-shop'), null);
+  assert.equal(bindPendingExitBackupCloudShop({ ...pending, cloudPending: false }, 'other-shop'), null);
 });
