@@ -140,6 +140,48 @@ test('verified Drive recovery rebinds a processed GRN to the new registered Wind
   assert.equal(unsafe.ok, false);
 });
 
+test('verified Drive recovery rebinds a delivered Repair only when the full local job matches', () => {
+  const repair = {
+    id: 'repair-1', jobNo: 'REP-001', customerName: 'Customer', deviceType: 'Phone',
+    deviceBrand: 'Brand', deviceModel: 'Model', fault: 'No power', parts: [
+      { productId: 'product-1', name: 'Battery', qty: 1, cost: 500 },
+    ], laborCost: 300, status: 'delivered' as const,
+    receivedAt: '2026-12-22T08:00:00.000Z', completedAt: '2026-12-22T09:00:00.000Z',
+    deliveredAt: '2026-12-22T09:10:00.000Z', partsDeductedAt: '2026-12-22T09:05:00.000Z',
+    by: 'Technician',
+  };
+  const state = {
+    settings: { branchId: 'branch-2', businessTimezone: 'Asia/Colombo' },
+    sales: [], purchases: [], repairs: [repair],
+  } as unknown as POSState;
+  const operation: QueueOp = {
+    id: 'repair-delivery:repair-1', ts: '2026-12-22T09:11:00.000Z', type: 'repair_delivery',
+    payload: JSON.stringify({ repairId: 'repair-1', repair, deviceId: 'old-windows-device' }),
+  };
+  const marker = { version: 1 as const, shopId: 'cloud-shop-1', driveShopId: 'drive-shop-1', revision: 4, verifiedAt: '2026-12-22T10:02:00.000Z' };
+  assert.equal(isMissingCloudScopeQueueOperation(operation), true);
+  const result = prepareAdminApprovedRecoveredQueuePayload({
+    operation, state, scope: { shopId: 'cloud-shop-1', userId: 'admin-user-1' },
+    marker, currentDeviceId: 'new-windows-device', approvedAt: '2026-12-22T10:03:00.000Z',
+  });
+  assert.equal(result.ok, true);
+  if (!result.ok) return;
+  const payload = JSON.parse(result.payload);
+  assert.equal(payload.deviceId, 'new-windows-device');
+  assert.equal(payload.recoveryApproval.previousDeviceId, 'old-windows-device');
+  assert.deepEqual(payload.cloudScope, { shopId: 'cloud-shop-1', userId: 'admin-user-1' });
+
+  const mismatchedState = {
+    ...state,
+    repairs: [{ ...repair, parts: [{ productId: 'different-product', name: 'Battery', qty: 1, cost: 500 }] }],
+  } as unknown as POSState;
+  const mismatch = prepareAdminApprovedRecoveredQueuePayload({
+    operation, state: mismatchedState, scope: { shopId: 'cloud-shop-1', userId: 'admin-user-1' },
+    marker, currentDeviceId: 'new-windows-device', approvedAt: '2026-12-22T10:03:00.000Z',
+  });
+  assert.equal(mismatch.ok, false);
+});
+
 test('recovered queue approval rejects an existing or partial Cloud scope and requires the verified Drive marker', () => {
   const state = { settings: {}, sales: [], purchases: [] } as unknown as POSState;
   const marker = { version: 1 as const, shopId: 'cloud-shop-1', driveShopId: 'drive-shop-1', revision: 2, verifiedAt: '2026-12-22T10:02:00.000Z' };
@@ -169,6 +211,7 @@ test('backup restore queues its snapshot marker without automatically assigning 
   assert.ok(settingsSource.includes("queueWrite('backup_restore', { materializeOfflineSales: false })"));
   assert.ok(settingsSource.includes("queueWrite('google_backup_restore', { materializeOfflineSales: false })"));
   assert.ok(settingsSource.includes('approveRecoveredQueueOperation(op)'));
+  assert.ok(settingsSource.includes("op.type === 'repair_delivery'"));
   assert.ok(settingsSource.includes('verifyDriveRecoveryAdminContext'));
   assert.ok(settingsSource.includes(".eq('user_id', scope.userId).eq('active', true).limit(2)"));
   assert.ok(settingsSource.includes(".eq('user_id', scope.userId).eq('device_id', deviceId).is('revoked_at', null).limit(2)"));
