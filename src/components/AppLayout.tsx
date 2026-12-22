@@ -11,8 +11,8 @@ import {
 import { usePOS } from '../lib/store';
 import { fmtNum } from '../lib/utils';
 import { downloadBackup, markAutoBackupPendingForRetry } from '../lib/backup';
-import { getLocalShopId, getGoogleScriptUrl, hasExplicitDriveShopRecoveryOverride, isGoogleSyncEnabled } from '../lib/driveSync';
-import { ensureRecoveryKey, hasExportedRecoveryKey, hasRecoveryKey, markRecoveryKeyExported, sha256Hex } from '../lib/backupCrypto';
+import { getLocalShopId, getGoogleScriptUrl, isGoogleSyncEnabled } from '../lib/driveSync';
+import { getRecoveryKey, hasExportedRecoveryKey, hasRecoveryKey, markRecoveryKeyExported, sha256Hex } from '../lib/backupCrypto';
 import { saveVerifiedDesktopFile } from '../lib/desktopFile';
 import { queueWrite } from '../lib/offline';
 import { Avatar, Modal } from './ui';
@@ -25,17 +25,6 @@ import { flushCloudSyncForExit } from '../lib/cloudSyncBridge';
 import { supabase } from '../lib/supabase';
 import { idbGetMeta, idbListQueue } from '../lib/db';
 import { saveVerifiedLocalExitRecovery, syncStableExitSnapshot } from '../lib/exitSnapshot';
-
-async function ensureSafeExitRecoveryKey(shopId: string): Promise<string> {
-  if (hasRecoveryKey(shopId)) return ensureRecoveryKey(shopId);
-  const meta = await idbGetMeta();
-  const existingShop = Boolean(getCloudShopId() || hasExplicitDriveShopRecoveryOverride());
-  const existingBackup = Boolean(meta.lastManualBackupAt || meta.lastAutoBackupAt || meta.lastCloudBackupAt);
-  if (existingShop || existingBackup) {
-    throw new Error('This shop already has a Cloud / Drive identity or backup history, but this PC has no matching Recovery Key. Import the original RECOVERY_KEY.txt. Do not create a new key for an existing shop.');
-  }
-  return ensureRecoveryKey(shopId);
-}
 
 interface NavDef {
   to: string; label: string; icon: React.ElementType; perm?: string; group: string; adminOnly?: boolean; badge?: boolean;
@@ -681,12 +670,12 @@ export default function AppLayout() {
             try {
               const shopId = getLocalShopId();
               if (!shopId) throw new Error('Shop Backup ID is unavailable.');
-              await ensureSafeExitRecoveryKey(shopId);
+              const recoveryKey = getRecoveryKey(shopId);
+              if (!recoveryKey) throw new Error('Recovery Key is missing. Import the original RECOVERY_KEY.txt or create the first encrypted backup in Settings before Safe Exit. Do not generate a new key for an existing shop.');
               if (!hasExportedRecoveryKey(shopId)) {
                 if (!(await confirmSensitiveAdmin('export Recovery Key before Safe Exit'))) {
                   throw new Error('Recovery Key export requires Admin confirmation. POS is still open.');
                 }
-                const recoveryKey = await ensureSafeExitRecoveryKey(shopId);
                 const recoveryKeyContent = [
                   'NEXFIX POS - RECOVERY KEY',
                   'Shop Backup ID: ' + shopId,
@@ -759,9 +748,9 @@ export default function AppLayout() {
               flushLocalPersistence,
               async () => {
                 if (hasExportedRecoveryKey(shopId)) return { ok: true, verified: true };
-                let recoveryKey = '';
-                try { recoveryKey = await ensureSafeExitRecoveryKey(shopId); } catch (error) {
-                  return { ok: false, verified: false, error: error instanceof Error ? error.message : 'Recovery Key could not be created.' };
+                const recoveryKey = getRecoveryKey(shopId);
+                if (!recoveryKey) {
+                  return { ok: false, verified: false, error: 'Recovery Key is missing. Import the original RECOVERY_KEY.txt or create the first encrypted backup in Settings before Safe Exit.' };
                 }
                 const content = [
                   'NEXFIX POS - RECOVERY KEY',
