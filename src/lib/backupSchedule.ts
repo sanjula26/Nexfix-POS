@@ -29,3 +29,13 @@ export function getAutoBackupRetryMarker(
     ? pendingAutoBackupAt
     : failedAt;
 }
+
+
+/** Do not silently replace a missing Recovery Key for a shop with an explicit recovery identity or local backup history. */
+export function shouldRefuseMissingRecoveryKey(
+  hasRecoveryKey: boolean,
+  hasExplicitRecoveryIdentity: boolean,
+  hasBackupHistory: boolean,
+): boolean {
+  return !hasRecoveryKey && (hasExplicitRecoveryIdentity || hasBackupHistory);
+}
