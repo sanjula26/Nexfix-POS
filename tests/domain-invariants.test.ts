@@ -33,7 +33,7 @@ import {
 } from '../src/lib/supplierPayments.ts';
 import { getExpectedBranchQtyForStockAdjustment, validateBranchStockEdit } from '../src/lib/branchStockEditor.ts';
 import { isCloudBranchStockScoped, resolvePosAvailableStock } from '../src/lib/posStockScope.ts';
-import { areCloudSnapshotStatesEquivalent, evaluateCloudShopBindingRecovery } from '../src/lib/cloudShopBindingRecovery.ts';
+import { areCloudSnapshotStatesEquivalent, evaluateCloudShopBindingRecovery, evaluateVerifiedDriveSnapshotReuse } from '../src/lib/cloudShopBindingRecovery.ts';
 import {
   applyBranchStockDeltas,
   cacheBranchStock,
@@ -1821,4 +1821,47 @@ test('manual Recovery Key stays scoped to the local Shop Backup ID when Cloud ma
     'Cloud-to-Drive lookup failure must fall back to the local manual-backup scope');
   assert.ok(settingsSource.includes('disabled={!recoveryScope || !hasRecoveryKey(recoveryScope)}'),
     'RECOVERY_KEY.txt export must not require Cloud-to-Drive mapping readiness');
+});
+
+
+test('verified Drive recovery reuses only an identical existing Cloud snapshot after an interrupted first write', () => {
+  const evidence = makeCloudShopBindingRecoveryEvidence();
+  const accepted = evaluateVerifiedDriveSnapshotReuse({
+    cloudRevision: evidence.cloudRevision,
+    cloudState: evidence.cloudState,
+    driveState: evidence.localState,
+    localState: evidence.localState,
+  });
+  assert.deepEqual(accepted, { ok: true, revision: 7 });
+
+  const differentCloud = structuredClone(evidence.cloudState) as { products: Array<{ id: string; stock: number }> };
+  differentCloud.products[0].stock = 6;
+  const conflict = evaluateVerifiedDriveSnapshotReuse({
+    cloudRevision: 7,
+    cloudState: differentCloud,
+    driveState: evidence.localState,
+    localState: evidence.localState,
+  });
+  assert.equal(conflict.ok, false);
+  if (!conflict.ok) assert.match(conflict.error, /different Cloud snapshot/);
+
+  const differentLocal = structuredClone(evidence.localState) as { products: Array<{ id: string; stock: number }> };
+  differentLocal.products[0].stock = 4;
+  const localMismatch = evaluateVerifiedDriveSnapshotReuse({
+    cloudRevision: 7,
+    cloudState: evidence.cloudState,
+    driveState: evidence.localState,
+    localState: differentLocal,
+  });
+  assert.equal(localMismatch.ok, false);
+  if (!localMismatch.ok) assert.match(localMismatch.error, /local POS data no longer matches/);
+
+  const invalidRevision = evaluateVerifiedDriveSnapshotReuse({
+    cloudRevision: 0,
+    cloudState: evidence.cloudState,
+    driveState: evidence.localState,
+    localState: evidence.localState,
+  });
+  assert.equal(invalidRevision.ok, false);
+  if (!invalidRevision.ok) assert.match(invalidRevision.error, /valid recovery revision/);
 });
