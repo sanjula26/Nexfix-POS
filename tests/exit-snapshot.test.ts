@@ -77,7 +77,7 @@ test('offline Exit stops before creating files when Admin confirmation is cancel
       async () => false,
       async () => true,
     ),
-    /Administrator confirmation was cancelled/,
+    /requires local Admin confirmation/,
   );
   assert.equal(files, 0);
 });
