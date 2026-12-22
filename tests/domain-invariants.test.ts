@@ -156,6 +156,20 @@ test('recovered queue approval rejects an existing or partial Cloud scope and re
   assert.equal(isVerifiedDriveCloudRecoveryMarker({ ...marker, revision: 0 }), false);
 });
 
+test('backup restore queues its snapshot marker without automatically assigning Cloud scope to missing offline Sales', () => {
+  const offlineSource = readFileSync(new URL('../src/lib/offline.ts', import.meta.url), 'utf8');
+  const settingsSource = readFileSync(new URL('../src/pages/Settings.tsx', import.meta.url), 'utf8');
+  const queueStart = offlineSource.indexOf('export async function queueWrite(');
+  const materializeGuard = offlineSource.indexOf('options.materializeOfflineSales === false', queueStart);
+  const saleMaterialization = offlineSource.indexOf('getMissingOfflineSaleQueueIds(state', queueStart);
+  assert.ok(queueStart >= 0 && materializeGuard > queueStart && saleMaterialization > materializeGuard,
+    'restored backup queue markers must not silently assign the current Cloud identity to missing offline sales');
+  assert.ok(settingsSource.includes("queueWrite('backup_restore', { materializeOfflineSales: false })"));
+  assert.ok(settingsSource.includes("queueWrite('google_backup_restore', { materializeOfflineSales: false })"));
+  assert.ok(settingsSource.includes('approveRecoveredQueueOperation(op)'));
+  assert.ok(settingsSource.includes('verifyDriveRecoveryAdminContext'));
+});
+
 test('recovered queue payload updates use an IndexedDB compare-and-set transaction', () => {
   const source = readFileSync(new URL('../src/lib/db.ts', import.meta.url), 'utf8');
   const start = source.indexOf('export async function idbUpdateQueuePayload(');
