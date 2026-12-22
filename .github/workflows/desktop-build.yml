@@ -118,10 +118,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Could not list existing release tags for $tagPrefix" }
           $highestPatch = 0
           foreach ($line in $tagLines) {
-            $tagParts = "$line" -split '\\s+'
+            $tagParts = "$line" -split '\s+'
             if ($tagParts.Count -lt 2) { continue }
             $tagRef = $tagParts[1]
-            if ($tagRef -match "^refs/tags/$([regex]::Escape($tagPrefix))(?<patch>\\d+)(?:\\^\\{\\})?$") {
+            if ($tagRef -match "^refs/tags/$([regex]::Escape($tagPrefix))(?<patch>\d+)(?:\^\{\})?$") {
               $candidatePatch = [int]$Matches.patch
               if ($candidatePatch -gt $highestPatch) { $highestPatch = $candidatePatch }
             }
