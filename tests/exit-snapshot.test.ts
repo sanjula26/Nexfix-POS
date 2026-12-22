@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { syncStableExitSnapshot } from '../src/lib/exitSnapshot.ts';
 import {
@@ -11,6 +12,8 @@ import {
   matchesPendingExitBackupShop,
   matchesPendingExitBackupDestinationShop,
 } from '../src/lib/offlineExitBackup.ts';
+
+const appLayout = readFileSync(new URL('../src/components/AppLayout.tsx', import.meta.url), 'utf8');
 
 test('exit sync repeats with the newer durable snapshot when state changes during Cloud sync', async () => {
   const first = { revision: 1 };
@@ -200,4 +203,18 @@ test('a single-slot offline Exit outbox never overwrites pending or malformed re
   assert.equal(canStartNewExitBackup(pending), false);
   assert.equal(canStartNewExitBackup({ ...pending, cloudPending: false }), true);
   assert.equal(canStartNewExitBackup({ ...pending, sha256: 'invalid' }), false);
+});
+
+
+test('missing Cloud identity on an offline Exit receipt requires verified Cloud Admin and explicit local Admin approval before binding', () => {
+  const start = appLayout.indexOf('if (pending.cloudPending && !pending.cloudShopId)');
+  const end = appLayout.indexOf('const currentShopIds', start);
+  assert.ok(start >= 0 && end > start, 'Cloud identity binding must run before destination matching');
+  const body = appLayout.slice(start, end);
+  assert.match(body, /ensureCloudShop\('Nexfix Shop'\)/);
+  assert.match(body, /cloud\.role !== 'admin'/);
+  assert.match(body, /confirmSensitiveAdmin/);
+  assert.match(body, /window\.confirm/);
+  assert.match(body, /bindPendingExitBackupCloudShop/);
+  assert.match(body, /idbPutMetaValue\('pending_exit_backup', bound, 'strict'\)/);
 });
