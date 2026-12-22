@@ -73,6 +73,21 @@ export function markExitBackupDestinationComplete(
 export function isExitBackupFullyReconciled(pending: PendingExitBackup): boolean {
   return !pending.cloudPending && !pending.drivePending;
 }
+export function matchesPendingExitBackupDestinationShop(
+  pending: PendingExitBackup,
+  destination: 'cloud' | 'drive',
+  current: { cloudShopId: string | null; driveShopId: string | null },
+): boolean {
+  if (destination === 'cloud') {
+    return !pending.cloudPending || Boolean(
+      pending.cloudShopId && current.cloudShopId && pending.cloudShopId === current.cloudShopId,
+    );
+  }
+  return !pending.drivePending || Boolean(
+    pending.driveShopId && current.driveShopId && pending.driveShopId === current.driveShopId,
+  );
+}
+
 export function matchesPendingExitBackupShop(
   pending: PendingExitBackup,
   current: { cloudShopId: string | null; driveShopId: string | null },
