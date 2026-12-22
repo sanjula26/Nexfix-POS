@@ -67,7 +67,7 @@ export async function saveVerifiedLocalExitRecovery<T extends object>(
   onAdminConfirmed?: () => void,
 ): Promise<T> {
   if (!(await confirmAdmin())) {
-    throw new Error('Administrator confirmation was cancelled. POS is still open.');
+    throw new Error('Offline Exit requires local Admin confirmation. Sign in as Admin or ask the Admin to confirm. POS is still open.');
   }
   onAdminConfirmed?.();
 
