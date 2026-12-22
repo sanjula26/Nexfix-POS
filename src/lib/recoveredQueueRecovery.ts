@@ -188,7 +188,7 @@ export function prepareAdminApprovedRecoveredQueuePayload(args: {
       cloudScope: scope,
       input: { ...input, deviceId: currentDeviceId },
     };
-
+  }
 
   const recoveryApproval: RecoveredQueueApproval = {
     kind: 'verified_drive_restore_admin_approval',
