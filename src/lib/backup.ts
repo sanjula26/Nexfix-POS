@@ -179,7 +179,13 @@ export async function downloadBackup(state: POSState, kind: 'manual' | 'auto' = 
     await idbSetMeta({
       lastManualBackupAt: now,
       backupCount: (meta.backupCount || 0) + 1,
-      ...(cloud ? { lastCloudBackupAt: now, lastCloudBackupError: undefined } : (errorMessage ? { lastCloudBackupError: errorMessage } : {})),
+      ...(cloud ? {
+        lastCloudBackupAt: now,
+        lastCloudBackupError: undefined,
+        pendingAutoBackupAt: undefined,
+        nextAutoBackupRetryAt: undefined,
+        autoBackupFailureCount: 0,
+      } : (errorMessage ? { lastCloudBackupError: errorMessage } : {})),
     });
   }
   return { local, cloud, ...(verified ? { verified, size, sha256 } : {}), ...(pendingQueueCount ? { pendingQueueCount } : {}), ...(queueSha256 ? { queueSha256 } : {}), ...(warning ? { warning } : {}), ...(errorMessage ? { error: errorMessage } : {}) };
