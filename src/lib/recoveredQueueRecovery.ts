@@ -32,7 +32,7 @@ export function isVerifiedDriveCloudRecoveryMarker(value: unknown): value is Ver
 }
 
 export function isMissingCloudScopeQueueOperation(operation: QueueOp): boolean {
-  if (operation.type !== 'sale_create' && operation.type !== 'purchase_receive') return false;
+  if (operation.type !== 'sale_create' && operation.type !== 'purchase_receive' && operation.type !== 'repair_delivery') return false;
   try {
     const parsed = JSON.parse(operation.payload) as Record<string, unknown>;
     return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
@@ -133,8 +133,8 @@ export function prepareAdminApprovedRecoveredQueuePayload(args: {
   }
   if (!currentDeviceId.trim() || currentDeviceId.length > 200) return { ok: false, error: 'The current Windows device identity is unavailable.' };
   if (!Number.isFinite(Date.parse(approvedAt))) return { ok: false, error: 'The Admin approval timestamp is invalid.' };
-  if (operation.type !== 'sale_create' && operation.type !== 'purchase_receive') {
-    return { ok: false, error: 'Only offline Sale and processed GRN operations can use this recovery approval path.' };
+  if (operation.type !== 'sale_create' && operation.type !== 'purchase_receive' && operation.type !== 'repair_delivery') {
+    return { ok: false, error: 'Only offline Sale, processed GRN, and delivered Repair operations can use this recovery approval path.' };
   }
 
   let parsed: Record<string, unknown>;
@@ -166,7 +166,7 @@ export function prepareAdminApprovedRecoveredQueuePayload(args: {
       return { ok: false, error: 'The queued Sale does not exactly match an offline-created Sale in the restored POS data. Keep it paused for manual review.' };
     }
     nextPayload = { ...parsed, cloudScope: scope };
-  } else {
+  } else if (operation.type === 'purchase_receive') {
     const purchaseId = typeof parsed.purchaseId === 'string' ? parsed.purchaseId.trim() : '';
     const input = parsed.input && typeof parsed.input === 'object' && !Array.isArray(parsed.input)
       ? parsed.input as Record<string, unknown> : null;
@@ -188,6 +188,23 @@ export function prepareAdminApprovedRecoveredQueuePayload(args: {
       cloudScope: scope,
       input: { ...input, deviceId: currentDeviceId },
     };
+  } else {
+    const repairId = typeof parsed.repairId === 'string' ? parsed.repairId.trim() : '';
+    const queuedRepair = parsed.repair && typeof parsed.repair === 'object' && !Array.isArray(parsed.repair)
+      ? parsed.repair as Record<string, unknown> : null;
+    const deviceId = typeof parsed.deviceId === 'string' ? parsed.deviceId.trim() : '';
+    if (!repairId || operation.id !== `repair-delivery:${repairId}` || !queuedRepair || !deviceId
+      || queuedRepair.id !== repairId || queuedRepair.status !== 'delivered'
+      || typeof queuedRepair.partsDeductedAt !== 'string' || !Number.isFinite(Date.parse(queuedRepair.partsDeductedAt))) {
+      return { ok: false, error: 'The pending Repair ID or delivery payload is invalid.' };
+    }
+    const repair = state.repairs.find(item => item.id === repairId);
+    if (!repair || repair.status !== 'delivered' || !repair.partsDeductedAt
+      || stableJson(queuedRepair) !== stableJson(repair)) {
+      return { ok: false, error: 'The queued Repair delivery does not exactly match a delivered Repair in the restored POS data. Keep it paused for manual review.' };
+    }
+    previousDeviceId = deviceId;
+    nextPayload = { ...parsed, cloudScope: scope, deviceId: currentDeviceId };
   }
 
   const recoveryApproval: RecoveredQueueApproval = {
