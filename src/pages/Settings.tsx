@@ -1094,7 +1094,7 @@ export default function Settings() {
         if (!refreshedContext.ok || refreshedContext.shopId !== scope.shopId || refreshedContext.userId !== scope.userId) {
           throw new Error(refreshedContext.ok ? 'The Cloud Admin identity changed during review.' : refreshedContext.error);
         }
-        await queueWrite('recovered_queue_reconcile', { enqueueSnapshot: false });
+        await queueWrite('recovered_queue_reconcile', { enqueueSnapshot: false, materializeOfflineSales: true });
       }
 
       const queue = await idbListQueue();
