@@ -152,10 +152,15 @@ export async function downloadBackup(state: POSState, kind: 'manual' | 'auto' = 
       // Never advance lastAutoBackupAt on a failed cloud upload. Persist a
       // retry marker even when this upload was initiated by Safe Exit rather
       // than by the scheduler; the next launch/reconnect must retry Drive.
+      const retryMarker = getAutoBackupRetryMarker(meta.pendingAutoBackupAt, new Date().toISOString());
       await idbSetMeta({
         lastCloudBackupError: errorMessage,
-        pendingAutoBackupAt: getAutoBackupRetryMarker(meta.pendingAutoBackupAt, new Date().toISOString()),
+        pendingAutoBackupAt: retryMarker,
       });
+      const verifiedMeta = await idbGetMeta();
+      if (verifiedMeta.pendingAutoBackupAt !== retryMarker) {
+        errorMessage += ' The Drive retry marker could not be verified in local storage; after reopening, use Settings > Backup now.';
+      }
     }
   } else if (successful) {
     const now = new Date().toISOString();
