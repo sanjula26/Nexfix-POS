@@ -83,6 +83,11 @@ export function markExitBackupDestinationComplete(
 export function isExitBackupFullyReconciled(pending: PendingExitBackup): boolean {
   return !pending.cloudPending && !pending.drivePending;
 }
+
+/** A single-slot outbox must never overwrite unresolved or unreadable recovery work. */
+export function canStartNewExitBackup(existing: unknown): boolean {
+  return existing === null || (isPendingExitBackup(existing) && isExitBackupFullyReconciled(existing));
+}
 export function matchesPendingExitBackupDestinationShop(
   pending: PendingExitBackup,
   destination: 'cloud' | 'drive',
