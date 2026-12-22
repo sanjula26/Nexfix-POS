@@ -734,7 +734,7 @@ export default function AppLayout() {
                   'Recovery Key: ' + recoveryKey,
                   'Keep this file separate from encrypted backup files. Anyone with both can read the shop backup.',
                   '',
-                ].join('\\n');
+                ].join('\n');
                 const saved = await saveVerifiedDesktopFile('RECOVERY_KEY.txt', content, 'recovery-key');
                 return { ok: saved.ok, verified: saved.verified, error: saved.error };
               },
