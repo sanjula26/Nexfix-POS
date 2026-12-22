@@ -12,7 +12,7 @@ import { usePOS } from '../lib/store';
 import { fmtNum } from '../lib/utils';
 import { downloadBackup } from '../lib/backup';
 import { getLocalShopId, getGoogleScriptUrl, isGoogleSyncEnabled } from '../lib/driveSync';
-import { ensureRecoveryKey, hasRecoveryKey, sha256Hex } from '../lib/backupCrypto';
+import { ensureRecoveryKey, hasExportedRecoveryKey, hasRecoveryKey, markRecoveryKeyExported, sha256Hex } from '../lib/backupCrypto';
 import { saveVerifiedDesktopFile } from '../lib/desktopFile';
 import { queueWrite } from '../lib/offline';
 import { Avatar, Modal } from './ui';
@@ -668,6 +668,29 @@ export default function AppLayout() {
           let onlineFailure = '';
           if (typeof navigator !== 'undefined' && navigator.onLine && supabase) {
             try {
+              const shopId = getLocalShopId();
+              if (!shopId) throw new Error('Shop Backup ID is unavailable.');
+              if (!hasRecoveryKey(shopId)) ensureRecoveryKey(shopId);
+              if (!hasExportedRecoveryKey(shopId)) {
+                if (!(await confirmSensitiveAdmin('export Recovery Key before Safe Exit'))) {
+                  throw new Error('Recovery Key export requires Admin confirmation. POS is still open.');
+                }
+                const recoveryKey = ensureRecoveryKey(shopId);
+                const recoveryKeyContent = [
+                  'NEXFIX POS - RECOVERY KEY',
+                  'Shop Backup ID: ' + shopId,
+                  'Recovery Key: ' + recoveryKey,
+                  'Keep this file separate from encrypted backup files. Anyone with both can read the shop backup.',
+                  '',
+                ].join('\\n');
+                const keySaved = await saveVerifiedDesktopFile('RECOVERY_KEY.txt', recoveryKeyContent, 'recovery-key');
+                if (!keySaved.ok || !keySaved.verified) {
+                  throw new Error(keySaved.error || 'RECOVERY_KEY.txt was not saved and verified. POS is still open.');
+                }
+                const marked = markRecoveryKeyExported(shopId);
+                if (!marked.ok) throw new Error(marked.error || 'Could not record the verified Recovery Key export.');
+              }
+
               const auth = await supabase.auth.getSession();
               if (auth.error || !auth.data.session || !getCloudShopId()) {
                 throw new Error('Cloud sign-in or shop binding is not ready.');
@@ -678,8 +701,7 @@ export default function AppLayout() {
                 flushLocalPersistence,
                 flushCloudSyncForExit,
               );
-              const shopId = getLocalShopId();
-              if (!isGoogleSyncEnabled() || !getGoogleScriptUrl() || !shopId || !hasRecoveryKey(shopId)) {
+              if (!isGoogleSyncEnabled() || !getGoogleScriptUrl() || !hasRecoveryKey(shopId)) {
                 throw new Error('Google Drive backup is not configured or the shop Recovery Key is unavailable.');
               }
               const backupStartedAt = Date.now();
@@ -724,6 +746,7 @@ export default function AppLayout() {
             await saveVerifiedLocalExitRecovery(
               flushLocalPersistence,
               async () => {
+                if (hasExportedRecoveryKey(shopId)) return { ok: true, verified: true };
                 let recoveryKey = '';
                 try { recoveryKey = ensureRecoveryKey(shopId); } catch (error) {
                   return { ok: false, verified: false, error: error instanceof Error ? error.message : 'Recovery Key could not be created.' };
@@ -734,9 +757,11 @@ export default function AppLayout() {
                   'Recovery Key: ' + recoveryKey,
                   'Keep this file separate from encrypted backup files. Anyone with both can read the shop backup.',
                   '',
-                ].join('\n');
+                ].join('\\n');
                 const saved = await saveVerifiedDesktopFile('RECOVERY_KEY.txt', content, 'recovery-key');
-                return { ok: saved.ok, verified: saved.verified, error: saved.error };
+                if (!saved.ok || !saved.verified) return { ok: saved.ok, verified: saved.verified, error: saved.error };
+                const marked = markRecoveryKeyExported(shopId);
+                return { ok: marked.ok, verified: marked.ok, error: marked.error };
               },
               async (snapshot) => {
                 // Match the Settings manual-export path: materialize any missing
