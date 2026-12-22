@@ -203,7 +203,6 @@ html,body{margin:0;padding:0;background:#fff;color:var(--ink);font-family:Arial,
 .head{display:flex;align-items:center;justify-content:space-between;gap:16px;border-bottom:3px solid var(--brand);padding:0 0 14px;margin-bottom:16px}
 .brand-block{display:flex;align-items:center;gap:13px;min-width:0}
 .shop-logo{display:block;width:34mm;height:22mm;max-width:34mm;max-height:22mm;object-fit:contain;flex:0 0 auto;background:#fff;padding:1.5mm}
-.logo-fallback{width:22mm;height:22mm;flex:0 0 22mm;border-radius:5px;background:linear-gradient(135deg,var(--brand),var(--accent));color:#fff;display:flex;align-items:center;justify-content:center;font-size:20px;font-weight:800;letter-spacing:1px}
 .brand h1{margin:0;color:var(--ink);font-size:21px;line-height:1.15;font-weight:800;overflow-wrap:anywhere}
 .brand p{margin:4px 0 0;color:var(--muted);font-size:10px;overflow-wrap:anywhere}
 .meta{text-align:right;min-width:125px}
