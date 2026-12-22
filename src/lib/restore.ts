@@ -1,5 +1,5 @@
 import type { POSState } from './types';
-import { idbClearRestoreCheckpoint, idbLoadRestoreCheckpoint, idbSaveRestoreCheckpoint, idbSaveState } from './db';
+import { idbApplyRestoreSnapshot, idbClearRestoreCheckpoint, idbRollbackRestoreCheckpoint, idbSaveRestoreCheckpoint } from './db';
 import { validateBackupForRestore, type BackupEnvelope } from './backup';
 import { isCloudSafeBackup } from './driveSync';
 
@@ -31,11 +31,7 @@ export async function prepareRestore(current: POSState): Promise<void> {
 }
 
 export async function rollbackRestore(): Promise<boolean> {
-  const checkpoint = await idbLoadRestoreCheckpoint();
-  if (!checkpoint) return false;
-  const restored = await idbSaveState(checkpoint);
-  if (!restored) return false;
-  return idbClearRestoreCheckpoint();
+  return idbRollbackRestoreCheckpoint();
 }
 
 export async function restoreBackup(input: unknown): Promise<BackupEnvelope> {
@@ -101,10 +97,10 @@ export async function applyBackupRestore(current: POSState, input: unknown): Pro
   const nextState = cloudSafe ? restoreLocalAuthentication(current, backup.state) : backup.state;
   await prepareRestore(current);
   try {
-    const saved = await idbSaveState(nextState);
-    if (!saved) throw new Error('Could not persist restored POS state.');
-    const checkpointCleared = await idbClearRestoreCheckpoint();
-    if (!checkpointCleared) throw new Error('Could not clear the restore safety checkpoint.');
+    // Commit state, optional queue replacement, and checkpoint cleanup as one
+    // IndexedDB transaction. A process crash cannot leave a mixed state/queue.
+    const saved = await idbApplyRestoreSnapshot(nextState, backup._recovery?.queue);
+    if (!saved) throw new Error('Could not atomically persist restored POS data and pending operations.');
     return nextState;
   } catch (error) {
     const rolledBack = await rollbackRestore();

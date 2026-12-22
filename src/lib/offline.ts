@@ -1,13 +1,14 @@
 /** Durable connectivity helpers and local sync queue. */
 import type { InventoryUnit, Product, Purchase } from './types';
-import { idbAcknowledgeQueue, idbEnqueue, idbListQueue, idbLoadState } from './db';
+import { idbAcknowledgeQueue, idbEnqueue, idbListQueue, idbLoadState, idbGetMetaValue } from './db';
 import { getCloudActivityScope } from './cloudActivity';
 import { findUnsafeCloudRecordQueueEntry } from './cloudQueueSafety';
 import { acknowledgeCloudRecordQueue, isCloudRecordReplayScopeValid, markCloudRecordSyncRetry, notifyCloudRecordSyncChanged } from './cloudRecordSync';
 import { getMachineIdentity } from './machine';
 import { getClientTimeZone, DEFAULT_BUSINESS_TIMEZONE } from './utils';
 import { createNormalizedCatalogSyncCache } from './cloudSyncFingerprint';
-import { completeSaleAtomic, addInventoryUnitsAtomic, deleteInventoryUnitAtomic, adjustBranchStockAtomic, resolveCloudSalesmanId, registerTradeInAtomic, processSaleReturnAtomic, resolveSaleReturnLines, syncStateSnapshot, downloadStateSnapshot, ensureCloudShop, syncNormalizedCatalog, requestSaleReversal, approveSaleReversal, rejectSaleReversal, receivePurchaseAtomic, processRepairDeliveryAtomic } from './cloudSync';
+import { getMissingOfflineSaleQueueIds } from './offlineQueueReconciliation';
+import { completeSaleAtomic, addInventoryUnitsAtomic, adjustBranchStockAtomic, resolveCloudSalesmanId, registerTradeInAtomic, processSaleReturnAtomic, resolveSaleReturnLines, syncStateSnapshot, downloadStateSnapshot, ensureCloudShop, syncNormalizedCatalog, requestSaleReversal, approveSaleReversal, rejectSaleReversal, receivePurchaseAtomic, processRepairDeliveryAtomic } from './cloudSync';
 
 export type Connectivity = 'online' | 'offline' | 'unknown';
 export function getConnectivity(): Connectivity { if(typeof navigator==='undefined') return 'unknown'; return navigator.onLine?'online':'offline'; }
@@ -26,16 +27,11 @@ export async function queueWrite(note?:string, options:{enqueueSnapshot?:boolean
   }
   const state=await idbLoadState();
   if(!state) return;
-  const existingSaleIds=new Set(
-    (await idbListQueue())
-      .filter(op=>op.type==='sale_create')
-      .map(op=>op.id.slice('sale:'.length)),
-  );
+  const missingSaleIds=new Set(getMissingOfflineSaleQueueIds(state,await idbListQueue()));
   for(const sale of state.sales){
     // Only replay sales explicitly created offline. Historical/server-confirmed
     // receipts must never be re-attributed to whichever Cloud shop is signed in now.
-    if(sale.timeSource !== 'offline_device_unverified') continue;
-    if(existingSaleIds.has(sale.id)) continue;
+    if(!missingSaleIds.has(sale.id)) continue;
     const payload={
       cloudScope: getCloudActivityScope() || undefined,
       saleId:sale.id,
@@ -120,10 +116,16 @@ function isCurrentQueuedCloudScopeValid(
 }
 
 /** Flush normalized transactions first, then legacy snapshot writes. */
-export function flushSyncQueue():Promise<{flushed:number;pending:number;synced:boolean;conflict:boolean}>{
+export function flushSyncQueue(allowRecoveredResume = false):Promise<{flushed:number;pending:number;synced:boolean;conflict:boolean}>{
   if(flushInFlight) return flushInFlight;
   flushInFlight=(async()=>{
     const ops=await idbListQueue();
+    const recoveredQueueHold = await idbGetMetaValue('recovery_queue_hold');
+    if (recoveredQueueHold === true && !allowRecoveredResume && ops.length > 0) {
+      // Restored queue entries may already have been committed by the old PC.
+      // Keep them local until an administrator explicitly reviews and resumes.
+      return { flushed: 0, pending: ops.length, synced: false, conflict: true };
+    }
     const preflightIssue = findUnsafeCloudRecordQueueEntry(ops, getCloudActivityScope());
     if (preflightIssue) {
       if (typeof window !== 'undefined') window.setTimeout(() => window.alert(
@@ -139,6 +141,7 @@ export function flushSyncQueue():Promise<{flushed:number;pending:number;synced:b
     }
     let flushed=0;
     let blockedLegacyCloudRecord = false;
+    let blockedUnsafeInventoryDelete = false;
     const acknowledged:string[]=[];
     const state=await idbLoadState();
     const catalogSyncCache = createNormalizedCatalogSyncCache<Awaited<ReturnType<typeof syncNormalizedCatalog>>>();
@@ -148,30 +151,17 @@ export function flushSyncQueue():Promise<{flushed:number;pending:number;synced:b
     ) => {
       const cached = catalogSyncCache.get(shopId, catalogState);
       if (cached) return cached;
-      const result = await syncNormalizedCatalog(catalogState, shopId);
+      const result = await syncNormalizedCatalog(catalogState, shopId, { allowDuringRecovery: allowRecoveredResume });
       catalogSyncCache.remember(shopId, catalogState, result);
       return result;
     };
 
     for(const op of ops){
       if(op.type==='inventory_unit_delete'){
-        try{
-          const parsed=JSON.parse(op.payload) as {shopId?:string;branchId:string;deviceId:string;unit:InventoryUnit;operationId:string;cloudScope?:{shopId?:string;userId?:string}};
-          const shop=await ensureCloudShop('Nexfix Shop');
-          if(!shop.ok || !shop.shopId) break; if(!isCurrentQueuedCloudScopeValid(parsed.cloudScope,shop)) break;
-          if(state){
-            const catalog=await syncCatalogOnce({...state,units:[]},shop.shopId);
-            if(!catalog.ok) break;
-          }
-          if(!isCurrentQueuedCloudScopeValid(parsed.cloudScope,shop)) break;
-          const restored=await addInventoryUnitsAtomic({shopId:shop.shopId,branchId:parsed.branchId,deviceId:parsed.deviceId,units:[parsed.unit]});
-          if(!restored.ok) break;
-          if(!isCurrentQueuedCloudScopeValid(parsed.cloudScope,shop)) break;
-          const deleted=await deleteInventoryUnitAtomic({shopId:shop.shopId,branchId:parsed.branchId,deviceId:parsed.deviceId,unitId:parsed.unit.id});
-          if(!deleted.ok) break;
-          acknowledged.push(op.id); flushed++;
-          continue;
-        }catch{break;}
+        // This operation currently requires two separate Cloud RPCs (re-add then delete).
+        // A crash between them can resurrect a unit, so never replay it automatically.
+        blockedUnsafeInventoryDelete = true;
+        break;
       }
       if(op.type==='inventory_units_add'){
         try{
@@ -477,6 +467,9 @@ export function flushSyncQueue():Promise<{flushed:number;pending:number;synced:b
       if (typeof window !== 'undefined') window.setTimeout(() => window.alert(
         'Nexfix POS: A pending Cloud operation has no saved original Cloud shop and user identity. It was kept safely on this PC and was NOT sent to the currently signed-in shop. Sign in to the original Cloud account or contact support to review the pending record.'
       ), 0);
+      return { flushed, pending: remaining.length, synced: false, conflict: true };
+    }
+    if (blockedUnsafeInventoryDelete) {
       return { flushed, pending: remaining.length, synced: false, conflict: true };
     }
     const latestState=await idbLoadState();
