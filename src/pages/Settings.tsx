@@ -14,7 +14,14 @@ import { applyBackupRestore } from '../lib/restore';
 import { downloadBackup, validateBackup } from '../lib/backup';
 import { saveVerifiedDesktopFile } from '../lib/desktopFile';
 import { queueWrite } from '../lib/offline';
-import { ensureCloudShop, getCloudShopId, registerDesktopUpdaterDevice, seedCloudSnapshotFromVerifiedDriveBackup } from '../lib/cloudSync';
+import { ensureCloudShop, getCloudDriveBackupShopId, getCloudShopId, registerDesktopUpdaterDevice, seedCloudSnapshotFromVerifiedDriveBackup } from '../lib/cloudSync';
+import { getCloudActivityScope, setCloudActivityScope } from '../lib/cloudActivity';
+import { findUnsafeCloudRecordQueueEntry } from '../lib/cloudQueueSafety';
+import { getMissingOfflineSaleQueueIds } from '../lib/offlineQueueReconciliation';
+import {
+  isMissingCloudScopeQueueOperation, isVerifiedDriveCloudRecoveryMarker,
+  prepareAdminApprovedRecoveredQueuePayload,
+} from '../lib/recoveredQueueRecovery';
 import { cacheBranchStock, cacheDefaultBranchId } from '../lib/branchStock';
 import { provisionCloudUpdaterAccount, refreshDesktopUpdaterCredentials, signInToCloud, signOutFromCloud } from '../lib/cloudAuth';
 import { authorizeLegacyCloudPassword, completeLegacyCloudEmailMagicLink } from '../lib/cloudLegacyAuth';
@@ -23,7 +30,7 @@ import { getMachineIdentity } from '../lib/machine';
 import { clearUpdaterCredentialsForRecovery, isUpdaterAuthorizationError } from '../lib/updaterErrors';
 import OwnerPhonePairingPanel from '../components/OwnerPhonePairingPanel';
 import { uid } from '../lib/utils';
-import { idbGetMetaValue, idbDeleteMetaValue, idbPutMetaValue, idbAcknowledgeQueue, idbListQueue } from '../lib/db';
+import { idbGetMetaValue, idbDeleteMetaValue, idbPutMetaValue, idbAcknowledgeQueue, idbListQueue, idbLoadState, idbUpdateQueuePayload } from '../lib/db';
 import { bindPendingExitBackupCloudShop, isPendingExitBackup, type PendingExitBackup } from '../lib/offlineExitBackup';
 import { isValidReceiptLogoDataUrl } from '../lib/receiptBranding';
 
@@ -924,13 +931,157 @@ export default function Settings() {
     });
   };
 
+  const resolveRecoveredCloudAdminScope = async (): Promise<{ ok: true; shopId: string; userId: string } | { ok: false; error: string }> => {
+    if (user?.role !== 'admin') return { ok: false, error: 'Only the local shop Admin can approve recovered Cloud operations.' };
+    const shop = await ensureCloudShop('Nexfix Shop');
+    if (!shop.ok || !shop.shopId || !shop.userId) return { ok: false, error: shop.error || 'The current Cloud shop identity could not be verified.' };
+    if (shop.role !== 'admin' || getCloudShopId() !== shop.shopId) {
+      return { ok: false, error: 'Sign in as an Admin of the already recovered Cloud shop. No queue identity was changed.' };
+    }
+    await setCloudActivityScope({ shopId: shop.shopId, userId: shop.userId });
+    const activeScope = getCloudActivityScope();
+    if (activeScope?.shopId !== shop.shopId || activeScope?.userId !== shop.userId) {
+      return { ok: false, error: 'The active Cloud sync identity does not match the verified Admin session.' };
+    }
+    return { ok: true, shopId: shop.shopId, userId: shop.userId };
+  };
+
+  const verifyDriveRecoveryAdminContext = async (): Promise<
+    | { ok: true; shopId: string; userId: string; deviceId: string; marker: import('../lib/recoveredQueueRecovery').VerifiedDriveCloudRecoveryMarker }
+    | { ok: false; error: string }
+  > => {
+    const scope = await resolveRecoveredCloudAdminScope();
+    if (!scope.ok) return scope;
+    const [hold, markerValue] = await Promise.all([
+      idbGetMetaValue<unknown>('recovery_queue_hold'),
+      idbGetMetaValue<unknown>('verified_drive_cloud_recovery'),
+    ]);
+    if (hold !== true) return { ok: false, error: 'The recovered queue is not on its required Admin-review hold.' };
+    if (!isVerifiedDriveCloudRecoveryMarker(markerValue) || markerValue.shopId !== scope.shopId) {
+      return { ok: false, error: 'A verified Drive-to-Cloud snapshot recovery is required before re-attributing old queue records.' };
+    }
+    if (getDriveShopId() !== markerValue.driveShopId) {
+      return { ok: false, error: 'The current Shop Backup ID does not match the verified Drive recovery marker.' };
+    }
+    const mapping = await getCloudDriveBackupShopId(scope.shopId);
+    if (!mapping.ok || (mapping.shopId ? mapping.shopId !== markerValue.driveShopId : markerValue.driveShopId !== scope.shopId)) {
+      return { ok: false, error: mapping.error || 'The original Cloud shop is not mapped to this exact Drive Shop Backup ID.' };
+    }
+    if (!supabase) return { ok: false, error: 'Cloud connection is unavailable.' };
+    const deviceId = getMachineIdentity().id.trim();
+    if (!deviceId) return { ok: false, error: 'This Windows PC has no stable device identity.' };
+    const [devices, snapshot] = await Promise.all([
+      supabase.from('pos_devices').select('shop_id,user_id,device_id,revoked_at')
+        .eq('shop_id', scope.shopId).eq('user_id', scope.userId).eq('device_id', deviceId)
+        .is('revoked_at', null).limit(2),
+      supabase.from('pos_state_snapshots').select('revision').eq('shop_id', scope.shopId).maybeSingle(),
+    ]);
+    if (devices.error || snapshot.error) return { ok: false, error: 'The current Windows registration or Cloud snapshot could not be verified.' };
+    if (!devices.data || devices.data.length !== 1 || devices.data[0].shop_id !== scope.shopId
+      || devices.data[0].user_id !== scope.userId || devices.data[0].device_id !== deviceId || devices.data[0].revoked_at !== null) {
+      return { ok: false, error: 'This Windows PC is not actively registered to the current Cloud Admin account and shop.' };
+    }
+    if (!snapshot.data || !Number.isSafeInteger(Number(snapshot.data.revision))
+      || Number(snapshot.data.revision) < markerValue.revision) {
+      return { ok: false, error: 'The verified Cloud snapshot revision is missing or older than the Drive recovery proof.' };
+    }
+    return { ok: true, ...scope, deviceId, marker: markerValue };
+  };
+
+  const approveRecoveredQueueOperation = async (operation: Awaited<ReturnType<typeof idbListQueue>>[number]) => {
+    if (operation.type !== 'sale_create' && operation.type !== 'purchase_receive') return;
+    try {
+      const context = await verifyDriveRecoveryAdminContext();
+      if (!context.ok) throw new Error(context.error);
+      const stateNow = await idbLoadState();
+      if (!stateNow) throw new Error('The restored local POS data could not be read.');
+      const candidate = prepareAdminApprovedRecoveredQueuePayload({
+        operation, state: stateNow, scope: { shopId: context.shopId, userId: context.userId },
+        marker: context.marker, currentDeviceId: context.deviceId, approvedAt: new Date().toISOString(),
+      });
+      if (!candidate.ok) throw new Error(candidate.error);
+      const label = operation.type === 'sale_create' ? 'offline Sale' : 'processed GRN';
+      if (!(await confirmSensitiveAdmin(`approve recovered ${label} ${operation.id} for Cloud shop ${context.shopId}`))) {
+        setRecoveredQueueMsg('Admin confirmation cancelled. The operation remains unchanged and paused.');
+        return;
+      }
+      const approved = window.confirm(
+        `This will attach ${label} ${operation.id} to Cloud shop ${context.shopId} under the currently signed-in Cloud Admin account. The original Cloud user identity cannot be reconstructed. First shut down/disconnect the old PC and confirm this record belongs to this shop. Nothing is uploaded by this approval; it remains paused until you separately choose Review & resume. Continue?`
+      );
+      if (!approved) {
+        setRecoveredQueueMsg('Recovery approval cancelled. The operation remains unchanged and paused.');
+        return;
+      }
+
+      const latestContext = await verifyDriveRecoveryAdminContext();
+      if (!latestContext.ok) throw new Error(latestContext.error);
+      if (latestContext.shopId !== context.shopId || latestContext.userId !== context.userId
+        || latestContext.deviceId !== context.deviceId
+        || latestContext.marker.revision !== context.marker.revision
+        || latestContext.marker.driveShopId !== context.marker.driveShopId) {
+        throw new Error('The verified Cloud shop, Windows device, or Drive recovery proof changed during approval. No queue item was changed.');
+      }
+      const [latestState, latestQueue] = await Promise.all([idbLoadState(), idbListQueue()]);
+      const latestOperation = latestQueue.find(item => item.id === operation.id);
+      if (!latestState || !latestOperation || latestOperation.type !== operation.type
+        || !('payload' in latestOperation) || !('payload' in operation) || latestOperation.payload !== operation.payload) {
+        throw new Error('The pending operation changed during approval. Refresh Settings and review it again.');
+      }
+      const finalCandidate = prepareAdminApprovedRecoveredQueuePayload({
+        operation: latestOperation, state: latestState,
+        scope: { shopId: latestContext.shopId, userId: latestContext.userId },
+        marker: latestContext.marker, currentDeviceId: latestContext.deviceId, approvedAt: new Date().toISOString(),
+      });
+      if (!finalCandidate.ok) throw new Error(finalCandidate.error);
+      const saved = await idbUpdateQueuePayload(operation.id, operation.type, operation.payload, finalCandidate.payload);
+      if (!saved) throw new Error('The queue identity update could not be saved safely. The original operation remains pending.');
+      logAudit('RECOVERY_QUEUE_SCOPE_APPROVED', 'Recovery Queue',
+        `Admin approved recovered ${label} ${operation.id} for verified Cloud shop ${context.shopId}; original Cloud user identity was unavailable.`);
+      const refreshed = await idbListQueue();
+      setRecoveredQueueItems(refreshed);
+      setRecoveredQueueCount(refreshed.length);
+      setRecoveredQueueHold(true);
+      setRecoveredQueueMsg(`${label} ${operation.id} is now scoped to the verified Cloud shop under the current Admin approval. It has NOT been uploaded; review the remaining queue, then choose Review & resume.`);
+    } catch (error) {
+      setRecoveredQueueMsg(error instanceof Error ? error.message : 'Could not approve this recovered operation. It remains paused.');
+    }
+  };
+
   const resumeRecoveredQueue = async () => {
     if (user?.role !== 'admin') {
       setRecoveredQueueMsg('Only the shop Admin can resume recovered Cloud operations.');
       return;
     }
     try {
-      await queueWrite('recovered_queue_reconcile', { enqueueSnapshot: false });
+      const scope = await resolveRecoveredCloudAdminScope();
+      if (!scope.ok) throw new Error(scope.error);
+      const [initialQueue, initialState] = await Promise.all([idbListQueue(), idbLoadState()]);
+      if (!initialState) throw new Error('The restored local POS data could not be read safely.');
+      const missingSaleIds = getMissingOfflineSaleQueueIds(initialState, initialQueue);
+      if (missingSaleIds.length > 0) {
+        const recoveryContext = await verifyDriveRecoveryAdminContext();
+        if (!recoveryContext.ok) {
+          throw new Error(`${missingSaleIds.length} offline Sale record(s) are not yet in the queue. ${recoveryContext.error}`);
+        }
+        if (!(await confirmSensitiveAdmin(`prepare ${missingSaleIds.length} restored offline Sale record(s) for verified Cloud shop ${scope.shopId}`))) {
+          setRecoveredQueueMsg('Admin confirmation cancelled. Missing offline Sale records were not added to the queue.');
+          return;
+        }
+        const ids = missingSaleIds.slice(0, 8).join(', ');
+        const approved = window.confirm(
+          `Prepare ${missingSaleIds.length} offline Sale record(s) from the verified Drive restore for Cloud shop ${scope.shopId}? IDs: ${ids}${missingSaleIds.length > 8 ? ', …' : ''}. This records the current Cloud Admin as the recovery uploader; it does not upload anything yet. Continue only after shutting down/disconnecting the old PC.`
+        );
+        if (!approved) {
+          setRecoveredQueueMsg('Offline Sale queue preparation cancelled. No queue entries were changed.');
+          return;
+        }
+        const refreshedContext = await verifyDriveRecoveryAdminContext();
+        if (!refreshedContext.ok || refreshedContext.shopId !== scope.shopId || refreshedContext.userId !== scope.userId) {
+          throw new Error(refreshedContext.ok ? 'The Cloud Admin identity changed during review.' : refreshedContext.error);
+        }
+        await queueWrite('recovered_queue_reconcile', { enqueueSnapshot: false });
+      }
+
       const queue = await idbListQueue();
       setRecoveredQueueCount(queue.length);
       setRecoveredQueueItems(queue);
@@ -949,12 +1100,24 @@ export default function Settings() {
         }
         return;
       }
+      const preflightIssue = findUnsafeCloudRecordQueueEntry(queue, { shopId: scope.shopId, userId: scope.userId });
+      if (preflightIssue) {
+        const detail = preflightIssue.reason === 'missing_cloud_scope'
+          ? 'Use the per-record Admin approval for an eligible Sale/GRN. Other operation types remain blocked for support review.'
+          : preflightIssue.reason === 'cloud_scope_mismatch'
+            ? 'Sign in to the original Cloud account/shop. This record will not be rebound to the current account.'
+            : preflightIssue.reason === 'malformed_payload'
+              ? 'The record payload is incomplete or damaged and needs manual support review.'
+              : 'The active Cloud identity is not verified for this record.';
+        setRecoveredQueueMsg(`Cannot resume ${preflightIssue.recordType} ${preflightIssue.opId}: ${preflightIssue.reason}. ${detail}`);
+        return;
+      }
       if (!(await confirmSensitiveAdmin('resume recovered pending Cloud operations'))) {
         setRecoveredQueueMsg('Administrator confirmation cancelled. Recovered operations remain paused.');
         return;
       }
       const approved = window.confirm(
-        `There are ${queue.length} recovered pending operation(s). Resuming will send them to Cloud. Make sure the old PC is shut down and disconnected, and check whether these operations were already committed. Tracked-unit deletion operations may not be safe to replay twice. Continue only if you have checked the old PC and Cloud records.`
+        `There are ${queue.length} recovered pending operation(s). Resuming will send them to Cloud shop ${scope.shopId} under the currently signed-in Cloud Admin account. Make sure the old PC is shut down and disconnected, and check whether these operations were already committed. Tracked-unit deletion operations are never replayed automatically. Continue only if you have checked the old PC and Cloud records.`
       );
       if (!approved) {
         setRecoveredQueueMsg('Resume cancelled. Recovered operations remain paused.');
@@ -968,8 +1131,8 @@ export default function Settings() {
         const flushed = await flushOfflineQueue(true);
         const remaining = await idbListQueue();
         setRecoveredQueueCount(remaining.length);
+        setRecoveredQueueItems(remaining);
         if (remaining.length > 0) {
-          // Keep the hold active; only this explicit Admin call may replay the queue.
           setRecoveredQueueHold(true);
           setRecoveredQueueMsg(`${flushed} operation(s) synced; ${remaining.length} remain paused. Review the remaining operations before trying again.`);
           return;
