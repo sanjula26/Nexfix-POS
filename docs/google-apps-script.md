@@ -6,112 +6,74 @@ Google Drive backup is centrally configured in the released POS build:
 Nexfix POS -> Google Apps Script Web App -> dedicated Google Drive folder
 ```
 
-This direct backup path does **not** require Supabase, and the backup Google Sheet is **separate** from the Drive folder. A Google Sheet is not required for the direct Drive backup.
+This direct backup path does **not** require Supabase. The backup Google Sheet is separate and is not required for Drive backup.
 
-## 1. Configure the Apps Script
+## 1. Approved source and version
 
-1. Open Google Apps Script using the Google account that should own the backups.
-2. Create or open the Apps Script project.
-3. Paste the approved `google-apps-script/Code.gs` from this repository.
-4. Save it. The approved server version is **3.3.2**.
-5. The repository already contains the master Drive folder ID:
-   `1CQZ746hm3pTKOOx2BDVj3NEmTj82yEeK`
-6. Set Script Property `NEXFIX_BACKUP_API_KEY` to a long random value and keep it private in Apps Script. The released POS build must use the same value as `VITE_GOOGLE_BACKUP_API_KEY`.
-7. Optionally set Script Property `ROOT_BACKUP_FOLDER_ID` to that folder ID. If the property is absent, the code uses the configured default ID.
-8. Deploy as **Web app**:
+- Deployment source: `google-apps-script/Code.gs`
+- Current repository server version: **3.3.5**
+- Current POS client version gate: **3.3.5** (`EXPECTED_GOOGLE_SCRIPT_VERSION` in `src/lib/driveSync.ts`)
+- Keep `docs/GoogleAppsScript_Code.gs` byte-for-byte identical to `google-apps-script/Code.gs`; the repository test checks this mirror.
+
+The repository source version does **not** prove that the live Apps Script Web App has been updated. After deployment, verify the live `/exec?action=ping` response reports `version: "3.3.5"`. The POS also performs authenticated diagnostics before backup operations.
+
+## 2. Configure and deploy
+
+1. Open the Apps Script project using the Google account that should own the backups.
+2. Replace the project's `Code.gs` with the complete current `google-apps-script/Code.gs` from the repository.
+3. Save the project.
+4. In **Project Settings → Script Properties**, configure:
+   - `NEXFIX_BACKUP_API_KEY`: the shared transport value corresponding to the released POS build's `VITE_GOOGLE_BACKUP_API_KEY`.
+   - `ROOT_BACKUP_FOLDER_ID`: optional; if omitted, the script uses the master folder ID already defined in `Code.gs`.
+5. Deploy as a **Web app**:
    - **Execute as:** Me
-   - **Who has access:** choose an access setting that allows the POS browser to reach the deployment. For a direct browser deployment this is commonly **Anyone**, subject to the Google account's deployment policy.
-9. Copy the deployed **`/macros/s/.../exec`** URL.
+   - **Who has access:** choose a setting that allows the POS browser to reach the Web App, subject to the Google account's deployment policy.
+6. Use the deployed HTTPS `/macros/s/.../exec` URL. The current POS build has a centrally configured endpoint; shop operators do not enter the URL or transport value in Settings.
+7. After every code change, create a new deployment version or update the existing deployment to serve that version. Saving the editor or changing GitHub alone does not update the deployed Web App.
 
-After changing `Code.gs`, update/create the deployment version. Editing the GitHub file alone does not update an already deployed Apps Script Web App.
+**Important:** do not paste the API-key value into chat, Notion, source files, screenshots, or support messages.
 
-**Required for the next production release:** paste/deploy the current `Code.gs` as a new Web App version, keep `NEXFIX_BACKUP_API_KEY` exactly equal to the build secret `VITE_GOOGLE_BACKUP_API_KEY`, and keep the existing `/exec` URL if the deployment is updated in place. Shop operators never need to enter these values.
+## 3. Transport-key model and diagnostics
 
-### Production preflight
+The current script requires `NEXFIX_BACKUP_API_KEY` for backup POSTs and protected reads/diagnostics. The released POS sends the matching build-time `VITE_GOOGLE_BACKUP_API_KEY` value.
 
-The current server exposes an authenticated, read-only `diagnostics` action. The released POS calls it immediately before the real backup request.
+This value is **not a true secret**: it is included in the desktop application's client bundle and can be extracted by someone with access to the installed application. Treat it only as a transport gate, not as POS user authentication, Cloud authorization, or a substitute for Supabase RLS. Shop isolation and Recovery-Key-derived shop proof remain separate checks.
 
-A healthy preflight proves:
+The unauthenticated `action=ping` endpoint is a version/liveness check only; it does not prove that protected operations are authorized. The authenticated, read-only `action=diagnostics` preflight checks the transport value and Drive access, and can check an existing shop's authorization without creating or modifying its authorization record.
 
-- live Apps Script `VERSION` is `3.3.2`;
-- the API key compiled into the production build is accepted by the live Script Property;
-- the Apps Script execution account can access the configured root Drive folder;
-- an existing shop's `SHOP_AUTH.json` still matches its Recovery Key / Shop Backup ID.
+A healthy preflight should show:
+- server version **3.3.5**;
+- API key accepted;
+- master Drive folder accessible;
+- shop authorization either `authorized` or `not_initialized` for a shop that has never completed its first backup.
 
-If the live Script Property does not match the build key, the POS reports **Google Backup API key mismatch** instead of falling through to a generic backup error.
+If the Script Property value changes, the already-released POS build will no longer match. Coordinate the Script Property change with a new POS build/release containing the matching build-time value. Never expose the value while doing this.
 
-If a shop has never backed up before, `SHOP_AUTH.json` is intentionally created by the first real backup; `not_initialized` is therefore not a preflight failure.
+## 4. Shop folders and isolation
 
-## 2. Nexfix POS endpoint configuration
+The script uses the supplied master Drive folder (or the optional `ROOT_BACKUP_FOLDER_ID` Script Property). Each shop is assigned a deterministic partition derived from its stable Shop Backup ID and receives its own folder and metadata. Folder names are for display; immutable shop authorization metadata is used to resolve the correct folder.
 
-The released POS build contains the central `/exec` endpoint and the matching transport API key. Shop users do **not** enter, save, or toggle the Apps Script URL or API key in Settings.
+- Do not manually merge shop folders.
+- A shop-name change updates descriptive metadata; it must not change the stable Shop Backup ID.
+- Restore and backup artifact lookup are scoped to the matching shop identity and partition.
+- Conflicting or duplicate shop identities fail closed rather than selecting an arbitrary folder.
 
-The `/exec` URL is only updated in the application source when the central Apps Script deployment changes. After changing the deployment, the released POS build must be rebuilt/redeployed with the new endpoint.
+## 5. Backup confirmation and restore
 
-The POS sends the complete sanitized POS backup directly to Apps Script. The server writes it under the matching shop folder.
+A successful Drive backup must be confirmed by the server, not inferred from a successful browser POST. The client checks the backup status and can verify the exact committed Drive artifact by shop, backup ID and date/time when status records are delayed or missing.
 
-## 3. Drive folder structure
+Restore reads the latest valid snapshot for the resolved shop identity, validates it, creates a local safety checkpoint, and only then applies the restored dataset after Admin confirmation. Current local authentication/security data is preserved by the restore flow. Cloud restore is not a multi-PC merge.
 
-The supplied master folder remains the top-level destination:
+## 6. Acceptance tests required before live business use
 
-```text
-Nexfix POS Backup
-  +-- Shop_<partition> - <shop name>
-        +-- shop.json
-        +-- Backups
-              +-- NEXFIX_<partition>_manual_<timestamp>.json
-              +-- NEXFIX_<partition>_auto_<timestamp>.json
-```
+After deploying version 3.3.5, test with disposable data and two separate test shops:
 
-The Google Sheet is separate and is not placed inside this folder by the direct backup implementation.
+1. Confirm `/exec?action=ping` reports version 3.3.5.
+2. Run the POS authenticated backup diagnostics.
+3. Create a manual backup and confirm the exact artifact in the correct shop folder.
+4. Run an automatic backup twice on the same local date and confirm the daily automatic artifact is updated/reused as designed, without duplicate daily restore points.
+5. Restore the latest snapshot into a disposable profile and verify the expected data and local authentication preservation.
+6. Attempt cross-shop lookup/restore and verify it is rejected.
+7. Test offline Safe Exit, local encrypted recovery-file restore, and independent Cloud/Drive retry on a disposable Windows PC.
 
-## 4. Shop isolation
-
-The POS sends an explicit `shopId`. Apps Script derives a SHA-256 partition key and uses it for the shop folder and backup filename.
-
-On restore, Apps Script scans only the matching shop folder/partition and validates the stored `shopPartition` and `shopId` metadata when present.
-
-Do not manually rename or merge shop folders.
-
-## 5. Backup confirmation
-
-A successful POS cloud backup means:
-
-1. POS submitted the backup request.
-2. Apps Script accepted and processed the request.
-3. Apps Script persists the request result durably and the Drive artifact is committed.
-4. POS confirms through `backupStatus`; if status is pending/missing/error, Apps Script verifies the exact Drive artifact by shop + backup ID, and POS has an additional authenticated `verifyBackup` fallback.
-
-If confirmation is temporarily unreadable, POS keeps verifying within its confirmation window. A Drive file that matches the current shop and backup identity is authoritative and is reported as success; real authorization, proof, rate-limit, offline, or Drive failures remain failures. The next client release also preserves the last cloud failure reason in Settings, and the transport converts generic legacy errors into an actionable diagnostic when possible.
-
-## 6. Automatic backup
-
-Automatic/reconnect backups are cloud-only; they do not download JSON files to the computer.
-
-The scheduler requires:
-
-- The released POS build has the centrally configured Apps Script endpoint.
-- The device is online when a cloud backup is attempted.
-- Browser online connectivity.
-- A configured auto-backup interval.
-
-If a cloud backup fails, POS keeps a durable pending marker and retries.
-
-## 7. Restore
-
-The admin can use **Restore latest Google backup** in Settings.
-
-The POS:
-
-1. Reads the newest shop-specific snapshot.
-2. Validates the backup structure.
-3. Creates a local safety checkpoint.
-4. Replaces the local POS dataset only after confirmation.
-
-Current local authentication/security data is preserved by the restore flow rather than being replaced by the cloud snapshot.
-
-## 8. Important security note
-
-The browser must be able to reach the Web App. Do not put a private service-account key or OAuth client secret in the Vite frontend.
-
-The direct endpoint is intentionally a backup transport, not a replacement for the POS application's own authentication system. Test the complete backup/restore flow with separate shop IDs before using it for live business data.
+A passing CI run or successful EXE release does not replace these live Drive and physical Windows tests.
