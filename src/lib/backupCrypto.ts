@@ -214,12 +214,14 @@ export function setRecoveryKey(value: string, scope?: string): { ok: boolean; er
     if (base64UrlToBytes(key).length !== RECOVERY_KEY_BYTES) return { ok: false, error: 'Recovery Key is invalid.' };
     if (normalizedScope) {
       const map = readRecoveryKeyMap();
+      // Clear the exported marker before changing key material. If marker
+      // removal fails, leave the old key untouched rather than trust a stale file.
+      clearRecoveryKeyExportMarker(normalizedScope);
       map[normalizedScope] = key;
       writeRecoveryKeyMap(map);
-      clearRecoveryKeyExportMarker(normalizedScope);
     } else {
-      localStorage.setItem(RECOVERY_KEY_STORAGE, key);
       clearRecoveryKeyExportMarker();
+      localStorage.setItem(RECOVERY_KEY_STORAGE, key);
     }
     return { ok: true };
   } catch (error) {
@@ -236,15 +238,15 @@ export function clearRecoveryKey(scope?: string): { ok: boolean; error?: string 
   const normalizedScope = normalizeRecoveryScope(scope);
   try {
     if (normalizedScope) {
+      clearRecoveryKeyExportMarker(normalizedScope);
       const map = readRecoveryKeyMap();
       if (map[normalizedScope]) {
         delete map[normalizedScope];
         writeRecoveryKeyMap(map);
       }
-      clearRecoveryKeyExportMarker(normalizedScope);
     } else {
-      localStorage.removeItem(RECOVERY_KEY_STORAGE);
       clearRecoveryKeyExportMarker();
+      localStorage.removeItem(RECOVERY_KEY_STORAGE);
     }
     return { ok: true };
   } catch (error) {
