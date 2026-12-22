@@ -756,7 +756,7 @@ export default function AppLayout() {
               },
               () => confirmSensitiveAdmin('offline Exit after Cloud / Google Drive could not be confirmed'),
               async () => window.confirm(
-                `Cloud and Google Drive could not both confirm the latest backup. An encrypted local recovery backup and its separate RECOVERY_KEY.txt have now been saved and verified. The recovery file contains ${localPendingQueueCount} pending offline operation(s). Pending Cloud changes will retry after sign-in and reconnect. The failed Drive backup will retry when Daily auto-backup is enabled, or you can use Backup now in Settings. Keep both files safely (preferably on separate storage). Close POS now?`
+                `Cloud and Google Drive could not both confirm the latest backup (${onlineFailure}). An encrypted local recovery backup and its separate RECOVERY_KEY.txt have now been saved and verified. The recovery file contains ${localPendingQueueCount} pending offline operation(s). Pending Cloud changes will retry after sign-in and reconnect. The failed Drive backup will retry when Daily auto-backup is enabled, or you can use Backup now in Settings. Keep both files safely (preferably on separate storage). Close POS now?`
               ),
               () => {
                 document.documentElement.inert = true;
