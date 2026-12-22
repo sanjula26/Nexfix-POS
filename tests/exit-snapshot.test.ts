@@ -3,6 +3,7 @@ import test from 'node:test';
 import { syncStableExitSnapshot } from '../src/lib/exitSnapshot.ts';
 import {
   bindPendingExitBackupCloudShop,
+  canStartNewExitBackup,
   createPendingExitBackup,
   isExitBackupFullyReconciled,
   isPendingExitBackup,
@@ -180,4 +181,23 @@ test('pending Cloud shop can be bound only when it was missing and still require
   assert.equal(bindPendingExitBackupCloudShop(pending, 'cloud-shop-confirmed')?.cloudShopId, 'cloud-shop-confirmed');
   assert.equal(bindPendingExitBackupCloudShop({ ...pending, cloudShopId: 'already-bound' }, 'other-shop'), null);
   assert.equal(bindPendingExitBackupCloudShop({ ...pending, cloudPending: false }, 'other-shop'), null);
+});
+
+
+test('a single-slot offline Exit outbox never overwrites pending or malformed recovery work', () => {
+  assert.equal(canStartNewExitBackup(null), true);
+  const pending = createPendingExitBackup({
+    snapshotId: '9f20a49d-88a3-49b0-8f2c-4cb2c7a9b5e1',
+    createdAt: '2026-12-22T03:00:00.000Z',
+    fileName: 'nexfix-backup_20261222_0830.json',
+    fileSize: 4096,
+    sha256: 'a'.repeat(64),
+    cloudPending: true,
+    drivePending: false,
+    cloudShopId: 'shop-original',
+    driveShopId: null,
+  });
+  assert.equal(canStartNewExitBackup(pending), false);
+  assert.equal(canStartNewExitBackup({ ...pending, cloudPending: false }), true);
+  assert.equal(canStartNewExitBackup({ ...pending, sha256: 'invalid' }), false);
 });
