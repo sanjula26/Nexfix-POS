@@ -11,7 +11,7 @@ import {
 import { usePOS } from '../lib/store';
 import { fmtNum } from '../lib/utils';
 import { downloadBackup } from '../lib/backup';
-import { getLocalShopId, getGoogleScriptUrl, isGoogleSyncEnabled } from '../lib/driveSync';
+import { getDriveShopId, getLocalShopId, getGoogleScriptUrl, isGoogleSyncEnabled } from '../lib/driveSync';
 import { hasRecoveryKey, hasRecoveryKeyExportProof } from '../lib/backupCrypto';
 import { Avatar, Modal } from './ui';
 import CommandPalette from './CommandPalette';
@@ -28,6 +28,7 @@ import {
   isExitBackupFullyReconciled,
   isPendingExitBackup,
   markExitBackupDestinationComplete,
+  matchesPendingExitBackupShop,
   type PendingExitBackup,
 } from '../lib/offlineExitBackup';
 
@@ -757,6 +758,8 @@ export default function AppLayout() {
               sha256: localBackup.sha256,
               cloudPending: Boolean(supabase),
               drivePending: Boolean(isGoogleSyncEnabled() && getGoogleScriptUrl() && shopId),
+              cloudShopId: getCloudShopId() || null,
+              driveShopId: getDriveShopId() || shopId || null,
             });
             if (!isExitBackupFullyReconciled(pending) && !(await idbPutMetaValue('pending_exit_backup', pending, 'strict'))) {
               throw new Error('The encrypted local backup was verified, but the Cloud/Drive retry record could not be saved. POS is still open; retry Safe Exit.');
@@ -827,6 +830,10 @@ export default function AppLayout() {
           return;
         }
         let pending = stored;
+        if (!matchesPendingExitBackupShop(pending, {
+          cloudShopId: getCloudShopId() || null,
+          driveShopId: getDriveShopId() || getLocalShopId() || null,
+        })) return;
         setPendingExitBackup(pending);
         setPendingExitBackupInvalid(false);
         if (pending.cloudPending || pending.drivePending) {
