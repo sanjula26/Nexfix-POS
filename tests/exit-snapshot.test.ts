@@ -144,4 +144,20 @@ test('offline Exit retries Drive independently when the original Cloud shop is u
     cloudShopId: null,
     driveShopId: 'drive-shop-other',
   }), false);
+
+  const driveOnly = createPendingExitBackup({
+    snapshotId: '9f20a49d-88a3-49b0-8f2c-4cb2c7a9b5e1',
+    createdAt: '2026-12-22T03:00:00.000Z',
+    fileName: 'nexfix-backup_20261222_0830.json',
+    fileSize: 4096,
+    sha256: 'f'.repeat(64),
+    cloudPending: false,
+    drivePending: true,
+    cloudShopId: null,
+    driveShopId: 'drive-shop-original',
+  });
+  assert.equal(matchesPendingExitBackupShop(driveOnly, {
+    cloudShopId: null,
+    driveShopId: 'drive-shop-original',
+  }), true);
 });
