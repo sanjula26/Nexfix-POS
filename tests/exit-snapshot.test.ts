@@ -125,9 +125,10 @@ test('offline Exit refuses a stale local backup if POS state changes during save
 });
 
 test('offline Exit remains open when the final Admin Exit confirmation is cancelled', async () => {
+  const stable = { revision: 1 };
   await assert.rejects(
     saveVerifiedLocalExitRecovery(
-      async () => { const stable = { revision: 1 }; return stable; },
+      async () => stable,
       async () => ({ local: true, verified: true }),
       async () => ({ ok: true, verified: true }),
       async () => true,
