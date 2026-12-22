@@ -102,6 +102,38 @@ jobs:
       - name: Lint
         run: npm run lint
 
+      - name: Calculate automatic release version
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $base = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $parts = $base.Split('.')
+          if ($parts.Count -lt 3) { throw "package.json version must be MAJOR.MINOR.PATCH" }
+
+          # Workflow run numbers can lag behind release tags created by older runs.
+          # Choose a patch greater than every existing tag in this major/minor line,
+          # while retaining the run number when it is already ahead.
+          $tagPrefix = "v$($parts[0]).$($parts[1])."
+          $tagLines = @(git ls-remote --tags origin "refs/tags/$tagPrefix*")
+          if ($LASTEXITCODE -ne 0) { throw "Could not list existing release tags for $tagPrefix" }
+          $highestPatch = 0
+          foreach ($line in $tagLines) {
+            $tagParts = "$line" -split '\\s+'
+            if ($tagParts.Count -lt 2) { continue }
+            $tagRef = $tagParts[1]
+            if ($tagRef -match "^refs/tags/$([regex]::Escape($tagPrefix))(?<patch>\\d+)(?:\\^\\{\\})?$") {
+              $candidatePatch = [int]$Matches.patch
+              if ($candidatePatch -gt $highestPatch) { $highestPatch = $candidatePatch }
+            }
+          }
+
+          $runPatch = [int]"${{ github.run_number }}"
+          $releasePatch = [Math]::Max($runPatch, ($highestPatch + 1))
+          $buildVersion = "$($parts[0]).$($parts[1]).$releasePatch"
+          "BUILD_VERSION=$buildVersion" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8
+          Write-Host "Automatic release version: $buildVersion"
+          Write-Host "Highest existing tag patch: $highestPatch; workflow run number: $runPatch"
+
       - name: Build web app
         env:
           VITE_GOOGLE_BACKUP_API_KEY: ${{ secrets.VITE_GOOGLE_BACKUP_API_KEY }}
@@ -114,7 +146,7 @@ jobs:
           $base = (Get-Content package.json -Raw | ConvertFrom-Json).version
           $parts = $base.Split('.')
           if ($parts.Count -lt 3) { throw "package.json version must be MAJOR.MINOR.PATCH" }
-          $env:VITE_APP_VERSION = "$($parts[0]).$($parts[1]).${{ github.run_number }}"
+          $env:VITE_APP_VERSION = $env:BUILD_VERSION
           $env:VITE_PUBLIC_APP_URL = "https://sanjula26.github.io/Nexfix-POS/"
           npm run build
           $bundled = (Get-ChildItem -Path dist/assets -File -ErrorAction Stop | ForEach-Object { Get-Content $_.FullName -Raw }) -join [Environment]::NewLine
@@ -137,16 +169,6 @@ jobs:
           Write-Host "Electron-safe asset paths verified:"
           $assetRefs | Select-Object -Unique | ForEach-Object { Write-Host "  $_" }
 
-      - name: Calculate automatic release version
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $base = (Get-Content package.json -Raw | ConvertFrom-Json).version
-          $parts = $base.Split('.')
-          if ($parts.Count -lt 3) { throw "package.json version must be MAJOR.MINOR.PATCH" }
-          $buildVersion = "$($parts[0]).$($parts[1]).${{ github.run_number }}"
-          "BUILD_VERSION=$buildVersion" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8
-          Write-Host "Automatic release version: $buildVersion"
       - name: Build Windows installer and portable app
         # Keep private storage credentials out of the packaging process. The
         # renderer build already receives its explicitly allowlisted VITE_ values,
