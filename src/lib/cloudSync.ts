@@ -565,9 +565,6 @@ export async function seedCloudSnapshotFromVerifiedDriveBackup(
     return { ok: true, shopId, revision: reusable.revision, pendingOperations: pendingOperations.length };
   }
 
-  const mapping = await verifyDriveMapping();
-  if (!mapping.ok) return { ok: false, error: mapping.error || 'The Cloud-to-Drive shop mapping could not be verified.' };
-
   const snapshotResult = await syncStateSnapshot(latestLocal, { shopId, expectedRevision: 0 });
   if (snapshotResult.status !== 'synced') {
     // The server may have committed the first snapshot even if the client lost
@@ -585,6 +582,8 @@ export async function seedCloudSnapshotFromVerifiedDriveBackup(
         localState: latestLocal,
       });
       if (reusable.ok) {
+        const mapping = await verifyDriveMapping();
+        if (!mapping.ok) return { ok: false, error: mapping.error || 'The Cloud-to-Drive shop mapping could not be verified.' };
         if (!persistVerifiedBinding(reusable.revision)) {
           return { ok: false, error: 'The verified Drive snapshot exists in Cloud, but this PC could not save its local shop binding. Keep the queue paused and retry recovery; no Cloud snapshot was overwritten.' };
         }
@@ -600,6 +599,9 @@ export async function seedCloudSnapshotFromVerifiedDriveBackup(
           : 'The initial Cloud snapshot could not be created.',
     };
   }
+
+  const mapping = await verifyDriveMapping();
+  if (!mapping.ok) return { ok: false, error: mapping.error || 'The Cloud snapshot was created, but its Drive mapping could not be verified. Keep the queue paused and retry recovery.' };
 
   if (!persistVerifiedBinding(snapshotResult.revision)) {
     return { ok: false, error: 'The Cloud snapshot was created, but this PC could not save its local shop binding. Keep the queue paused and retry recovery; the snapshot can be safely verified on the next attempt.' };
