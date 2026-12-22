@@ -33,7 +33,7 @@ function ProductCombobox({ value, products, onSelect, onFreeText }: {
   </div>;
 }
 export default function Quotations() {
-  const { user, logAudit, state, saveQuotations } = usePOS();
+  const { user, logAudit, state, saveQuotations, confirmSensitiveAdmin } = usePOS();
   const [q, setQ] = useState('');
   const [editing, setEditing] = useState<Quotation | null>(null);
   const [isNew, setIsNew] = useState(false);
@@ -168,7 +168,7 @@ export default function Quotations() {
     window.location.hash = '#/pos';
   };
 
-  const printQuote = (quote: Quotation) => {
+  const printQuote = async (quote: Quotation, omitLogo = false): Promise<void> => {
     setMsg('');
     const s = state.settings;
     const title = s.invoiceTitle || 'QUOTATION';
@@ -181,11 +181,14 @@ export default function Quotations() {
       return `<tr><td>${i + 1}</td><td>${esc(it.name)}</td><td class="num">${it.qty}</td><td class="num">${money(it.price)}</td><td class="num">${lineDiscount ? money(lineDiscount) : '—'}</td><td class="num">${money(lineTotal)}</td></tr>`;
     }).join('');
     const configuredLogo = typeof s.receiptLogoDataUrl === 'string' ? s.receiptLogoDataUrl.trim() : '';
-    if (configuredLogo && !isValidReceiptLogoDataUrl(configuredLogo)) {
-      setMsg('The saved shop logo is invalid. Please upload the logo again in Settings.');
-      return;
+    if (configuredLogo && !isValidReceiptLogoDataUrl(configuredLogo) && !omitLogo) {
+      setMsg('The saved shop logo is invalid. An administrator can approve printing this quotation without the logo.');
+      if (user?.role !== 'admin') return;
+      const approved = await confirmSensitiveAdmin('Print quotation without shop logo after logo error');
+      if (!approved) return;
+      return printQuote(quote, true);
     }
-    const logoHtml = configuredLogo
+    const logoHtml = configuredLogo && !omitLogo && isValidReceiptLogoDataUrl(configuredLogo)
       ? `<img class="shop-logo" src="${configuredLogo}" alt="${esc(s.shopName || 'Shop')} logo">`
       : '';
     const html = `<!doctype html>
@@ -276,6 +279,17 @@ tbody tr:nth-child(even){background:#f8fbfe}
     setPreview({ quote, html });
   };
 
+  const printQuoteWithoutLogo = async () => {
+    if (!preview) return;
+    const approved = await confirmSensitiveAdmin('Print quotation without shop logo after logo display error');
+    if (!approved) return;
+    const quote = preview.quote;
+    setPreview(null);
+    setPreviewReady(false);
+    setPreviewError('');
+    await printQuote(quote, true);
+  };
+
   return <div className="space-y-4">
     <PageHeading chip="Sales" title="Quotations" sub="Create, customize, edit, print and convert customer quotations" actions={<button type="button" onClick={openNew} className="btn btn-primary"><Plus size={16} /> New Quote</button>} />
     <SearchInput value={q} onChange={setQ} placeholder="Search quote no, customer…" />
@@ -350,7 +364,7 @@ tbody tr:nth-child(even){background:#f8fbfe}
       {preview && <div className="space-y-3">
         <div className="flex justify-end gap-2">
           <button type="button" className="btn btn-primary" onClick={() => previewFrame.current?.contentWindow?.print()} disabled={!previewReady || !!previewError}><Printer size={15} /> Print</button>
-          <button type="button" className="btn btn-soft" onClick={() => previewFrame.current?.contentWindow?.print()} disabled={!previewReady}><Printer size={15} /> Save as PDF</button>
+          <button type="button" className="btn btn-soft" onClick={() => previewFrame.current?.contentWindow?.print()} disabled={!previewReady || !!previewError}><Printer size={15} /> Save as PDF</button>
           <button type="button" className="btn btn-soft" onClick={() => { setPreview(null); setPreviewReady(false); setPreviewError(''); }}><X size={15} /> Close</button>
         </div>
         <div className="rounded-xl border border-line bg-slate-100 p-2"><iframe ref={previewFrame} title="Quotation print preview" srcDoc={preview.html} onLoad={() => {
@@ -359,10 +373,10 @@ tbody tr:nth-child(even){background:#f8fbfe}
           setPreviewError('');
           void Promise.all(images.map(image => image.decode())).then(() => setPreviewReady(true)).catch(() => {
             setPreviewReady(false);
-            setPreviewError('The shop logo was selected but could not be displayed. Please re-upload it in Settings, then try again.');
+            setPreviewError('The shop logo could not be displayed. Re-upload it in Settings, or ask an administrator to print without the logo.');
           });
         }} className="w-full h-[70vh] rounded-lg bg-white border border-line" /></div>
-        {previewError && <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">{previewError}</p>}
+        {previewError && <div className="space-y-2"><p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">{previewError}</p>{user?.role === 'admin' && <button type="button" className="btn btn-soft w-full" onClick={() => void printQuoteWithoutLogo()}>Print Without Logo (Admin approval)</button>}</div>}
         <p className="text-xs text-faint text-center">Choose “Save as PDF” in the print dialog. Enable “Background graphics” for the full colour design and turn off “Headers and footers” for a clean page.</p>
       </div>}
     </Modal>
