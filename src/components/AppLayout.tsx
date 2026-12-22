@@ -788,6 +788,19 @@ export default function AppLayout() {
     });
   }, [ready, flushLocalPersistence, confirmSensitiveAdmin]);
 
+  useEffect(() => {
+    if (!ready) return;
+    let active = true;
+    void idbGetMetaValue<unknown>('pending_exit_backup')
+      .then(value => {
+        if (active) setPendingExitBackup(isPendingExitBackup(value) ? value : null);
+      })
+      .catch(() => {
+        // A failed status read must not be presented as a confirmed empty outbox.
+      });
+    return () => { active = false; };
+  }, [ready]);
+
   // When the POS reconnects after an approved offline Exit, reconcile the exact
   // pending destinations. Never clear the durable outbox until Cloud and Drive
   // independently confirm success.
