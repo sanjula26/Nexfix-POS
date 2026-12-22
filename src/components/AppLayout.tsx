@@ -755,11 +755,11 @@ export default function AppLayout() {
               cloudPending: Boolean(supabase),
               drivePending: Boolean(isGoogleSyncEnabled() && getGoogleScriptUrl() && shopId),
             });
-            if (!isExitBackupFullyReconciled(pending) && !(await idbPutMetaValue('pending_exit_backup', pending))) {
+            if (!isExitBackupFullyReconciled(pending) && !(await idbPutMetaValue('pending_exit_backup', pending, 'strict'))) {
               throw new Error('The encrypted local backup was verified, but the Cloud/Drive retry record could not be saved. POS is still open; retry Safe Exit.');
             }
             if (isExitBackupFullyReconciled(pending)) {
-              await idbDeleteMetaValue('pending_exit_backup');
+              await idbDeleteMetaValue('pending_exit_backup', 'strict');
             }
             setPendingExitBackup(isExitBackupFullyReconciled(pending) ? null : pending);
             setPendingExitBackupInvalid(false);
