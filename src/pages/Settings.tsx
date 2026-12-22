@@ -1536,7 +1536,7 @@ export default function Settings() {
               <p className="text-[11px] text-faint mt-2">If Backup now says “Recovery Key mismatch”, import the original RECOVERY_KEY.txt from this shop instead of generating a new key.</p>
             </div>
             {recoveryKeyMsg && <p className={`text-[12px] font-medium mt-3 ${/failed|could not|cancelled|error|mismatch|not saved/i.test(recoveryKeyMsg) ? 'text-rose-500' : 'text-emerald-500'}`}>{recoveryKeyMsg}</p>}
-            <p className="text-[11px] text-faint mt-3">{recoveryKeyReady ? (hasExportedRecoveryKey(recoveryScope) ? 'RECOVERY_KEY.txt was exported and verified on this PC. Keep the external copy safe and separate from encrypted backups.' : 'The Recovery Key exists on this PC but has not been exported yet. Export RECOVERY_KEY.txt before moving or reinstalling Windows.') : 'The Recovery Key will be generated automatically when the first encrypted backup is created.'}</p>
+            <p className="text-[11px] text-faint mt-3">{recoveryKeyReady ? (hasExportedRecoveryKey(recoveryScope) ? 'RECOVERY_KEY.txt was exported and verified on this PC. Keep the external copy safe and separate from encrypted backups.' : 'The Recovery Key exists on this PC but has not been exported yet. Export RECOVERY_KEY.txt before moving or reinstalling Windows.') : 'For a new shop, create the first encrypted backup in Settings to generate a Recovery Key, then export RECOVERY_KEY.txt. If this shop already has backups, import its original RECOVERY_KEY.txt instead; do not generate a replacement key.'}</p>
           </div>
 
           <div className="card p-6 border border-violet-500/20">
