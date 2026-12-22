@@ -2,6 +2,10 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { findUnsafeCloudRecordQueueEntry } from '../src/lib/cloudQueueSafety.ts';
+import {
+  isMissingCloudScopeQueueOperation, isVerifiedDriveCloudRecoveryMarker,
+  prepareAdminApprovedRecoveredQueuePayload,
+} from '../src/lib/recoveredQueueRecovery.ts';
 import { canScheduleCloudSnapshot } from '../src/lib/cloudSnapshotAccess.ts';
 import type { POSState } from '../src/lib/types.ts';
 import { parseGrnUnitIdentifiers, serializeGrnUnitIdentifiers } from '../src/lib/grnUnitText.ts';
@@ -46,6 +50,123 @@ import {
   invalidateCachedBranchStockProduct,
   isStaleBranchStockConflict,
 } from '../src/lib/branchStock.ts';
+
+test('verified Drive recovery permits Admin scope approval only for an exact restored offline Sale', () => {
+  const state = {
+    settings: { branchId: 'branch-1', businessTimezone: 'Asia/Colombo' },
+    sales: [{
+      id: 'sale-1', branchId: 'branch-1', billNo: 'NFX-001', date: '2026-12-22T10:00:00.000Z',
+      timeSource: 'offline_device_unverified', cashierId: 'cashier-local', subtotal: 100, discount: 0,
+      tax: 0, payment: 'cash', amountPaid: 100, shipping: 0, items: [
+        { productId: 'product-1', qty: 1, price: 100, discount: 0, unitIds: [] },
+      ],
+    }],
+    purchases: [],
+  } as unknown as POSState;
+  const operation: QueueOp = {
+    id: 'sale:sale-1', ts: '2026-12-22T10:01:00.000Z', type: 'sale_create',
+    payload: JSON.stringify({
+      saleId: 'sale-1',
+      input: {
+        branchId: 'branch-1', discount: 0, tradeInValue: 0, taxPct: 0, salesmanId: 'cashier-local',
+        lines: [{ productId: 'product-1', qty: 1, discount: 0, price: 100, unitIds: [] }],
+        payment: 'cash', amountPaid: 100, payments: undefined, shipping: 0,
+        clientCreatedAt: '2026-12-22T10:00:00.000Z', clientTimezone: 'Asia/Colombo',
+        clientBillNo: 'NFX-001', timeSource: 'offline_device_unverified',
+        businessTimezone: 'Asia/Colombo', clockAnomalyDetected: false,
+      },
+    }),
+  };
+  const marker = { version: 1 as const, shopId: 'cloud-shop-1', driveShopId: 'drive-shop-1', revision: 4, verifiedAt: '2026-12-22T10:02:00.000Z' };
+  assert.equal(isVerifiedDriveCloudRecoveryMarker(marker), true);
+  assert.equal(isMissingCloudScopeQueueOperation(operation), true);
+  const result = prepareAdminApprovedRecoveredQueuePayload({
+    operation, state, scope: { shopId: 'cloud-shop-1', userId: 'admin-user-1' },
+    marker, currentDeviceId: 'new-windows-device', approvedAt: '2026-12-22T10:03:00.000Z',
+  });
+  assert.equal(result.ok, true);
+  if (!result.ok) return;
+  const payload = JSON.parse(result.payload);
+  assert.deepEqual(payload.cloudScope, { shopId: 'cloud-shop-1', userId: 'admin-user-1' });
+  assert.equal(payload.recoveryApproval.kind, 'verified_drive_restore_admin_approval');
+  assert.equal(payload.recoveryApproval.approvedByUserId, 'admin-user-1');
+
+  const mismatchedState = {
+    ...state,
+    sales: [{ ...state.sales[0], items: [{ productId: 'different-product', qty: 1, price: 100 }] }],
+  } as unknown as POSState;
+  const mismatch = prepareAdminApprovedRecoveredQueuePayload({
+    operation, state: mismatchedState, scope: { shopId: 'cloud-shop-1', userId: 'admin-user-1' },
+    marker, currentDeviceId: 'new-windows-device', approvedAt: '2026-12-22T10:03:00.000Z',
+  });
+  assert.equal(mismatch.ok, false);
+});
+
+test('verified Drive recovery rebinds a processed GRN to the new registered Windows device only', () => {
+  const purchase = {
+    id: 'purchase-1', branchId: 'branch-2', poNo: 'GRN-0001', date: '2026-12-22T09:00:00.000Z',
+    supplierId: 'supplier-1', supplierName: 'Supplier', items: [
+      { productId: 'product-1', name: 'SSD', qty: 2, cost: 1000, expiryDate: undefined, unitIdentifiers: [] },
+    ], total: 2000, status: 'received' as const,
+  };
+  const state = {
+    settings: { branchId: 'branch-2', businessTimezone: 'Asia/Colombo' },
+    sales: [], purchases: [purchase],
+  } as unknown as POSState;
+  const operation: QueueOp = {
+    id: 'purchase-receive:purchase-1', ts: '2026-12-22T09:02:00.000Z', type: 'purchase_receive',
+    payload: JSON.stringify({
+      purchaseId: 'purchase-1',
+      input: { deviceId: 'old-windows-device', purchase: { ...purchase, status: 'pending' } },
+    }),
+  };
+  const marker = { version: 1 as const, shopId: 'cloud-shop-1', driveShopId: 'drive-shop-1', revision: 4, verifiedAt: '2026-12-22T10:02:00.000Z' };
+  const result = prepareAdminApprovedRecoveredQueuePayload({
+    operation, state, scope: { shopId: 'cloud-shop-1', userId: 'admin-user-1' },
+    marker, currentDeviceId: 'new-windows-device', approvedAt: '2026-12-22T10:03:00.000Z',
+  });
+  assert.equal(result.ok, true);
+  if (!result.ok) return;
+  const payload = JSON.parse(result.payload);
+  assert.equal(payload.input.deviceId, 'new-windows-device');
+  assert.equal(payload.recoveryApproval.previousDeviceId, 'old-windows-device');
+  assert.deepEqual(payload.cloudScope, { shopId: 'cloud-shop-1', userId: 'admin-user-1' });
+
+  const pendingState = { ...state, purchases: [{ ...purchase, status: 'pending' }] } as unknown as POSState;
+  const unsafe = prepareAdminApprovedRecoveredQueuePayload({
+    operation, state: pendingState, scope: { shopId: 'cloud-shop-1', userId: 'admin-user-1' },
+    marker, currentDeviceId: 'new-windows-device', approvedAt: '2026-12-22T10:03:00.000Z',
+  });
+  assert.equal(unsafe.ok, false);
+});
+
+test('recovered queue approval rejects an existing or partial Cloud scope and requires the verified Drive marker', () => {
+  const state = { settings: {}, sales: [], purchases: [] } as unknown as POSState;
+  const marker = { version: 1 as const, shopId: 'cloud-shop-1', driveShopId: 'drive-shop-1', revision: 2, verifiedAt: '2026-12-22T10:02:00.000Z' };
+  const operation: QueueOp = {
+    id: 'sale:sale-1', ts: '2026-12-22T10:01:00.000Z', type: 'sale_create',
+    payload: JSON.stringify({ saleId: 'sale-1', cloudScope: { shopId: 'other-shop' }, input: { lines: [] } }),
+  };
+  const result = prepareAdminApprovedRecoveredQueuePayload({
+    operation, state, scope: { shopId: 'cloud-shop-1', userId: 'admin-user-1' },
+    marker, currentDeviceId: 'new-device', approvedAt: '2026-12-22T10:03:00.000Z',
+  });
+  assert.equal(result.ok, false);
+  assert.equal(isMissingCloudScopeQueueOperation(operation), false);
+  assert.equal(isVerifiedDriveCloudRecoveryMarker({ ...marker, revision: 0 }), false);
+});
+
+test('recovered queue payload updates use an IndexedDB compare-and-set transaction', () => {
+  const source = readFileSync(new URL('../src/lib/db.ts', import.meta.url), 'utf8');
+  const start = source.indexOf('export async function idbUpdateQueuePayload(');
+  const end = source.indexOf('export async function idbListQueue()', start);
+  const update = source.slice(start, end);
+  assert.ok(start >= 0 && end > start);
+  assert.ok(update.includes('current.payload !== expectedPayload'));
+  assert.ok(update.includes('current.type !== expectedType'));
+  assert.ok(update.includes('tx.abort()'));
+  assert.ok(update.includes("'strict'"));
+});
 
 test('Cloud queue preflight blocks malformed or unscoped Sale/GRN before any flush work', () => {
   const scope = { shopId: 'shop-a', userId: 'user-a' };
