@@ -12,7 +12,7 @@ import { encryptBackupState } from './backupCrypto';
 import { saveVerifiedDesktopFile } from './desktopFile';
 import { backupStateToGoogle, getGoogleScriptUrl, getLocalShopId, isGoogleSyncEnabled } from './driveSync';
 import { validateBackup, type BackupEnvelope } from './backupValidation';
-import { isAutomaticBackupDue } from './backupSchedule';
+import { getAutoBackupRetryMarker, isAutomaticBackupDue } from './backupSchedule';
 export { parseBackup, validateBackup, validateBackupForRestore, type BackupEnvelope } from './backupValidation';
 
 export function buildBackupFilename(prefix = 'nexfix-backup'): string {
@@ -152,7 +152,7 @@ export async function downloadBackup(state: POSState, kind: 'manual' | 'auto' = 
       // than by the scheduler; the next launch/reconnect must retry Drive.
       await idbSetMeta({
         lastCloudBackupError: errorMessage,
-        pendingAutoBackupAt: meta.pendingAutoBackupAt || new Date().toISOString(),
+        pendingAutoBackupAt: getAutoBackupRetryMarker(meta.pendingAutoBackupAt, new Date().toISOString()),
       });
     }
   } else if (successful) {
