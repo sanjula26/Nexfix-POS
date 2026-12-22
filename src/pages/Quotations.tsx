@@ -171,7 +171,7 @@ export default function Quotations() {
 
   const printQuote = async (quote: Quotation, omitLogo = false): Promise<void> => {
     setMsg('');
-    setLogoFallbackNotice(omitLogo ? 'Administrator approved this quotation to print without the shop logo.' : '');
+    setLogoFallbackNotice(omitLogo ? 'Logo warning: the saved shop logo is invalid or could not display. Administrator approved printing this quotation without the logo.' : '');
     const s = state.settings;
     const title = s.invoiceTitle || 'QUOTATION';
     const subtitle = s.invoiceSubtitle || s.tagline || '';
