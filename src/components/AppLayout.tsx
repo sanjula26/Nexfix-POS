@@ -866,14 +866,16 @@ export default function AppLayout() {
         pendingExitBackupRetryRef.current = false;
       }
     };
-    const handleOnline = () => { void retryPendingExitBackup(); };
-    window.addEventListener('online', handleOnline);
+    const handleWake = () => { void retryPendingExitBackup(); };
+    window.addEventListener('online', handleWake);
+    window.addEventListener('focus', handleWake);
     void retryPendingExitBackup();
     return () => {
       disposed = true;
-      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('online', handleWake);
+      window.removeEventListener('focus', handleWake);
     };
-  }, [ready, user?.role, flushLocalPersistence]);
+  }, [ready, user?.role, flushLocalPersistence, location.pathname, connectivity]);
 
   useEffect(() => {
     lastActivityRef.current = Date.now();
