@@ -1064,6 +1064,15 @@ export default function Settings() {
       const [initialQueue, initialState] = await Promise.all([idbListQueue(), idbLoadState()]);
       if (!initialState) throw new Error('The restored local POS data could not be read safely.');
       const missingSaleIds = getMissingOfflineSaleQueueIds(initialState, initialQueue);
+      const needsDriveRecoveryProof = initialQueue.some(operation =>
+        operation.type === 'state_write' || operation.type === 'backup' || operation.type === 'custom'
+      );
+      if (needsDriveRecoveryProof) {
+        const proof = await verifyDriveRecoveryAdminContext();
+        if (!proof.ok) {
+          throw new Error(`Restored POS snapshot changes are still held. ${proof.error}`);
+        }
+      }
       if (missingSaleIds.length > 0) {
         const recoveryContext = await verifyDriveRecoveryAdminContext();
         if (!recoveryContext.ok) {
