@@ -99,5 +99,15 @@ export async function saveVerifiedLocalExitRecovery<T extends object>(
     throw new Error('Offline Exit was cancelled. The verified recovery files were saved, but POS remains open.');
   }
 
+  // The confirmation dialog can remain open while background Cloud work runs.
+  // Recheck both state and queue immediately before allowing Electron to quit.
+  if (backup.verify && !(await backup.verify())) {
+    throw new Error('The pending offline queue changed during the final Exit confirmation. Keep POS open and retry Exit.');
+  }
+  const finalSnapshot = await getSnapshot();
+  if (!finalSnapshot || finalSnapshot !== snapshot) {
+    throw new Error('POS data changed during the final Exit confirmation. Keep POS open and retry Exit.');
+  }
+
   return snapshot;
 }
