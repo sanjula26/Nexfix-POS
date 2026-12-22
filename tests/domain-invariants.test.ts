@@ -963,6 +963,14 @@ test('Drive snapshot recovery requires exact shop mapping, active Admin/device p
   assert.ok(!recovery.includes('idbEnqueue'));
   const settingsSource = readFileSync(new URL('../src/pages/Settings.tsx', import.meta.url), 'utf8');
   assert.ok(settingsSource.includes('confirmSensitiveAdmin(\'Link the verified Google Drive backup to this Cloud shop and create the first Cloud snapshot\')'));
+  const recoverStart = settingsSource.indexOf('const recoverCloudSnapshotFromDrive');
+  const queueHold = settingsSource.indexOf("idbPutMetaValue('recovery_queue_hold', true)", recoverStart);
+  const queueWait = settingsSource.indexOf('await flushOfflineQueue()', queueHold);
+  const seed = settingsSource.indexOf('seedCloudSnapshotFromVerifiedDriveBackup(latest.shopId, latest.state)', recoverStart);
+  assert.ok(recoverStart >= 0 && queueHold > recoverStart && queueWait > queueHold && seed > queueWait,
+    'Drive-to-Cloud snapshot recovery must pause the recovered queue and wait for an in-flight flush before seeding Cloud');
+  assert.ok(settingsSource.includes('pending local operation(s) remain queued and paused for Admin review'),
+    'Drive-to-Cloud recovery must keep queued operations for explicit Admin review');
 });
 
 test('Cloud password sign-in succeeds independently when verified shop binding recovery is pending', () => {
