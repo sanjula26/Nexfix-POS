@@ -147,9 +147,13 @@ export async function downloadBackup(state: POSState, kind: 'manual' | 'auto' = 
         autoBackupFailureCount: 0,
       });
     } else if (errorMessage) {
-      // Never advance lastAutoBackupAt on a failed cloud upload. The scheduler
-      // owns retry timing and will keep the pending marker alive.
-      await idbSetMeta({ lastCloudBackupError: errorMessage });
+      // Never advance lastAutoBackupAt on a failed cloud upload. Persist a
+      // retry marker even when this upload was initiated by Safe Exit rather
+      // than by the scheduler; the next launch/reconnect must retry Drive.
+      await idbSetMeta({
+        lastCloudBackupError: errorMessage,
+        pendingAutoBackupAt: meta.pendingAutoBackupAt || new Date().toISOString(),
+      });
     }
   } else if (successful) {
     const now = new Date().toISOString();
