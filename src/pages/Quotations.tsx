@@ -40,6 +40,7 @@ export default function Quotations() {
   const [msg, setMsg] = useState('');
   const [preview, setPreview] = useState<{ quote: Quotation; html: string } | null>(null);
   const [previewReady, setPreviewReady] = useState(false);
+  const [previewError, setPreviewError] = useState('');
   const previewFrame = useRef<HTMLIFrameElement | null>(null);
 
   const quotes = state.quotations || [];
@@ -178,9 +179,14 @@ export default function Quotations() {
       const lineTotal = Math.max(0, it.price * it.qty - lineDiscount);
       return `<tr><td>${i + 1}</td><td>${esc(it.name)}</td><td class="num">${it.qty}</td><td class="num">${money(it.price)}</td><td class="num">${lineDiscount ? money(lineDiscount) : '—'}</td><td class="num">${money(lineTotal)}</td></tr>`;
     }).join('');
-    const logoHtml = isValidReceiptLogoDataUrl(s.receiptLogoDataUrl)
-      ? `<img class="shop-logo" src="${s.receiptLogoDataUrl}" alt="${esc(s.shopName || 'Shop')} logo">`
-      : `<div class="logo-fallback" aria-label="Shop logo placeholder">${esc((s.shopName || 'NF').trim().slice(0, 2).toUpperCase())}</div>`;
+    const configuredLogo = typeof s.receiptLogoDataUrl === 'string' ? s.receiptLogoDataUrl.trim() : '';
+    if (configuredLogo && !isValidReceiptLogoDataUrl(configuredLogo)) {
+      setMsg('The saved shop logo is invalid. Please upload the logo again in Settings.');
+      return;
+    }
+    const logoHtml = configuredLogo
+      ? `<img class="shop-logo" src="${configuredLogo}" alt="${esc(s.shopName || 'Shop')} logo">`
+      : '';
     const html = `<!doctype html>
 <html lang="en">
 <head>
@@ -266,6 +272,7 @@ tbody tr:nth-child(even){background:#f8fbfe}
 </body>
 </html>`;
     setPreviewReady(false);
+    setPreviewError('');
     setPreview({ quote, html });
   };
 
@@ -339,31 +346,23 @@ tbody tr:nth-child(even){background:#f8fbfe}
         </div>
       </div>}
     </Modal>
-    <Modal open={!!preview} onClose={() => { setPreview(null); setPreviewReady(false); }} title={preview ? "Quotation " + preview.quote.quoteNo : "Print preview"} sub="Preview the A4 quotation before printing or saving as PDF" wide>
+    <Modal open={!!preview} onClose={() => { setPreview(null); setPreviewReady(false); setPreviewError(''); }} title={preview ? "Quotation " + preview.quote.quoteNo : "Print preview"} sub="Preview the A4 quotation before printing or saving as PDF" wide>
       {preview && <div className="space-y-3">
         <div className="flex justify-end gap-2">
-          <button type="button" className="btn btn-primary" onClick={() => previewFrame.current?.contentWindow?.print()} disabled={!previewReady}><Printer size={15} /> Print</button>
+          <button type="button" className="btn btn-primary" onClick={() => previewFrame.current?.contentWindow?.print()} disabled={!previewReady || !!previewError}><Printer size={15} /> Print</button>
           <button type="button" className="btn btn-soft" onClick={() => previewFrame.current?.contentWindow?.print()} disabled={!previewReady}><Printer size={15} /> Save as PDF</button>
-          <button type="button" className="btn btn-soft" onClick={() => { setPreview(null); setPreviewReady(false); }}><X size={15} /> Close</button>
+          <button type="button" className="btn btn-soft" onClick={() => { setPreview(null); setPreviewReady(false); setPreviewError(''); }}><X size={15} /> Close</button>
         </div>
         <div className="rounded-xl border border-line bg-slate-100 p-2"><iframe ref={previewFrame} title="Quotation print preview" srcDoc={preview.html} onLoad={() => {
           const doc = previewFrame.current?.contentDocument;
           const images = Array.from(doc?.images || []);
-          void Promise.all(images.map(async image => {
-            try {
-              await image.decode();
-            } catch {
-              // Keep the quotation printable if a previously saved logo is corrupt or unavailable.
-              const fallback = doc?.createElement('div');
-              if (!fallback) throw new Error('Could not prepare the quotation logo fallback.');
-              fallback.className = 'logo-fallback';
-              fallback.setAttribute('role', 'img');
-              fallback.setAttribute('aria-label', 'Shop logo unavailable');
-              fallback.textContent = image.alt.replace(/\s+logo$/i, '').trim().slice(0, 2).toUpperCase() || 'NF';
-              image.replaceWith(fallback);
-            }
-          })).then(() => setPreviewReady(true)).catch(() => setPreviewReady(false));
+          setPreviewError('');
+          void Promise.all(images.map(image => image.decode())).then(() => setPreviewReady(true)).catch(() => {
+            setPreviewReady(false);
+            setPreviewError('The shop logo was selected but could not be displayed. Please re-upload it in Settings, then try again.');
+          });
         }} className="w-full h-[70vh] rounded-lg bg-white border border-line" /></div>
+        {previewError && <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">{previewError}</p>}
         <p className="text-xs text-faint text-center">Choose “Save as PDF” in the print dialog. Enable “Background graphics” for the full colour design and turn off “Headers and footers” for a clean page.</p>
       </div>}
     </Modal>
