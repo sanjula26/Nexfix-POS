@@ -877,7 +877,7 @@ export default function Settings() {
 
         const restoreHoldSaved = await idbPutMetaValue('recovery_queue_hold', true);
         if (!restoreHoldSaved) throw new Error('Could not pause Cloud sync safely. Restore was cancelled.');
-        if (!(await idbDeleteMetaValue('verified_drive_cloud_recovery'))) {
+        if (!(await idbDeleteMetaValue('verified_drive_cloud_recovery', 'strict'))) {
           throw new Error('Could not clear the previous Drive recovery approval marker. Restore was cancelled.');
         }
         // Wait for any queue flush that started before the hold was written.
@@ -1355,7 +1355,7 @@ export default function Settings() {
       const holdSaved = await idbPutMetaValue('recovery_queue_hold', true);
       if (!holdSaved) throw new Error('Could not pause Cloud sync safely. Cloud snapshot recovery was cancelled.');
       recoveryHoldApplied = true;
-      if (!(await idbDeleteMetaValue('verified_drive_cloud_recovery'))) {
+      if (!(await idbDeleteMetaValue('verified_drive_cloud_recovery', 'strict'))) {
         throw new Error('Could not clear the previous Drive recovery approval marker. Cloud snapshot recovery was cancelled.');
       }
       await flushOfflineQueue();
@@ -1428,7 +1428,7 @@ export default function Settings() {
     try {
       const restoreHoldSaved = await idbPutMetaValue('recovery_queue_hold', true);
       if (!restoreHoldSaved) throw new Error('Could not pause Cloud sync safely. Restore was cancelled.');
-        if (!(await idbDeleteMetaValue('verified_drive_cloud_recovery'))) {
+        if (!(await idbDeleteMetaValue('verified_drive_cloud_recovery', 'strict'))) {
           throw new Error('Could not clear the previous Drive recovery approval marker. Restore was cancelled.');
         }
       await flushOfflineQueue();
