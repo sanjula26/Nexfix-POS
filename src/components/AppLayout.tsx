@@ -28,6 +28,7 @@ import {
   isExitBackupFullyReconciled,
   isPendingExitBackup,
   markExitBackupDestinationComplete,
+  type PendingExitBackup,
 } from '../lib/offlineExitBackup';
 
 interface NavDef {
@@ -527,6 +528,7 @@ export default function AppLayout() {
   const [cloudActivity, setCloudActivity] = useState(getCloudActivityState);
   const [syncManagerState, setSyncManagerState] = useState(getSyncManagerState);
   const [cloudDetailsOpen, setCloudDetailsOpen] = useState(false);
+  const [pendingExitBackup, setPendingExitBackup] = useState<PendingExitBackup | null>(null);
   const lastActivityRef = useRef(Date.now());
   const pendingExitBackupRetryRef = useRef(false);
 
@@ -757,6 +759,7 @@ export default function AppLayout() {
             if (isExitBackupFullyReconciled(pending)) {
               await idbDeleteMetaValue('pending_exit_backup');
             }
+            setPendingExitBackup(isExitBackupFullyReconciled(pending) ? null : pending);
             backupConfirmed = true;
             failure = '';
           } catch (localError) {
@@ -796,8 +799,9 @@ export default function AppLayout() {
       pendingExitBackupRetryRef.current = true;
       try {
         const stored = await idbGetMetaValue<unknown>('pending_exit_backup');
-        if (!isPendingExitBackup(stored)) return;
+        if (!isPendingExitBackup(stored)) { setPendingExitBackup(null); return; }
         let pending = stored;
+        setPendingExitBackup(pending);
         if (pending.cloudPending || pending.drivePending) {
           const snapshot = await flushLocalPersistence();
           if (!snapshot) return;
@@ -805,6 +809,7 @@ export default function AppLayout() {
           if (pending.cloudPending) {
             pending = markExitBackupDestinationComplete(pending, 'cloud');
             if (!(await idbPutMetaValue('pending_exit_backup', pending))) return;
+            setPendingExitBackup(pending);
           }
         }
         if (pending.drivePending) {
@@ -814,8 +819,12 @@ export default function AppLayout() {
           if (!drive.cloud) return;
           pending = markExitBackupDestinationComplete(pending, 'drive');
           if (!(await idbPutMetaValue('pending_exit_backup', pending))) return;
+          setPendingExitBackup(pending);
         }
-        if (isExitBackupFullyReconciled(pending)) await idbDeleteMetaValue('pending_exit_backup');
+        if (isExitBackupFullyReconciled(pending)) {
+          await idbDeleteMetaValue('pending_exit_backup');
+          setPendingExitBackup(null);
+        }
       } catch {
         // Keep the outbox record. The next online event or app launch retries it.
       } finally {
@@ -1039,6 +1048,18 @@ export default function AppLayout() {
             )}
           </div>
           {!ready && <span className="hidden sm:inline-flex badge bg-amber-500/10 text-amber-600 border border-amber-500/25">Loading storage…</span>}
+          {pendingExitBackup && (
+            <span
+              className="hidden lg:inline-flex items-center gap-1.5 rounded-full border border-amber-500/30 bg-amber-500/10 px-3 py-1.5 text-[10px] font-bold text-amber-700 dark:text-amber-300"
+              title={`Verified local recovery file ${pendingExitBackup.fileName}; ${pendingExitBackup.cloudPending ? 'Cloud pending' : 'Cloud confirmed'}; ${pendingExitBackup.drivePending ? 'Google Drive pending' : 'Google Drive confirmed'}.`}
+              aria-live="polite"
+            >
+              <CloudUpload size={12} />
+              {pendingExitBackup.cloudPending && pendingExitBackup.drivePending
+                ? 'Cloud + Drive pending'
+                : pendingExitBackup.cloudPending ? 'Cloud pending' : 'Drive pending'}
+            </span>
+          )}
           <Clock />
           <button onClick={() => navigate('/inventory?low=1')} className={`badge !py-1.5 !px-3 transition-all hover:brightness-110 cursor-pointer ${lowStock.length > 0 ? 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/30' : 'bg-raised text-faint border border-line'}`} title={lowStock.length ? 'View low stock items' : 'All products well stocked'}>
             <Bell size={12} /><span className="num">{lowStock.length > 0 ? `${fmtNum(lowStock.length)} low-stock` : 'stock OK'}</span>
