@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { syncStableExitSnapshot } from '../src/lib/exitSnapshot.ts';
+import { saveVerifiedLocalExitRecovery, syncStableExitSnapshot } from '../src/lib/exitSnapshot.ts';
 
 test('exit sync repeats with the newer durable snapshot when state changes during Cloud sync', async () => {
   const first = { revision: 1 };
@@ -48,5 +48,91 @@ test('exit sync rejects a missing durable snapshot', async () => {
   await assert.rejects(
     syncStableExitSnapshot(async () => null, async () => ({ status: 'synced', pending: 0 })),
     /IndexedDB/,
+  );
+});
+
+
+test('offline Exit requires Admin confirmation, verified encrypted backup, verified Recovery Key and unchanged state', async () => {
+  const snapshot = { revision: 1 };
+  const order: string[] = [];
+  const result = await saveVerifiedLocalExitRecovery(
+    async () => { order.push('snapshot'); return snapshot; },
+    async value => { order.push('backup'); assert.equal(value, snapshot); return { local: true, verified: true }; },
+    async () => { order.push('recovery-key'); return { ok: true, verified: true }; },
+    async () => { order.push('admin'); return true; },
+    async () => { order.push('confirm-exit'); return true; },
+    () => order.push('lock-input'),
+  );
+  assert.equal(result, snapshot);
+  assert.deepEqual(order, ['admin', 'lock-input', 'snapshot', 'backup', 'recovery-key', 'snapshot', 'confirm-exit']);
+});
+
+test('offline Exit stops before creating files when Admin confirmation is cancelled', async () => {
+  let files = 0;
+  await assert.rejects(
+    saveVerifiedLocalExitRecovery(
+      async () => ({ revision: 1 }),
+      async () => { files += 1; return { local: true, verified: true }; },
+      async () => { files += 1; return { ok: true, verified: true }; },
+      async () => false,
+      async () => true,
+    ),
+    /Administrator confirmation was cancelled/,
+  );
+  assert.equal(files, 0);
+});
+
+test('offline Exit refuses to close when encrypted backup read-back is not verified', async () => {
+  let keyWrites = 0;
+  await assert.rejects(
+    saveVerifiedLocalExitRecovery(
+      async () => ({ revision: 1 }),
+      async () => ({ local: true, verified: false, error: 'read-back mismatch' }),
+      async () => { keyWrites += 1; return { ok: true, verified: true }; },
+      async () => true,
+      async () => true,
+    ),
+    /read-back mismatch/,
+  );
+  assert.equal(keyWrites, 0);
+});
+
+test('offline Exit refuses to close when Recovery Key file is not verified', async () => {
+  await assert.rejects(
+    saveVerifiedLocalExitRecovery(
+      async () => ({ revision: 1 }),
+      async () => ({ local: true, verified: true }),
+      async () => ({ ok: false, verified: false, error: 'Recovery Key save cancelled' }),
+      async () => true,
+      async () => true,
+    ),
+    /Recovery Key save cancelled/,
+  );
+});
+
+test('offline Exit refuses a stale local backup if POS state changes during save dialogs', async () => {
+  let reads = 0;
+  await assert.rejects(
+    saveVerifiedLocalExitRecovery(
+      async () => ({ revision: ++reads }),
+      async () => ({ local: true, verified: true }),
+      async () => ({ ok: true, verified: true }),
+      async () => true,
+      async () => true,
+    ),
+    /POS data changed/,
+  );
+});
+
+test('offline Exit remains open when the final Admin Exit confirmation is cancelled', async () => {
+  await assert.rejects(
+    saveVerifiedLocalExitRecovery(
+      async () => { const stable = { revision: 1 }; return stable; },
+      async () => ({ local: true, verified: true }),
+      async () => ({ ok: true, verified: true }),
+      async () => true,
+      async () => false,
+    ),
+    /Offline Exit was cancelled/,
   );
 });
