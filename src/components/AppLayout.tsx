@@ -529,6 +529,7 @@ export default function AppLayout() {
   const [syncManagerState, setSyncManagerState] = useState(getSyncManagerState);
   const [cloudDetailsOpen, setCloudDetailsOpen] = useState(false);
   const [pendingExitBackup, setPendingExitBackup] = useState<PendingExitBackup | null>(null);
+  const [pendingExitBackupInvalid, setPendingExitBackupInvalid] = useState(false);
   const lastActivityRef = useRef(Date.now());
   const pendingExitBackupRetryRef = useRef(false);
 
@@ -760,6 +761,7 @@ export default function AppLayout() {
               await idbDeleteMetaValue('pending_exit_backup');
             }
             setPendingExitBackup(isExitBackupFullyReconciled(pending) ? null : pending);
+            setPendingExitBackupInvalid(false);
             backupConfirmed = true;
             failure = '';
           } catch (localError) {
@@ -793,10 +795,13 @@ export default function AppLayout() {
     let active = true;
     void idbGetMetaValue<unknown>('pending_exit_backup')
       .then(value => {
-        if (active) setPendingExitBackup(isPendingExitBackup(value) ? value : null);
+        if (!active) return;
+        setPendingExitBackup(isPendingExitBackup(value) ? value : null);
+        setPendingExitBackupInvalid(value !== null && !isPendingExitBackup(value));
       })
       .catch(() => {
         // A failed status read must not be presented as a confirmed empty outbox.
+        if (active) setPendingExitBackupInvalid(true);
       });
     return () => { active = false; };
   }, [ready]);
@@ -812,9 +817,14 @@ export default function AppLayout() {
       pendingExitBackupRetryRef.current = true;
       try {
         const stored = await idbGetMetaValue<unknown>('pending_exit_backup');
-        if (!isPendingExitBackup(stored)) { setPendingExitBackup(null); return; }
+        if (!isPendingExitBackup(stored)) {
+          setPendingExitBackup(null);
+          setPendingExitBackupInvalid(stored !== null);
+          return;
+        }
         let pending = stored;
         setPendingExitBackup(pending);
+        setPendingExitBackupInvalid(false);
         if (pending.cloudPending || pending.drivePending) {
           const snapshot = await flushLocalPersistence();
           if (!snapshot) return;
@@ -837,6 +847,7 @@ export default function AppLayout() {
         if (isExitBackupFullyReconciled(pending)) {
           await idbDeleteMetaValue('pending_exit_backup');
           setPendingExitBackup(null);
+          setPendingExitBackupInvalid(false);
         }
       } catch {
         // Keep the outbox record. The next online event or app launch retries it.
@@ -1061,16 +1072,16 @@ export default function AppLayout() {
             )}
           </div>
           {!ready && <span className="hidden sm:inline-flex badge bg-amber-500/10 text-amber-600 border border-amber-500/25">Loading storage…</span>}
-          {pendingExitBackup && (
+          {(pendingExitBackup || pendingExitBackupInvalid) && (
             <span
               className="hidden lg:inline-flex items-center gap-1.5 rounded-full border border-amber-500/30 bg-amber-500/10 px-3 py-1.5 text-[10px] font-bold text-amber-700 dark:text-amber-300"
-              title={`Verified local recovery file ${pendingExitBackup.fileName}; ${pendingExitBackup.cloudPending ? 'Cloud pending' : 'Cloud confirmed'}; ${pendingExitBackup.drivePending ? 'Google Drive pending' : 'Google Drive confirmed'}.`}
+              title={pendingExitBackupInvalid ? 'The saved offline recovery status could not be read. Check Settings and do not assume Cloud/Drive retry is complete.' : `Verified local recovery file ${pendingExitBackup?.fileName}; ${pendingExitBackup?.cloudPending ? 'Cloud pending' : 'Cloud confirmed'}; ${pendingExitBackup?.drivePending ? 'Google Drive pending' : 'Google Drive confirmed'}.`}
               aria-live="polite"
             >
               <CloudUpload size={12} />
-              {pendingExitBackup.cloudPending && pendingExitBackup.drivePending
+              {pendingExitBackupInvalid ? 'Recovery status needs review' : pendingExitBackup?.cloudPending && pendingExitBackup?.drivePending
                 ? 'Cloud + Drive pending'
-                : pendingExitBackup.cloudPending ? 'Cloud pending' : 'Drive pending'}
+                : pendingExitBackup?.cloudPending ? 'Cloud pending' : 'Drive pending'}
             </span>
           )}
           <Clock />
