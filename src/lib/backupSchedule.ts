@@ -17,3 +17,15 @@ export function isAutomaticBackupDue(lastAutoBackupAt: string | undefined, nowMs
   const previousMs = lastAutoBackupAt ? new Date(lastAutoBackupAt).getTime() : 0;
   return !Number.isFinite(previousMs) || nowMs - previousMs >= hours * 60 * 60 * 1000;
 }
+
+
+/** Keep a durable retry marker when an automatic Drive upload fails outside the scheduler (for example, during Safe Exit). */
+export function getAutoBackupRetryMarker(
+  pendingAutoBackupAt: string | undefined,
+  failedAt: string,
+): string {
+  if (!Number.isFinite(Date.parse(failedAt))) throw new Error('Automatic backup failure time is invalid.');
+  return pendingAutoBackupAt && Number.isFinite(Date.parse(pendingAutoBackupAt))
+    ? pendingAutoBackupAt
+    : failedAt;
+}
