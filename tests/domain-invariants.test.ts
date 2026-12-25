@@ -2053,7 +2053,7 @@ test('recovered offline Sales check Cloud for the original bill number before Ad
   assert.ok(guard.includes('row.id !== saleId'));
   assert.ok(guard.includes('Possible duplicate detected'));
   assert.ok(guard.includes('localState.sales.filter(sale => sale.id !== saleId'));
-  assert.ok(guard.includes('pendingQueue.filter(other => other.type === \'sale_create\' && other.id !== operation.id)'));
+  assert.ok(guard.includes("if (other.type !== 'sale_create' || other.id === operation.id) return false;"));
   assert.ok(guard.includes('Possible local duplicate detected'));
   assert.ok(guard.includes('Possible queued duplicate detected'));
   assert.ok(guard.includes("resolveCloudBranchId(shopId, originalBranchId)"));
