@@ -1147,6 +1147,16 @@ test('Google Drive restore surfaces deployment and authorization failures instea
   assert.ok(restore.includes('Could not read backup part'));
 });
 
+test('POS Google Drive client and bundled Apps Script use the same API version', () => {
+  const driveSource = readFileSync(new URL('../src/lib/driveSync.ts', import.meta.url), 'utf8');
+  const appsScriptSource = readFileSync(new URL('../google-apps-script/Code.gs', import.meta.url), 'utf8');
+  const clientVersion = driveSource.match(/const EXPECTED_GOOGLE_SCRIPT_VERSION = '([^']+)'/)?.[1];
+  const serverVersion = appsScriptSource.match(/var VERSION = '([^']+)'/)?.[1];
+  assert.ok(clientVersion, 'POS client must declare its expected Google Backup API version');
+  assert.ok(serverVersion, 'bundled Apps Script must declare its API version');
+  assert.equal(clientVersion, serverVersion, 'POS client and deployed Apps Script source must use the same API version');
+});
+
 test('installed POS checks for updates once after device authorization is ready', () => {
   const appSource = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8');
   assert.ok(appSource.includes('const autoCheckStarted = useRef(false);'));
