@@ -1087,6 +1087,18 @@ test('unmapped Drive backups are linked only after an exact shop-name match and 
   assert.ok(mapping.includes('drive_backup_shop_id: driveShopId'));
 });
 
+test('recovered queue approval blocks a newer Cloud snapshot that differs from restored local data', () => {
+  const settingsSource = readFileSync(new URL('../src/pages/Settings.tsx', import.meta.url), 'utf8');
+  const start = settingsSource.indexOf('const verifyDriveRecoveryAdminContext');
+  const end = settingsSource.indexOf('const verifyRecoveredSaleHasNoCloudDuplicate', start);
+  const verify = settingsSource.slice(start, end);
+  assert.ok(start >= 0 && end > start);
+  assert.ok(verify.includes(".select('revision,state')"));
+  assert.ok(verify.includes('Number(snapshot.data.revision) > markerValue.revision'));
+  assert.ok(verify.includes('areCloudSnapshotStatesEquivalent(snapshot.data.state, localState)'));
+  assert.ok(verify.includes('Cloud snapshot changed after Drive recovery'));
+});
+
 test('Drive snapshot recovery requires exact shop mapping, active Admin/device proof and safe snapshot reuse', () => {
   const cloudSource = readFileSync(new URL('../src/lib/cloudSync.ts', import.meta.url), 'utf8');
   const start = cloudSource.indexOf('export async function seedCloudSnapshotFromVerifiedDriveBackup(');
