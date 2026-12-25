@@ -2058,4 +2058,13 @@ test('recovered offline Sales check Cloud for the original bill number before Ad
   assert.ok(firstCheck > end && firstCheck < settingsSource.indexOf('confirmSensitiveAdmin', firstCheck));
   assert.ok(secondCheck > firstCheck && secondCheck < approvalSave,
     'Cloud duplicate status must be rechecked immediately before the compare-and-set queue update');
+  const resumeStart = settingsSource.indexOf('const resumeRecoveredQueue = async');
+  const resumeEnd = settingsSource.indexOf('const markRecoveredDeleteResolved = async', resumeStart);
+  const resume = settingsSource.slice(resumeStart, resumeEnd);
+  assert.ok(resume.includes('verifyRecoveredSaleHasNoCloudDuplicate(operation, scope.shopId, true)'));
+  const inert = resume.indexOf('if (root) root.inert = true;');
+  const finalDuplicateCheck = resume.lastIndexOf('verifyRecoveredSaleHasNoCloudDuplicate(operation, scope.shopId, true)');
+  const flush = resume.indexOf('flushOfflineQueue(true)');
+  assert.ok(inert >= 0 && finalDuplicateCheck > inert && finalDuplicateCheck < flush,
+    'POS input must be frozen during the final Cloud duplicate check before queue replay');
 });
