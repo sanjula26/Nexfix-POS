@@ -1035,10 +1035,13 @@ export default function Settings() {
       throw new Error('This PC is not assigned to the original Sale branch. Reassigning or uploading this Sale to another branch is blocked.');
     }
     const normalizedBillNo = clientBillNo.toUpperCase();
+    const sameOriginalBranch = (candidateBranchId: string) => candidateBranchId === originalBranchId
+      || candidateBranchId === originalBranch.id
+      || (activeBranches.length === 1 && candidateBranchId === 'local-main');
     const [localState, pendingQueue] = await Promise.all([idbLoadState(), idbListQueue()]);
     if (!localState) throw new Error('Local POS data could not be read for duplicate Sale review. The recovered queue remains paused.');
     const localDuplicates = localState.sales.filter(sale => sale.id !== saleId
-      && (sale.branchId || 'local-main') === originalBranchId
+      && sameOriginalBranch(sale.branchId || localState.settings.branchId || 'local-main')
       && [sale.clientBillNo, sale.billNo].some(value =>
         typeof value === 'string' && value.trim().toUpperCase() === normalizedBillNo));
     if (localDuplicates.length > 0) {
@@ -1055,7 +1058,7 @@ export default function Settings() {
           const queuedShopId = value.cloudScope?.shopId;
           const queuedBranchId = typeof value.input?.branchId === 'string' ? value.input.branchId.trim() : '';
           if (typeof queuedShopId === 'string' && queuedShopId !== shopId) return false;
-          return queuedBranchId === originalBranchId
+          return sameOriginalBranch(queuedBranchId)
             && typeof value.input?.clientBillNo === 'string'
             && value.input.clientBillNo.trim().toUpperCase() === normalizedBillNo;
         } catch {
