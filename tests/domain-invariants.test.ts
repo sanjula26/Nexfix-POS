@@ -2047,7 +2047,7 @@ test('recovered offline Sales check Cloud for the original bill number before Ad
   const end = settingsSource.indexOf('const approveRecoveredQueueOperation = async', start);
   const guard = settingsSource.slice(start, end);
   assert.ok(start >= 0 && end > start);
-  assert.ok(guard.includes(".eq('shop_id', shopId).eq('client_bill_no', clientBillNo)"));
+  assert.ok(guard.includes(".eq('shop_id', shopId).eq('branch_id', originalBranch.id).eq('client_bill_no', clientBillNo)"));
   assert.ok(guard.includes(".eq('shop_id', shopId).eq('bill_no', clientBillNo)"));
   assert.ok(guard.includes('if (offlineBillMatches.error || cloudBillMatches.error)'));
   assert.ok(guard.includes('row.id !== saleId'));
