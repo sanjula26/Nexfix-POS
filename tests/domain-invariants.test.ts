@@ -2039,3 +2039,23 @@ test('recovery queue hold blocks background replay until explicit Admin resume',
   assert.ok(holdReturn > holdGuard && holdReturn < preflight && preflight < replay,
     'a held recovered queue must return without preflight or replay until explicit Admin resume');
 });
+
+
+test('recovered offline Sales check Cloud for the original bill number before Admin approval is saved', () => {
+  const settingsSource = readFileSync(new URL('../src/pages/Settings.tsx', import.meta.url), 'utf8');
+  const start = settingsSource.indexOf('const verifyRecoveredSaleHasNoCloudDuplicate = async');
+  const end = settingsSource.indexOf('const approveRecoveredQueueOperation = async', start);
+  const guard = settingsSource.slice(start, end);
+  assert.ok(start >= 0 && end > start);
+  assert.ok(guard.includes(".eq('shop_id', shopId).eq('client_bill_no', clientBillNo)"));
+  assert.ok(guard.includes(".eq('shop_id', shopId).eq('bill_no', clientBillNo)"));
+  assert.ok(guard.includes('if (offlineBillMatches.error || cloudBillMatches.error)'));
+  assert.ok(guard.includes('row.id !== saleId'));
+  assert.ok(guard.includes('Possible duplicate detected'));
+  const firstCheck = settingsSource.indexOf('await verifyRecoveredSaleHasNoCloudDuplicate(operation, context.shopId)');
+  const secondCheck = settingsSource.indexOf('await verifyRecoveredSaleHasNoCloudDuplicate(latestOperation, latestContext.shopId)');
+  const approvalSave = settingsSource.indexOf('idbUpdateQueuePayload(operation.id');
+  assert.ok(firstCheck > end && firstCheck < settingsSource.indexOf('confirmSensitiveAdmin', firstCheck));
+  assert.ok(secondCheck > firstCheck && secondCheck < approvalSave,
+    'Cloud duplicate status must be rechecked immediately before the compare-and-set queue update');
+});
