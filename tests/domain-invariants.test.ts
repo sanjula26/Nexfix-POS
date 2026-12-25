@@ -1747,8 +1747,8 @@ test('queueWrite materializes only explicitly offline-created sales, never histo
   assert.ok(reconciliationCall >= 0 && loop >= 0 && missingQueueGuard > loop && offlineOnlyGuard >= 0
     && payload > missingQueueGuard && enqueue > payload,
     'only explicitly offline-created sales may become individual Cloud replay jobs');
-  assert.ok(queueWriteSource.includes('cloudScope: getCloudActivityScope() || undefined'),
-    'an offline sale must retain the Cloud identity active when its queue entry is created');
+  assert.ok(queueWriteSource.includes('cloudScope: recoveryHold === true ? undefined : getCloudActivityScope() || undefined'),
+    'ordinary offline Sales retain their active Cloud identity, but restored Sales stay unscoped while the recovery hold is active');
 });
 
 test('GRN IMEI/Serial text round-trips one real line per tracked unit', () => {
