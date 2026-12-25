@@ -14,7 +14,7 @@ import { applyBackupRestore } from '../lib/restore';
 import { downloadBackup, validateBackup } from '../lib/backup';
 import { saveVerifiedDesktopFile } from '../lib/desktopFile';
 import { queueWrite } from '../lib/offline';
-import { ensureCloudShop, getCloudDriveBackupShopId, getCloudShopId, registerDesktopUpdaterDevice, seedCloudSnapshotFromVerifiedDriveBackup } from '../lib/cloudSync';
+import { ensureCloudShop, getCloudDriveBackupShopId, getCloudShopId, registerDesktopUpdaterDevice, resolveCloudBranchId, seedCloudSnapshotFromVerifiedDriveBackup } from '../lib/cloudSync';
 import { getCloudActivityScope, setCloudActivityScope } from '../lib/cloudActivity';
 import { findUnsafeCloudRecordQueueEntry } from '../lib/cloudQueueSafety';
 import { getMissingOfflineSaleQueueIds } from '../lib/offlineQueueReconciliation';
@@ -1004,7 +1004,7 @@ export default function Settings() {
     onlyAdminApprovedRecovery = false,
   ): Promise<void> => {
     if (operation.type !== 'sale_create') return;
-    let parsed: { saleId?: unknown; input?: { clientBillNo?: unknown } };
+    let parsed: { saleId?: unknown; input?: { clientBillNo?: unknown; branchId?: unknown } };
     try {
       parsed = JSON.parse(operation.payload) as typeof parsed;
     } catch {
@@ -1012,15 +1012,33 @@ export default function Settings() {
     }
     const saleId = typeof parsed.saleId === 'string' ? parsed.saleId.trim() : '';
     const clientBillNo = typeof parsed.input?.clientBillNo === 'string' ? parsed.input.clientBillNo.trim() : '';
+    const originalBranchId = typeof parsed.input?.branchId === 'string' ? parsed.input.branchId.trim() : '';
     const recoveryApproval = (parsed as typeof parsed & { recoveryApproval?: { kind?: unknown } }).recoveryApproval;
     if (onlyAdminApprovedRecovery && recoveryApproval?.kind !== 'verified_drive_restore_admin_approval') return;
-    if (!saleId || !clientBillNo || operation.id !== `sale:${saleId}`) {
+    if (!saleId || !clientBillNo || !originalBranchId || operation.id !== `sale:${saleId}`) {
       throw new Error('The recovered Sale has no verified original offline bill number. It remains paused for manual review.');
+    }
+    if (!supabase) throw new Error('Cloud is unavailable; duplicate Sale check could not run. The operation remains paused.');
+    const { data: activeBranches, error: branchesError } = await supabase.from('branches')
+      .select('id,is_default,active').eq('shop_id', shopId).eq('active', true);
+    if (branchesError || !activeBranches?.length) {
+      throw new Error('The original Sale branch could not be verified in Cloud. The recovered operation remains paused.');
+    }
+    const originalBranch = originalBranchId === 'local-main'
+      ? (activeBranches.length === 1 ? activeBranches[0] : null)
+      : activeBranches.find(branch => branch.id === originalBranchId) || null;
+    if (!originalBranch) {
+      throw new Error('The original Sale branch is missing or ambiguous in this Cloud shop. Keep the operation paused for manual branch review.');
+    }
+    const currentDeviceBranch = await resolveCloudBranchId(shopId, originalBranchId);
+    if (!currentDeviceBranch.ok || currentDeviceBranch.branchId !== originalBranch.id) {
+      throw new Error('This PC is not assigned to the original Sale branch. Reassigning or uploading this Sale to another branch is blocked.');
     }
     const normalizedBillNo = clientBillNo.toUpperCase();
     const [localState, pendingQueue] = await Promise.all([idbLoadState(), idbListQueue()]);
     if (!localState) throw new Error('Local POS data could not be read for duplicate Sale review. The recovered queue remains paused.');
     const localDuplicates = localState.sales.filter(sale => sale.id !== saleId
+      && (sale.branchId || 'local-main') === originalBranchId
       && [sale.clientBillNo, sale.billNo].some(value =>
         typeof value === 'string' && value.trim().toUpperCase() === normalizedBillNo));
     if (localDuplicates.length > 0) {
@@ -1031,12 +1049,14 @@ export default function Settings() {
       .filter(other => {
         try {
           const value = JSON.parse(other.payload) as {
-            input?: { clientBillNo?: unknown };
-            cloudScope?: { shopId?: unknown } | null;
+            input?: { clientBillNo?: unknown; branchId?: unknown };
+            cloudScope?: { shopId?: unknown; userId?: unknown } | null;
           };
           const queuedShopId = value.cloudScope?.shopId;
+          const queuedBranchId = typeof value.input?.branchId === 'string' ? value.input.branchId.trim() : '';
           if (typeof queuedShopId === 'string' && queuedShopId !== shopId) return false;
-          return typeof value.input?.clientBillNo === 'string'
+          return queuedBranchId === originalBranchId
+            && typeof value.input?.clientBillNo === 'string'
             && value.input.clientBillNo.trim().toUpperCase() === normalizedBillNo;
         } catch {
           return false;
@@ -1046,12 +1066,11 @@ export default function Settings() {
       const ids = queuedDuplicates.slice(0, 3).map(other => other.id).join(', ');
       throw new Error(`Possible queued duplicate detected: offline bill ${clientBillNo} appears in another pending Sale operation (${ids}). Keep both operations paused for manual reconciliation.`);
     }
-    if (!supabase) throw new Error('Cloud is unavailable; duplicate Sale check could not run. The operation remains paused.');
     const [offlineBillMatches, cloudBillMatches] = await Promise.all([
       supabase.from('sales').select('id,bill_no,client_bill_no')
-        .eq('shop_id', shopId).eq('client_bill_no', clientBillNo).limit(2),
+        .eq('shop_id', shopId).eq('branch_id', originalBranch.id).eq('client_bill_no', clientBillNo).limit(2),
       supabase.from('sales').select('id,bill_no,client_bill_no')
-        .eq('shop_id', shopId).eq('bill_no', clientBillNo).limit(2),
+        .eq('shop_id', shopId).eq('branch_id', originalBranch.id).eq('bill_no', clientBillNo).limit(2),
     ]);
     if (offlineBillMatches.error || cloudBillMatches.error) {
       throw new Error('Cloud could not verify whether this offline bill number was already committed. The operation remains paused; do not resume until the duplicate check succeeds.');
