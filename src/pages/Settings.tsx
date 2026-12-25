@@ -1139,7 +1139,7 @@ export default function Settings() {
         return;
       }
       const approved = window.confirm(
-        `There are ${queue.length} recovered pending operation(s). Resuming will send them to Cloud shop ${scope.shopId} under the currently signed-in Cloud Admin account. Confirm that no other POS installation is still syncing this shop, and check whether these operations were already committed. Tracked-unit deletion operations are never replayed automatically. Continue only if you have checked the old PC and Cloud records.`
+        `There are ${queue.length} recovered pending operation(s). Resuming will send them to Cloud shop ${scope.shopId} under the currently signed-in Cloud Admin account. Confirm that no other POS installation is still syncing this shop, and check whether these operations were already committed. Tracked-unit deletion operations are never replayed automatically. Continue only after confirming that no other POS installation is actively syncing this shop and reviewing the Cloud records for these operation IDs and possible duplicate transactions.`
       );
       if (!approved) {
         setRecoveredQueueMsg('Resume cancelled. Recovered operations remain paused.');
