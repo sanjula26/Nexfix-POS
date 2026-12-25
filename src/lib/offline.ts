@@ -124,7 +124,7 @@ export function flushSyncQueue(allowRecoveredResume = false):Promise<{flushed:nu
     const ops=await idbListQueue();
     const recoveredQueueHold = await idbGetMetaValue('recovery_queue_hold');
     if (recoveredQueueHold === true && !allowRecoveredResume && ops.length > 0) {
-      // Restored queue entries may already have been committed by the old PC.
+      // Restored queue entries may already have been committed by another POS installation.
       // Keep them local until an administrator explicitly reviews and resumes.
       return { flushed: 0, pending: ops.length, synced: false, conflict: true };
     }
@@ -519,7 +519,7 @@ export function flushSyncQueue(allowRecoveredResume = false):Promise<{flushed:nu
     }
     if(result.status==='conflict' && typeof window !== 'undefined'){
       window.setTimeout(() => {
-        window.alert('Nexfix POS: Another PC has changed the cloud snapshot. Your local data was NOT overwritten. Pending sync items were kept safe. Review the cloud/local data before trying Sync again.');
+        window.alert('Nexfix POS: The Cloud snapshot was changed by another POS session or installation. Your local data was NOT overwritten. Pending sync items were kept safe. Review the Cloud/local data before trying Sync again.');
       }, 0);
     }
     return {flushed,pending:remaining.length,synced:false,conflict:result.status==='conflict'};
