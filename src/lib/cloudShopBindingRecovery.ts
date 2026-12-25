@@ -63,6 +63,34 @@ export function areCloudSnapshotStatesEquivalent(left: unknown, right: unknown):
   return Boolean(leftSnapshot && rightSnapshot && leftSnapshot === rightSnapshot);
 }
 
+export type VerifiedDriveSnapshotReuseDecision =
+  | { ok: true; revision: number }
+  | { ok: false; error: string };
+
+/**
+ * An existing Cloud snapshot may complete an interrupted Drive recovery only
+ * when it is the exact verified Drive state and the restored local state still
+ * matches it. This is read-only reuse, never an overwrite or merge.
+ */
+export function evaluateVerifiedDriveSnapshotReuse(evidence: {
+  cloudRevision: unknown;
+  cloudState: unknown;
+  driveState: unknown;
+  localState: unknown;
+}): VerifiedDriveSnapshotReuseDecision {
+  const revision = Number(evidence.cloudRevision);
+  if (!Number.isSafeInteger(revision) || revision < 1) {
+    return { ok: false, error: 'The existing Cloud snapshot has no valid recovery revision. No shop binding was changed.' };
+  }
+  if (!areCloudSnapshotStatesEquivalent(evidence.cloudState, evidence.driveState)) {
+    return { ok: false, error: 'A different Cloud snapshot already exists. It was not overwritten; review the Cloud and Drive versions before continuing.' };
+  }
+  if (!areCloudSnapshotStatesEquivalent(evidence.localState, evidence.driveState)) {
+    return { ok: false, error: 'This PC’s local POS data no longer matches the verified Google Drive backup. No Cloud shop binding was changed.' };
+  }
+  return { ok: true, revision };
+}
+
 /**
  * A missing local shop binding may be recovered only from the server-side
  * registration for this exact Windows device and signed-in user. Even then,

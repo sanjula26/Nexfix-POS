@@ -210,6 +210,38 @@ export async function idbRollbackRestoreCheckpoint():Promise<boolean>{
 
 type QueueInput={type:QueueOp['type'];id?:string;ts?:string;note?:string;payload?:string};
 export async function idbEnqueue(op:QueueInput):Promise<boolean>{try{const db=await getDB();const entry={id:op.id||(crypto.randomUUID?.()||String(Date.now())),ts:op.ts||new Date().toISOString(),...op} as QueueOp;const tx=db.transaction(STORE_QUEUE,'readwrite');tx.objectStore(STORE_QUEUE).put(entry);await idbTransactionComplete(tx,'Offline queue write failed');return true;}catch{return false;}}
+/** Replace a queue payload only when its exact original value is still present. */
+export async function idbUpdateQueuePayload(
+  id: string,
+  expectedType: QueueOp['type'],
+  expectedPayload: string,
+  nextPayload: string,
+): Promise<boolean> {
+  if (!id || !expectedPayload || !nextPayload) return false;
+  try {
+    const db = await getDB();
+    const tx = idbReadWriteTransaction(db, STORE_QUEUE, 'strict');
+    const completed = idbTransactionComplete(tx, 'Recovered queue update failed');
+    const store = tx.objectStore(STORE_QUEUE);
+    const request = store.get(id);
+    let updated = false;
+    request.onsuccess = () => {
+      const current = request.result as QueueOp | undefined;
+      if (!current || current.type !== expectedType || !('payload' in current)
+        || current.payload !== expectedPayload) {
+        try { tx.abort(); } catch { /* transaction already completed */ }
+        return;
+      }
+      store.put({ ...current, payload: nextPayload });
+      updated = true;
+    };
+    request.onerror = () => { try { tx.abort(); } catch { /* transaction already completed */ } };
+    await completed;
+    return updated;
+  } catch {
+    return false;
+  }
+}
 export async function idbListQueue():Promise<QueueOp[]>{if(!idbAvailable())return[];const db=await getDB();const all=await idbReq<QueueOp[]>(db.transaction(STORE_QUEUE,'readonly').objectStore(STORE_QUEUE).getAll());return(all||[]).sort((a,b)=>a.ts.localeCompare(b.ts));}
 export async function idbAcknowledgeQueue(ids:string[]):Promise<boolean>{if(!ids.length)return true;try{const db=await getDB();const tx=db.transaction(STORE_QUEUE,'readwrite');const store=tx.objectStore(STORE_QUEUE);for(const id of ids)store.delete(id);await idbTransactionComplete(tx,'Queue acknowledgement failed');return true;}catch{return false;}}
 export async function idbDeleteQueue(id:string):Promise<void>{if(!id)return;try{const db=await getDB();const tx=db.transaction(STORE_QUEUE,'readwrite');tx.objectStore(STORE_QUEUE).delete(id);await idbTransactionComplete(tx,'Offline queue delete failed');}catch{/* best-effort cleanup */}}

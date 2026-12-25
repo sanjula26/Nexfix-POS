@@ -2,6 +2,10 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { findUnsafeCloudRecordQueueEntry } from '../src/lib/cloudQueueSafety.ts';
+import {
+  isMissingCloudScopeQueueOperation, isVerifiedDriveCloudRecoveryMarker,
+  prepareAdminApprovedRecoveredQueuePayload,
+} from '../src/lib/recoveredQueueRecovery.ts';
 import { canScheduleCloudSnapshot } from '../src/lib/cloudSnapshotAccess.ts';
 import type { POSState } from '../src/lib/types.ts';
 import { parseGrnUnitIdentifiers, serializeGrnUnitIdentifiers } from '../src/lib/grnUnitText.ts';
@@ -33,7 +37,7 @@ import {
 } from '../src/lib/supplierPayments.ts';
 import { getExpectedBranchQtyForStockAdjustment, validateBranchStockEdit } from '../src/lib/branchStockEditor.ts';
 import { isCloudBranchStockScoped, resolvePosAvailableStock } from '../src/lib/posStockScope.ts';
-import { areCloudSnapshotStatesEquivalent, evaluateCloudShopBindingRecovery } from '../src/lib/cloudShopBindingRecovery.ts';
+import { areCloudSnapshotStatesEquivalent, evaluateCloudShopBindingRecovery, evaluateVerifiedDriveSnapshotReuse } from '../src/lib/cloudShopBindingRecovery.ts';
 import {
   applyBranchStockDeltas,
   cacheBranchStock,
@@ -46,6 +50,143 @@ import {
   invalidateCachedBranchStockProduct,
   isStaleBranchStockConflict,
 } from '../src/lib/branchStock.ts';
+
+test('verified Drive recovery permits Admin scope approval only for an exact restored offline Sale', () => {
+  const state = {
+    settings: { branchId: 'branch-1', businessTimezone: 'Asia/Colombo' },
+    sales: [{
+      id: 'sale-1', branchId: 'branch-1', billNo: 'NFX-001', date: '2026-12-22T10:00:00.000Z',
+      timeSource: 'offline_device_unverified', cashierId: 'cashier-local', subtotal: 100, discount: 0,
+      tax: 0, payment: 'cash', amountPaid: 100, shipping: 0, items: [
+        { productId: 'product-1', qty: 1, price: 100, discount: 0, unitIds: [] },
+      ],
+    }],
+    purchases: [],
+  } as unknown as POSState;
+  const operation: QueueOp = {
+    id: 'sale:sale-1', ts: '2026-12-22T10:01:00.000Z', type: 'sale_create',
+    payload: JSON.stringify({
+      saleId: 'sale-1',
+      input: {
+        branchId: 'branch-1', discount: 0, tradeInValue: 0, taxPct: 0, salesmanId: 'cashier-local',
+        lines: [{ productId: 'product-1', qty: 1, discount: 0, price: 100, unitIds: [] }],
+        payment: 'cash', amountPaid: 100, payments: undefined, shipping: 0,
+        clientCreatedAt: '2026-12-22T10:00:00.000Z', clientTimezone: 'Asia/Colombo',
+        clientBillNo: 'NFX-001', timeSource: 'offline_device_unverified',
+        businessTimezone: 'Asia/Colombo', clockAnomalyDetected: false,
+      },
+    }),
+  };
+  const marker = { version: 1 as const, shopId: 'cloud-shop-1', driveShopId: 'drive-shop-1', revision: 4, verifiedAt: '2026-12-22T10:02:00.000Z' };
+  assert.equal(isVerifiedDriveCloudRecoveryMarker(marker), true);
+  assert.equal(isMissingCloudScopeQueueOperation(operation), true);
+  const result = prepareAdminApprovedRecoveredQueuePayload({
+    operation, state, scope: { shopId: 'cloud-shop-1', userId: 'admin-user-1' },
+    marker, currentDeviceId: 'new-windows-device', approvedAt: '2026-12-22T10:03:00.000Z',
+  });
+  assert.equal(result.ok, true);
+  if (!result.ok) return;
+  const payload = JSON.parse(result.payload);
+  assert.deepEqual(payload.cloudScope, { shopId: 'cloud-shop-1', userId: 'admin-user-1' });
+  assert.equal(payload.recoveryApproval.kind, 'verified_drive_restore_admin_approval');
+  assert.equal(payload.recoveryApproval.approvedByUserId, 'admin-user-1');
+
+  const mismatchedState = {
+    ...state,
+    sales: [{ ...state.sales[0], items: [{ productId: 'different-product', qty: 1, price: 100 }] }],
+  } as unknown as POSState;
+  const mismatch = prepareAdminApprovedRecoveredQueuePayload({
+    operation, state: mismatchedState, scope: { shopId: 'cloud-shop-1', userId: 'admin-user-1' },
+    marker, currentDeviceId: 'new-windows-device', approvedAt: '2026-12-22T10:03:00.000Z',
+  });
+  assert.equal(mismatch.ok, false);
+});
+
+test('verified Drive recovery rebinds a processed GRN to the new registered Windows device only', () => {
+  const purchase = {
+    id: 'purchase-1', branchId: 'branch-2', poNo: 'GRN-0001', date: '2026-12-22T09:00:00.000Z',
+    supplierId: 'supplier-1', supplierName: 'Supplier', items: [
+      { productId: 'product-1', name: 'SSD', qty: 2, cost: 1000, expiryDate: undefined, unitIdentifiers: [] },
+    ], total: 2000, status: 'received' as const,
+  };
+  const state = {
+    settings: { branchId: 'branch-2', businessTimezone: 'Asia/Colombo' },
+    sales: [], purchases: [purchase],
+  } as unknown as POSState;
+  const operation: QueueOp = {
+    id: 'purchase-receive:purchase-1', ts: '2026-12-22T09:02:00.000Z', type: 'purchase_receive',
+    payload: JSON.stringify({
+      purchaseId: 'purchase-1',
+      input: { deviceId: 'old-windows-device', purchase: { ...purchase, status: 'pending' } },
+    }),
+  };
+  const marker = { version: 1 as const, shopId: 'cloud-shop-1', driveShopId: 'drive-shop-1', revision: 4, verifiedAt: '2026-12-22T10:02:00.000Z' };
+  const result = prepareAdminApprovedRecoveredQueuePayload({
+    operation, state, scope: { shopId: 'cloud-shop-1', userId: 'admin-user-1' },
+    marker, currentDeviceId: 'new-windows-device', approvedAt: '2026-12-22T10:03:00.000Z',
+  });
+  assert.equal(result.ok, true);
+  if (!result.ok) return;
+  const payload = JSON.parse(result.payload);
+  assert.equal(payload.input.deviceId, 'new-windows-device');
+  assert.equal(payload.recoveryApproval.previousDeviceId, 'old-windows-device');
+  assert.deepEqual(payload.cloudScope, { shopId: 'cloud-shop-1', userId: 'admin-user-1' });
+
+  const pendingState = { ...state, purchases: [{ ...purchase, status: 'pending' }] } as unknown as POSState;
+  const unsafe = prepareAdminApprovedRecoveredQueuePayload({
+    operation, state: pendingState, scope: { shopId: 'cloud-shop-1', userId: 'admin-user-1' },
+    marker, currentDeviceId: 'new-windows-device', approvedAt: '2026-12-22T10:03:00.000Z',
+  });
+  assert.equal(unsafe.ok, false);
+});
+
+test('recovered queue approval rejects an existing or partial Cloud scope and requires the verified Drive marker', () => {
+  const state = { settings: {}, sales: [], purchases: [] } as unknown as POSState;
+  const marker = { version: 1 as const, shopId: 'cloud-shop-1', driveShopId: 'drive-shop-1', revision: 2, verifiedAt: '2026-12-22T10:02:00.000Z' };
+  const operation: QueueOp = {
+    id: 'sale:sale-1', ts: '2026-12-22T10:01:00.000Z', type: 'sale_create',
+    payload: JSON.stringify({ saleId: 'sale-1', cloudScope: { shopId: 'other-shop' }, input: { lines: [] } }),
+  };
+  const result = prepareAdminApprovedRecoveredQueuePayload({
+    operation, state, scope: { shopId: 'cloud-shop-1', userId: 'admin-user-1' },
+    marker, currentDeviceId: 'new-device', approvedAt: '2026-12-22T10:03:00.000Z',
+  });
+  assert.equal(result.ok, false);
+  assert.equal(isMissingCloudScopeQueueOperation(operation), false);
+  assert.equal(isVerifiedDriveCloudRecoveryMarker({ ...marker, revision: 0 }), false);
+});
+
+test('backup restore queues its snapshot marker without automatically assigning Cloud scope to missing offline Sales', () => {
+  const offlineSource = readFileSync(new URL('../src/lib/offline.ts', import.meta.url), 'utf8');
+  const settingsSource = readFileSync(new URL('../src/pages/Settings.tsx', import.meta.url), 'utf8');
+  const queueStart = offlineSource.indexOf('export async function queueWrite(');
+  const materializeGuard = offlineSource.indexOf('options.materializeOfflineSales === false', queueStart);
+  const saleMaterialization = offlineSource.indexOf('getMissingOfflineSaleQueueIds(state', queueStart);
+  assert.ok(queueStart >= 0 && materializeGuard > queueStart && saleMaterialization > materializeGuard,
+    'restored backup queue markers must not silently assign the current Cloud identity to missing offline sales');
+  assert.ok(offlineSource.includes('recoveryHold === true && options.materializeOfflineSales !== true'));
+  assert.ok(settingsSource.includes("queueWrite('recovered_queue_reconcile', { enqueueSnapshot: false, materializeOfflineSales: true })"));
+  assert.ok(settingsSource.includes("queueWrite('backup_restore', { materializeOfflineSales: false })"));
+  assert.ok(settingsSource.includes("queueWrite('google_backup_restore', { materializeOfflineSales: false })"));
+  assert.ok(settingsSource.includes('approveRecoveredQueueOperation(op)'));
+  assert.ok(settingsSource.includes('verifyDriveRecoveryAdminContext'));
+  assert.ok(settingsSource.includes(".eq('user_id', scope.userId).eq('active', true).limit(2)"));
+  assert.ok(settingsSource.includes(".eq('user_id', scope.userId).eq('device_id', deviceId).is('revoked_at', null).limit(2)"));
+  assert.ok(settingsSource.includes('const needsDriveRecoveryProof = initialQueue.some(operation =>'));
+  assert.ok(settingsSource.includes('Restored POS snapshot changes are still held.'));
+});
+
+test('recovered queue payload updates use an IndexedDB compare-and-set transaction', () => {
+  const source = readFileSync(new URL('../src/lib/db.ts', import.meta.url), 'utf8');
+  const start = source.indexOf('export async function idbUpdateQueuePayload(');
+  const end = source.indexOf('export async function idbListQueue()', start);
+  const update = source.slice(start, end);
+  assert.ok(start >= 0 && end > start);
+  assert.ok(update.includes('current.payload !== expectedPayload'));
+  assert.ok(update.includes('current.type !== expectedType'));
+  assert.ok(update.includes('tx.abort()'));
+  assert.ok(update.includes("'strict'"));
+});
 
 test('Cloud queue preflight blocks malformed or unscoped Sale/GRN before any flush work', () => {
   const scope = { shopId: 'shop-a', userId: 'user-a' };
@@ -946,7 +1087,19 @@ test('unmapped Drive backups are linked only after an exact shop-name match and 
   assert.ok(mapping.includes('drive_backup_shop_id: driveShopId'));
 });
 
-test('Drive snapshot recovery requires exact shop mapping, active Admin/device proof and an absent snapshot', () => {
+test('recovered queue approval blocks a newer Cloud snapshot that differs from restored local data', () => {
+  const settingsSource = readFileSync(new URL('../src/pages/Settings.tsx', import.meta.url), 'utf8');
+  const start = settingsSource.indexOf('const verifyDriveRecoveryAdminContext');
+  const end = settingsSource.indexOf('const verifyRecoveredSaleHasNoCloudDuplicate', start);
+  const verify = settingsSource.slice(start, end);
+  assert.ok(start >= 0 && end > start);
+  assert.ok(verify.includes(".select('revision,state')"));
+  assert.ok(verify.includes('Number(snapshot.data.revision) > markerValue.revision'));
+  assert.ok(verify.includes('areCloudSnapshotStatesEquivalent(snapshot.data.state, localState)'));
+  assert.ok(verify.includes('Cloud snapshot changed after Drive recovery'));
+});
+
+test('Drive snapshot recovery requires exact shop mapping, active Admin/device proof and safe snapshot reuse', () => {
   const cloudSource = readFileSync(new URL('../src/lib/cloudSync.ts', import.meta.url), 'utf8');
   const start = cloudSource.indexOf('export async function seedCloudSnapshotFromVerifiedDriveBackup(');
   const end = cloudSource.indexOf('export async function syncCloudShopMetadata(', start);
@@ -958,7 +1111,13 @@ test('Drive snapshot recovery requires exact shop mapping, active Admin/device p
   assert.ok(recovery.includes('getCloudDriveBackupShopId(shopId)'));
   assert.ok(recovery.includes('areCloudSnapshotStatesEquivalent'));
   assert.ok(recovery.includes('expectedRevision: 0'));
-  assert.ok(recovery.includes('A Cloud snapshot already exists'));
+  assert.ok(recovery.includes('evaluateVerifiedDriveSnapshotReuse'));
+  const existingSnapshotBranch = recovery.indexOf('if (latestSnapshot.data)');
+  const existingSnapshotCheck = recovery.indexOf('evaluateVerifiedDriveSnapshotReuse', existingSnapshotBranch);
+  const existingSnapshotMapping = recovery.indexOf('verifyDriveMapping()', existingSnapshotBranch);
+  assert.ok(existingSnapshotBranch >= 0 && existingSnapshotCheck > existingSnapshotBranch
+    && existingSnapshotMapping > existingSnapshotCheck,
+    'An existing snapshot must match the verified Drive state before the Drive mapping is updated');
   assert.ok(!recovery.includes('idbAcknowledgeQueue'));
   assert.ok(!recovery.includes('idbEnqueue'));
   const settingsSource = readFileSync(new URL('../src/pages/Settings.tsx', import.meta.url), 'utf8');
@@ -998,6 +1157,18 @@ test('Google Drive restore surfaces deployment and authorization failures instea
   assert.ok(restore.includes('if (result.ok !== true)'));
   assert.ok(restore.includes('result.message'));
   assert.ok(restore.includes('Could not read backup part'));
+});
+
+test('POS Google Drive client and bundled Apps Script use the same API version', () => {
+  const driveSource = readFileSync(new URL('../src/lib/driveSync.ts', import.meta.url), 'utf8');
+  const appsScriptSource = readFileSync(new URL('../google-apps-script/Code.gs', import.meta.url), 'utf8');
+  const appsScriptMirror = readFileSync(new URL('../docs/GoogleAppsScript_Code.gs', import.meta.url), 'utf8');
+  const clientVersion = driveSource.match(/const EXPECTED_GOOGLE_SCRIPT_VERSION = '([^']+)'/)?.[1];
+  const serverVersion = appsScriptSource.match(/var VERSION = '([^']+)'/)?.[1];
+  assert.ok(clientVersion, 'POS client must declare its expected Google Backup API version');
+  assert.ok(serverVersion, 'bundled Apps Script must declare its API version');
+  assert.equal(appsScriptMirror, appsScriptSource, 'documentation mirror must remain byte-for-byte identical to the deployment source');
+  assert.equal(clientVersion, serverVersion, 'POS client and deployed Apps Script source must use the same API version');
 });
 
 test('installed POS checks for updates once after device authorization is ready', () => {
@@ -1739,7 +1910,7 @@ test('offline local persistence materializes normalized sales without creating a
   const offlineSource = readFileSync(new URL('../src/lib/offline.ts', import.meta.url), 'utf8');
   const bridgeSource = readFileSync(new URL('../src/lib/cloudSyncBridge.ts', import.meta.url), 'utf8');
   assert.match(storeSource, /queueWrite\('state_write_offline',\s*\{\s*enqueueSnapshot:\s*false\s*\}\)/);
-  assert.match(offlineSource, /options:\s*\{\s*enqueueSnapshot\?:\s*boolean\s*\}/);
+  assert.match(offlineSource, /options:\s*\{\s*enqueueSnapshot\?:\s*boolean;\s*materializeOfflineSales\?:\s*boolean\s*\}/);
   assert.match(offlineSource, /if\(options\.enqueueSnapshot !== false\)/);
   assert.match(bridgeSource, /shop\.role !== 'admin'/);
   assert.match(bridgeSource, /await queueWrite\(note\)/);
@@ -1821,4 +1992,100 @@ test('manual Recovery Key stays scoped to the local Shop Backup ID when Cloud ma
     'Cloud-to-Drive lookup failure must fall back to the local manual-backup scope');
   assert.ok(settingsSource.includes('disabled={!recoveryScope || !hasRecoveryKey(recoveryScope)}'),
     'RECOVERY_KEY.txt export must not require Cloud-to-Drive mapping readiness');
+});
+
+
+test('verified Drive recovery reuses only an identical existing Cloud snapshot after an interrupted first write', () => {
+  const evidence = makeCloudShopBindingRecoveryEvidence();
+  const accepted = evaluateVerifiedDriveSnapshotReuse({
+    cloudRevision: evidence.cloudRevision,
+    cloudState: evidence.cloudState,
+    driveState: evidence.localState,
+    localState: evidence.localState,
+  });
+  assert.deepEqual(accepted, { ok: true, revision: 7 });
+
+  const differentCloud = structuredClone(evidence.cloudState) as { products: Array<{ id: string; stock: number }> };
+  differentCloud.products[0].stock = 6;
+  const conflict = evaluateVerifiedDriveSnapshotReuse({
+    cloudRevision: 7,
+    cloudState: differentCloud,
+    driveState: evidence.localState,
+    localState: evidence.localState,
+  });
+  assert.equal(conflict.ok, false);
+  if (!conflict.ok) assert.match(conflict.error, /different Cloud snapshot/);
+
+  const differentLocal = structuredClone(evidence.localState) as { products: Array<{ id: string; stock: number }> };
+  differentLocal.products[0].stock = 4;
+  const localMismatch = evaluateVerifiedDriveSnapshotReuse({
+    cloudRevision: 7,
+    cloudState: evidence.cloudState,
+    driveState: evidence.localState,
+    localState: differentLocal,
+  });
+  assert.equal(localMismatch.ok, false);
+  if (!localMismatch.ok) assert.match(localMismatch.error, /local POS data no longer matches/);
+
+  const invalidRevision = evaluateVerifiedDriveSnapshotReuse({
+    cloudRevision: 0,
+    cloudState: evidence.cloudState,
+    driveState: evidence.localState,
+    localState: evidence.localState,
+  });
+  assert.equal(invalidRevision.ok, false);
+  if (!invalidRevision.ok) assert.match(invalidRevision.error, /valid recovery revision/);
+});
+ 
+test('recovery queue hold blocks background replay until explicit Admin resume', () => {
+  const offlineSource = readFileSync(new URL('../src/lib/offline.ts', import.meta.url), 'utf8');
+  const flushStart = offlineSource.indexOf('export function flushSyncQueue(allowRecoveredResume = false)');
+  const queueRead = offlineSource.indexOf('const ops=await idbListQueue();', flushStart);
+  const holdRead = offlineSource.indexOf("const recoveredQueueHold = await idbGetMetaValue('recovery_queue_hold');", queueRead);
+  const holdGuard = offlineSource.indexOf('if (recoveredQueueHold === true && !allowRecoveredResume && ops.length > 0)', holdRead);
+  const preflight = offlineSource.indexOf('const preflightIssue', holdGuard);
+  const replay = offlineSource.indexOf('for(const op of ops)', preflight);
+  const holdReturn = offlineSource.indexOf('return { flushed: 0, pending: ops.length, synced: false, conflict: true };', holdGuard);
+  assert.ok(flushStart >= 0 && queueRead > flushStart && holdRead > queueRead && holdGuard > holdRead,
+    'queue replay must read the durable recovery hold before processing operations');
+  assert.ok(holdReturn > holdGuard && holdReturn < preflight && preflight < replay,
+    'a held recovered queue must return without preflight or replay until explicit Admin resume');
+});
+
+
+test('recovered offline Sales check Cloud for the original bill number before Admin approval is saved', () => {
+  const settingsSource = readFileSync(new URL('../src/pages/Settings.tsx', import.meta.url), 'utf8');
+  const start = settingsSource.indexOf('const verifyRecoveredSaleHasNoCloudDuplicate = async');
+  const end = settingsSource.indexOf('const approveRecoveredQueueOperation = async', start);
+  const guard = settingsSource.slice(start, end);
+  assert.ok(start >= 0 && end > start);
+  assert.ok(guard.includes(".eq('shop_id', shopId).eq('branch_id', originalBranch.id).eq('client_bill_no', clientBillNo)"));
+  assert.ok(guard.includes(".eq('shop_id', shopId).eq('bill_no', clientBillNo)"));
+  assert.ok(guard.includes('if (offlineBillMatches.error || cloudBillMatches.error)'));
+  assert.ok(guard.includes('row.id !== saleId'));
+  assert.ok(guard.includes('Possible duplicate detected'));
+  assert.ok(guard.includes('localState.sales.filter(sale => sale.id !== saleId'));
+  assert.ok(guard.includes("if (other.type !== 'sale_create' || other.id === operation.id) return false;"));
+  assert.ok(guard.includes('Possible local duplicate detected'));
+  assert.ok(guard.includes('Possible queued duplicate detected'));
+  assert.ok(guard.includes("resolveCloudBranchId(shopId, originalBranchId)"));
+  assert.ok(guard.includes(".eq('shop_id', shopId).eq('branch_id', originalBranch.id)"));
+  assert.ok(guard.includes(".eq('shop_id', shopId).eq('bill_no', clientBillNo)"));
+  assert.ok(guard.includes("sameOriginalBranch(sale.branchId || localState.settings.branchId || 'local-main')"));
+  assert.ok(guard.includes('sameOriginalBranch(queuedBranchId)'));
+  const firstCheck = settingsSource.indexOf('await verifyRecoveredSaleHasNoCloudDuplicate(operation, context.shopId)');
+  const secondCheck = settingsSource.indexOf('await verifyRecoveredSaleHasNoCloudDuplicate(latestOperation, latestContext.shopId)');
+  const approvalSave = settingsSource.indexOf('idbUpdateQueuePayload(operation.id');
+  assert.ok(firstCheck > end && firstCheck < settingsSource.indexOf('confirmSensitiveAdmin', firstCheck));
+  assert.ok(secondCheck > firstCheck && secondCheck < approvalSave,
+    'Cloud duplicate status must be rechecked immediately before the compare-and-set queue update');
+  const resumeStart = settingsSource.indexOf('const resumeRecoveredQueue = async');
+  const resumeEnd = settingsSource.indexOf('const markRecoveredDeleteResolved = async', resumeStart);
+  const resume = settingsSource.slice(resumeStart, resumeEnd);
+  assert.ok(resume.includes('verifyRecoveredSaleHasNoCloudDuplicate(operation, scope.shopId, true)'));
+  const inert = resume.indexOf('if (root) root.inert = true;');
+  const finalDuplicateCheck = resume.lastIndexOf('verifyRecoveredSaleHasNoCloudDuplicate(operation, scope.shopId, true)');
+  const flush = resume.indexOf('flushOfflineQueue(true)');
+  assert.ok(inert >= 0 && finalDuplicateCheck > inert && finalDuplicateCheck < flush,
+    'POS input must be frozen during the final Cloud duplicate check before queue replay');
 });

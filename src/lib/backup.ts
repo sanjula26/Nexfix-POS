@@ -89,7 +89,7 @@ export async function downloadBackup(state: POSState, kind: 'manual' | 'auto' = 
       sha256 = saved.sha256;
       fileName = saved.fileName;
       if (pendingQueueCount > 0) {
-        warning = `This encrypted backup includes ${pendingQueueCount} pending offline operation(s). After restoring on another PC, an Admin must review the old PC and Cloud records before resuming the queue.`;
+        warning = `This encrypted backup includes ${pendingQueueCount} pending offline operation(s). After any restore or reinstall, an Admin must confirm that no other POS installation is still syncing and review the Cloud records before resuming the queue.`;
       }
     } catch (error) {
       errorMessage = error instanceof Error ? error.message : 'Encrypted backup could not be saved and verified.';
