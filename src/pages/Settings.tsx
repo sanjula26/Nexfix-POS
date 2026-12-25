@@ -1918,7 +1918,7 @@ export default function Settings() {
                 {pendingExitBackupMsg && <p className="text-[11px] font-semibold mt-2 text-amber-700 dark:text-amber-300">{pendingExitBackupMsg}</p>}
               </div>
             )}
-            <p className="text-[11px] text-faint mb-3">Encrypted manual backups include the current POS data and pending offline queue. When restored on another PC, recovered queue items stay paused until an Admin reviews the old-PC and Cloud status.</p>
+            <p className="text-[11px] text-faint mb-3">Encrypted manual backups include the current POS data and pending offline queue. After any restore or reinstall, recovered queue items stay paused until an Admin confirms that no other POS installation is still syncing and reviews the Cloud records.</p>
             <div className="flex flex-wrap gap-2.5">
               {can('act:export') && (
                 <button
