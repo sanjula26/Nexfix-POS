@@ -2056,6 +2056,10 @@ test('recovered offline Sales check Cloud for the original bill number before Ad
   assert.ok(guard.includes('pendingQueue.filter(other => other.type === \'sale_create\' && other.id !== operation.id)'));
   assert.ok(guard.includes('Possible local duplicate detected'));
   assert.ok(guard.includes('Possible queued duplicate detected'));
+  assert.ok(guard.includes("resolveCloudBranchId(shopId, originalBranchId)"));
+  assert.ok(guard.includes(".eq('shop_id', shopId).eq('branch_id', originalBranch.id)"));
+  assert.ok(guard.includes("sameOriginalBranch(sale.branchId || localState.settings.branchId || 'local-main')"));
+  assert.ok(guard.includes('sameOriginalBranch(queuedBranchId)'));
   const firstCheck = settingsSource.indexOf('await verifyRecoveredSaleHasNoCloudDuplicate(operation, context.shopId)');
   const secondCheck = settingsSource.indexOf('await verifyRecoveredSaleHasNoCloudDuplicate(latestOperation, latestContext.shopId)');
   const approvalSave = settingsSource.indexOf('idbUpdateQueuePayload(operation.id');
