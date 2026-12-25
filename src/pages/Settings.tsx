@@ -15,6 +15,7 @@ import { downloadBackup, validateBackup } from '../lib/backup';
 import { saveVerifiedDesktopFile } from '../lib/desktopFile';
 import { queueWrite } from '../lib/offline';
 import { ensureCloudShop, getCloudDriveBackupShopId, getCloudShopId, registerDesktopUpdaterDevice, resolveCloudBranchId, seedCloudSnapshotFromVerifiedDriveBackup } from '../lib/cloudSync';
+import { areCloudSnapshotStatesEquivalent } from '../lib/cloudShopBindingRecovery';
 import { getCloudActivityScope, setCloudActivityScope } from '../lib/cloudActivity';
 import { findUnsafeCloudRecordQueueEntry } from '../lib/cloudQueueSafety';
 import { getMissingOfflineSaleQueueIds } from '../lib/offlineQueueReconciliation';
@@ -978,7 +979,7 @@ export default function Settings() {
         .eq('user_id', scope.userId).eq('active', true).limit(2),
       supabase.from('pos_devices').select('shop_id,user_id,device_id,revoked_at')
         .eq('user_id', scope.userId).eq('device_id', deviceId).is('revoked_at', null).limit(2),
-      supabase.from('pos_state_snapshots').select('revision').eq('shop_id', scope.shopId).maybeSingle(),
+      supabase.from('pos_state_snapshots').select('revision,state').eq('shop_id', scope.shopId).maybeSingle(),
     ]);
     if (memberships.error || devices.error || snapshot.error) {
       return { ok: false, error: 'The Cloud Admin membership, Windows registration, or Cloud snapshot could not be verified.' };
@@ -994,6 +995,15 @@ export default function Settings() {
     if (!snapshot.data || !Number.isSafeInteger(Number(snapshot.data.revision))
       || Number(snapshot.data.revision) < markerValue.revision) {
       return { ok: false, error: 'The verified Cloud snapshot revision is missing or older than the Drive recovery proof.' };
+    }
+    if (Number(snapshot.data.revision) > markerValue.revision) {
+      const localState = await idbLoadState();
+      if (!localState || !areCloudSnapshotStatesEquivalent(snapshot.data.state, localState)) {
+        return {
+          ok: false,
+          error: 'The Cloud snapshot changed after Drive recovery and no longer matches this PC’s local POS data. Keep recovered operations paused and review the newer Cloud snapshot before continuing.',
+        };
+      }
     }
     return { ok: true, shopId: scope.shopId, userId: scope.userId, deviceId, marker: markerValue };
   };
