@@ -2012,3 +2012,18 @@ test('verified Drive recovery reuses only an identical existing Cloud snapshot a
   assert.equal(invalidRevision.ok, false);
   if (!invalidRevision.ok) assert.match(invalidRevision.error, /valid recovery revision/);
 });
+ 
+test('recovery queue hold blocks background replay until explicit Admin resume', () => {
+  const offlineSource = readFileSync(new URL('../src/lib/offline.ts', import.meta.url), 'utf8');
+  const flushStart = offlineSource.indexOf('export function flushSyncQueue(allowRecoveredResume = false)');
+  const queueRead = offlineSource.indexOf('const ops=await idbListQueue();', flushStart);
+  const holdRead = offlineSource.indexOf("const recoveredQueueHold = await idbGetMetaValue('recovery_queue_hold');", queueRead);
+  const holdGuard = offlineSource.indexOf('if (recoveredQueueHold === true && !allowRecoveredResume && ops.length > 0)', holdRead);
+  const preflight = offlineSource.indexOf('const preflightIssue', holdGuard);
+  const replay = offlineSource.indexOf('for(const op of ops)', preflight);
+  const holdReturn = offlineSource.indexOf('return { flushed: 0, pending: ops.length, synced: false, conflict: true };', holdGuard);
+  assert.ok(flushStart >= 0 && queueRead > flushStart && holdRead > queueRead && holdGuard > holdRead,
+    'queue replay must read the durable recovery hold before processing operations');
+  assert.ok(holdReturn > holdGuard && holdReturn < preflight && preflight < replay,
+    'a held recovered queue must return without preflight or replay until explicit Admin resume');
+});
