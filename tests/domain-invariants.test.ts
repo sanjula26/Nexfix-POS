@@ -165,6 +165,8 @@ test('backup restore queues its snapshot marker without automatically assigning 
   assert.ok(queueStart >= 0 && materializeGuard > queueStart && saleMaterialization > materializeGuard,
     'restored backup queue markers must not silently assign the current Cloud identity to missing offline sales');
   assert.ok(offlineSource.includes('recoveryHold === true && options.materializeOfflineSales !== true'));
+  assert.ok(offlineSource.includes('cloudScope: recoveryHold === true ? undefined : getCloudActivityScope() || undefined'),
+    'Sales materialized during explicit recovery reconciliation must remain unscoped until per-record Admin approval');
   assert.ok(settingsSource.includes("queueWrite('recovered_queue_reconcile', { enqueueSnapshot: false, materializeOfflineSales: true })"));
   assert.ok(settingsSource.includes("queueWrite('backup_restore', { materializeOfflineSales: false })"));
   assert.ok(settingsSource.includes("queueWrite('google_backup_restore', { materializeOfflineSales: false })"));
@@ -1745,8 +1747,8 @@ test('queueWrite materializes only explicitly offline-created sales, never histo
   assert.ok(reconciliationCall >= 0 && loop >= 0 && missingQueueGuard > loop && offlineOnlyGuard >= 0
     && payload > missingQueueGuard && enqueue > payload,
     'only explicitly offline-created sales may become individual Cloud replay jobs');
-  assert.ok(queueWriteSource.includes('cloudScope: getCloudActivityScope() || undefined'),
-    'an offline sale must retain the Cloud identity active when its queue entry is created');
+  assert.ok(queueWriteSource.includes('cloudScope: recoveryHold === true ? undefined : getCloudActivityScope() || undefined'),
+    'ordinary offline Sales retain their active Cloud identity, but restored Sales stay unscoped while the recovery hold is active');
 });
 
 test('GRN IMEI/Serial text round-trips one real line per tracked unit', () => {

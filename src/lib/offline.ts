@@ -35,7 +35,8 @@ export async function queueWrite(note?:string, options:{enqueueSnapshot?:boolean
     // receipts must never be re-attributed to whichever Cloud shop is signed in now.
     if(!missingSaleIds.has(sale.id)) continue;
     const payload={
-      cloudScope: getCloudActivityScope() || undefined,
+      // Restored Sales must stay unscoped until the Admin approves each record and its duplicate check.
+      cloudScope: recoveryHold === true ? undefined : getCloudActivityScope() || undefined,
       saleId:sale.id,
       input:{
         branchId:sale.branchId || state.settings.branchId || 'local-main',
