@@ -1193,22 +1193,22 @@ export default function Settings() {
         setRecoveredQueueMsg('Resume cancelled. Recovered operations remain paused.');
         return;
       }
-      if (recoverySales.length > 0) {
-        const finalProof = await verifyDriveRecoveryAdminContext();
-        if (!finalProof.ok || finalProof.shopId !== scope.shopId || finalProof.userId !== scope.userId) {
-          throw new Error(finalProof.ok ? 'The Cloud Admin identity changed during final Sale duplicate review.' : finalProof.error);
-        }
-        const finalQueue = await idbListQueue();
-        const finalPreflight = findUnsafeCloudRecordQueueEntry(finalQueue, { shopId: scope.shopId, userId: scope.userId });
-        if (finalPreflight) throw new Error(`The recovered queue changed during final review: ${finalPreflight.opId} is ${finalPreflight.reason}. Nothing was uploaded.`);
-        for (const operation of finalQueue.filter(item => item.type === 'sale_create')) {
-          await verifyRecoveredSaleHasNoCloudDuplicate(operation, scope.shopId, true);
-        }
-      }
       const root = typeof document !== 'undefined' ? document.documentElement : null;
       const wasInert = root?.inert === true;
       if (root) root.inert = true;
       try {
+        if (recoverySales.length > 0) {
+          const finalProof = await verifyDriveRecoveryAdminContext();
+          if (!finalProof.ok || finalProof.shopId !== scope.shopId || finalProof.userId !== scope.userId) {
+            throw new Error(finalProof.ok ? 'The Cloud Admin identity changed during final Sale duplicate review.' : finalProof.error);
+          }
+          const finalQueue = await idbListQueue();
+          const finalPreflight = findUnsafeCloudRecordQueueEntry(finalQueue, { shopId: scope.shopId, userId: scope.userId });
+          if (finalPreflight) throw new Error(`The recovered queue changed during final review: ${finalPreflight.opId} is ${finalPreflight.reason}. Nothing was uploaded.`);
+          for (const operation of finalQueue.filter(item => item.type === 'sale_create')) {
+            await verifyRecoveredSaleHasNoCloudDuplicate(operation, scope.shopId, true);
+          }
+        }
         setRecoveredQueueMsg('Admin confirmed. Running one guarded Cloud sync pass…');
         const flushed = await flushOfflineQueue(true);
         const remaining = await idbListQueue();
