@@ -1073,7 +1073,7 @@ export default function Settings() {
       supabase.from('sales').select('id,bill_no,client_bill_no')
         .eq('shop_id', shopId).eq('branch_id', originalBranch.id).eq('client_bill_no', clientBillNo).limit(2),
       supabase.from('sales').select('id,bill_no,client_bill_no')
-        .eq('shop_id', shopId).eq('branch_id', originalBranch.id).eq('bill_no', clientBillNo).limit(2),
+        .eq('shop_id', shopId).eq('bill_no', clientBillNo).limit(2),
     ]);
     if (offlineBillMatches.error || cloudBillMatches.error) {
       throw new Error('Cloud could not verify whether this offline bill number was already committed. The operation remains paused; do not resume until the duplicate check succeeds.');
