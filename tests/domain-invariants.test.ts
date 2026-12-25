@@ -165,6 +165,8 @@ test('backup restore queues its snapshot marker without automatically assigning 
   assert.ok(queueStart >= 0 && materializeGuard > queueStart && saleMaterialization > materializeGuard,
     'restored backup queue markers must not silently assign the current Cloud identity to missing offline sales');
   assert.ok(offlineSource.includes('recoveryHold === true && options.materializeOfflineSales !== true'));
+  assert.ok(offlineSource.includes('cloudScope: recoveryHold === true ? undefined : getCloudActivityScope() || undefined'),
+    'Sales materialized during explicit recovery reconciliation must remain unscoped until per-record Admin approval');
   assert.ok(settingsSource.includes("queueWrite('recovered_queue_reconcile', { enqueueSnapshot: false, materializeOfflineSales: true })"));
   assert.ok(settingsSource.includes("queueWrite('backup_restore', { materializeOfflineSales: false })"));
   assert.ok(settingsSource.includes("queueWrite('google_backup_restore', { materializeOfflineSales: false })"));
