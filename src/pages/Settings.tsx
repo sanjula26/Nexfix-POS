@@ -998,6 +998,41 @@ export default function Settings() {
     return { ok: true, shopId: scope.shopId, userId: scope.userId, deviceId, marker: markerValue };
   };
 
+  const verifyRecoveredSaleHasNoCloudDuplicate = async (
+    operation: Awaited<ReturnType<typeof idbListQueue>>[number],
+    shopId: string,
+  ): Promise<void> => {
+    if (operation.type !== 'sale_create') return;
+    let parsed: { saleId?: unknown; input?: { clientBillNo?: unknown } };
+    try {
+      parsed = JSON.parse(operation.payload) as typeof parsed;
+    } catch {
+      throw new Error('The recovered Sale payload is malformed; it remains paused for manual review.');
+    }
+    const saleId = typeof parsed.saleId === 'string' ? parsed.saleId.trim() : '';
+    const clientBillNo = typeof parsed.input?.clientBillNo === 'string' ? parsed.input.clientBillNo.trim() : '';
+    if (!saleId || !clientBillNo || operation.id !== `sale:${saleId}`) {
+      throw new Error('The recovered Sale has no verified original offline bill number. It remains paused for manual review.');
+    }
+    if (!supabase) throw new Error('Cloud is unavailable; duplicate Sale check could not run. The operation remains paused.');
+    const [offlineBillMatches, cloudBillMatches] = await Promise.all([
+      supabase.from('sales').select('id,bill_no,client_bill_no')
+        .eq('shop_id', shopId).eq('client_bill_no', clientBillNo).limit(2),
+      supabase.from('sales').select('id,bill_no,client_bill_no')
+        .eq('shop_id', shopId).eq('bill_no', clientBillNo).limit(2),
+    ]);
+    if (offlineBillMatches.error || cloudBillMatches.error) {
+      throw new Error('Cloud could not verify whether this offline bill number was already committed. The operation remains paused; do not resume until the duplicate check succeeds.');
+    }
+    const existing = [...(offlineBillMatches.data || []), ...(cloudBillMatches.data || [])]
+      .filter(row => row.id !== saleId);
+    const unique = Array.from(new Map(existing.map(row => [row.id, row])).values());
+    if (unique.length > 0) {
+      const details = unique.slice(0, 3).map(row => `${row.bill_no} (Sale ID ${row.id})`).join('; ');
+      throw new Error(`Possible duplicate detected: offline bill ${clientBillNo} already exists in Cloud under a different Sale ID: ${details}. Keep this operation paused and manually reconcile the Cloud sale before continuing.`);
+    }
+  };
+
   const approveRecoveredQueueOperation = async (operation: Awaited<ReturnType<typeof idbListQueue>>[number]) => {
     if (operation.type !== 'sale_create' && operation.type !== 'purchase_receive') return;
     try {
@@ -1010,6 +1045,7 @@ export default function Settings() {
         marker: context.marker, currentDeviceId: context.deviceId, approvedAt: new Date().toISOString(),
       });
       if (!candidate.ok) throw new Error(candidate.error);
+      await verifyRecoveredSaleHasNoCloudDuplicate(operation, context.shopId);
       const label = operation.type === 'sale_create' ? 'offline Sale' : 'processed GRN';
       if (!(await confirmSensitiveAdmin(`approve recovered ${label} ${operation.id} for Cloud shop ${context.shopId}`))) {
         setRecoveredQueueMsg('Admin confirmation cancelled. The operation remains unchanged and paused.');
@@ -1043,6 +1079,7 @@ export default function Settings() {
         marker: latestContext.marker, currentDeviceId: latestContext.deviceId, approvedAt: new Date().toISOString(),
       });
       if (!finalCandidate.ok) throw new Error(finalCandidate.error);
+      await verifyRecoveredSaleHasNoCloudDuplicate(latestOperation, latestContext.shopId);
       const saved = await idbUpdateQueuePayload(operation.id, operation.type, operation.payload, finalCandidate.payload);
       if (!saved) throw new Error('The queue identity update could not be saved safely. The original operation remains pending.');
       logAudit('RECOVERY_QUEUE_SCOPE_APPROVED', 'Recovery Queue',
