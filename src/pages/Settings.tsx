@@ -1001,6 +1001,7 @@ export default function Settings() {
   const verifyRecoveredSaleHasNoCloudDuplicate = async (
     operation: Awaited<ReturnType<typeof idbListQueue>>[number],
     shopId: string,
+    onlyAdminApprovedRecovery = false,
   ): Promise<void> => {
     if (operation.type !== 'sale_create') return;
     let parsed: { saleId?: unknown; input?: { clientBillNo?: unknown } };
@@ -1011,6 +1012,8 @@ export default function Settings() {
     }
     const saleId = typeof parsed.saleId === 'string' ? parsed.saleId.trim() : '';
     const clientBillNo = typeof parsed.input?.clientBillNo === 'string' ? parsed.input.clientBillNo.trim() : '';
+    const recoveryApproval = (parsed as typeof parsed & { recoveryApproval?: { kind?: unknown } }).recoveryApproval;
+    if (onlyAdminApprovedRecovery && recoveryApproval?.kind !== 'verified_drive_restore_admin_approval') return;
     if (!saleId || !clientBillNo || operation.id !== `sale:${saleId}`) {
       throw new Error('The recovered Sale has no verified original offline bill number. It remains paused for manual review.');
     }
@@ -1171,6 +1174,14 @@ export default function Settings() {
         setRecoveredQueueMsg(`Cannot resume ${preflightIssue.recordType} ${preflightIssue.opId}: ${preflightIssue.reason}. ${detail}`);
         return;
       }
+      const recoverySales = queue.filter(operation => operation.type === 'sale_create');
+      if (recoverySales.length > 0) {
+        const proof = await verifyDriveRecoveryAdminContext();
+        if (!proof.ok) throw new Error(`Recovered Sale duplicate check blocked: ${proof.error}`);
+        for (const operation of recoverySales) {
+          await verifyRecoveredSaleHasNoCloudDuplicate(operation, scope.shopId, true);
+        }
+      }
       if (!(await confirmSensitiveAdmin('resume recovered pending Cloud operations'))) {
         setRecoveredQueueMsg('Administrator confirmation cancelled. Recovered operations remain paused.');
         return;
@@ -1181,6 +1192,18 @@ export default function Settings() {
       if (!approved) {
         setRecoveredQueueMsg('Resume cancelled. Recovered operations remain paused.');
         return;
+      }
+      if (recoverySales.length > 0) {
+        const finalProof = await verifyDriveRecoveryAdminContext();
+        if (!finalProof.ok || finalProof.shopId !== scope.shopId || finalProof.userId !== scope.userId) {
+          throw new Error(finalProof.ok ? 'The Cloud Admin identity changed during final Sale duplicate review.' : finalProof.error);
+        }
+        const finalQueue = await idbListQueue();
+        const finalPreflight = findUnsafeCloudRecordQueueEntry(finalQueue, { shopId: scope.shopId, userId: scope.userId });
+        if (finalPreflight) throw new Error(`The recovered queue changed during final review: ${finalPreflight.opId} is ${finalPreflight.reason}. Nothing was uploaded.`);
+        for (const operation of finalQueue.filter(item => item.type === 'sale_create')) {
+          await verifyRecoveredSaleHasNoCloudDuplicate(operation, scope.shopId, true);
+        }
       }
       const root = typeof document !== 'undefined' ? document.documentElement : null;
       const wasInert = root?.inert === true;
