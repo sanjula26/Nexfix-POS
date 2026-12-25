@@ -1048,23 +1048,23 @@ export default function Settings() {
       const ids = localDuplicates.slice(0, 3).map(sale => `${sale.billNo} (Sale ID ${sale.id})`).join('; ');
       throw new Error(`Possible local duplicate detected: offline bill ${clientBillNo} already belongs to another local Sale: ${ids}. Keep the recovered operation paused for manual reconciliation.`);
     }
-    const queuedDuplicates = pendingQueue.filter(other => other.type === 'sale_create' && other.id !== operation.id)
-      .filter(other => {
-        try {
-          const value = JSON.parse(other.payload) as {
-            input?: { clientBillNo?: unknown; branchId?: unknown };
-            cloudScope?: { shopId?: unknown; userId?: unknown } | null;
-          };
-          const queuedShopId = value.cloudScope?.shopId;
-          const queuedBranchId = typeof value.input?.branchId === 'string' ? value.input.branchId.trim() : '';
-          if (typeof queuedShopId === 'string' && queuedShopId !== shopId) return false;
-          return sameOriginalBranch(queuedBranchId)
-            && typeof value.input?.clientBillNo === 'string'
-            && value.input.clientBillNo.trim().toUpperCase() === normalizedBillNo;
-        } catch {
-          return false;
-        }
-      });
+    const queuedDuplicates = pendingQueue.filter(other => {
+      if (other.type !== 'sale_create' || other.id === operation.id) return false;
+      try {
+        const value = JSON.parse(other.payload) as {
+          input?: { clientBillNo?: unknown; branchId?: unknown };
+          cloudScope?: { shopId?: unknown; userId?: unknown } | null;
+        };
+        const queuedShopId = value.cloudScope?.shopId;
+        const queuedBranchId = typeof value.input?.branchId === 'string' ? value.input.branchId.trim() : '';
+        if (typeof queuedShopId === 'string' && queuedShopId !== shopId) return false;
+        return sameOriginalBranch(queuedBranchId)
+          && typeof value.input?.clientBillNo === 'string'
+          && value.input.clientBillNo.trim().toUpperCase() === normalizedBillNo;
+      } catch {
+        return false;
+      }
+    });
     if (queuedDuplicates.length > 0) {
       const ids = queuedDuplicates.slice(0, 3).map(other => other.id).join(', ');
       throw new Error(`Possible queued duplicate detected: offline bill ${clientBillNo} appears in another pending Sale operation (${ids}). Keep both operations paused for manual reconciliation.`);
