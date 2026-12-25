@@ -1016,7 +1016,7 @@ export default function Settings() {
         return;
       }
       const approved = window.confirm(
-        `This will attach ${label} ${operation.id} to Cloud shop ${context.shopId} under the currently signed-in Cloud Admin account. The original Cloud user identity cannot be reconstructed. First shut down/disconnect the old PC and check Cloud for this exact ID. Cloud idempotency protects the same ID, but it cannot automatically detect a similar transaction saved under a different ID; if one exists, cancel and request manual review. Nothing is uploaded by this approval; it remains paused until you separately choose Review & resume. Continue?`
+        `This will attach ${label} ${operation.id} to Cloud shop ${context.shopId} under the currently signed-in Cloud Admin account. The original Cloud user identity cannot be reconstructed. Check that no other POS installation is still syncing this shop, and check Cloud for this exact ID. Cloud idempotency protects the same ID, but it cannot automatically detect a similar transaction saved under a different ID; if one exists, cancel and request manual review. Nothing is uploaded by this approval; it remains paused until you separately choose Review & resume. Continue?`
       );
       if (!approved) {
         setRecoveredQueueMsg('Recovery approval cancelled. The operation remains unchanged and paused.');
@@ -1091,7 +1091,7 @@ export default function Settings() {
         }
         const ids = missingSaleIds.slice(0, 8).join(', ');
         const approved = window.confirm(
-          `Prepare ${missingSaleIds.length} offline Sale record(s) from the verified Drive restore for Cloud shop ${scope.shopId}? IDs: ${ids}${missingSaleIds.length > 8 ? ', …' : ''}. This records the current Cloud Admin as the recovery uploader; it does not upload anything yet. Continue only after shutting down/disconnecting the old PC.`
+          `Prepare ${missingSaleIds.length} offline Sale record(s) from the verified Drive restore for Cloud shop ${scope.shopId}? IDs: ${ids}${missingSaleIds.length > 8 ? ', …' : ''}. This records the current Cloud Admin as the recovery uploader; it does not upload anything yet. Continue only after confirming that no other POS installation is still syncing this shop.`
         );
         if (!approved) {
           setRecoveredQueueMsg('Offline Sale queue preparation cancelled. No queue entries were changed.');
@@ -1109,7 +1109,7 @@ export default function Settings() {
       setRecoveredQueueItems(queue);
       const quarantinedDeletes = queue.filter(op => op.type === 'inventory_unit_delete');
       if (quarantinedDeletes.length > 0) {
-        setRecoveredQueueMsg(`${quarantinedDeletes.length} tracked-unit deletion operation(s) are quarantined. Check the old PC and Cloud, then mark each one as manually reconciled before resuming the remaining queue.`);
+        setRecoveredQueueMsg(`${quarantinedDeletes.length} tracked-unit deletion operation(s) are quarantined. Check whether another POS installation is still syncing and inspect Cloud, then mark each one as manually reconciled before resuming the remaining queue.`);
         return;
       }
       if (!queue.length) {
@@ -1139,7 +1139,7 @@ export default function Settings() {
         return;
       }
       const approved = window.confirm(
-        `There are ${queue.length} recovered pending operation(s). Resuming will send them to Cloud shop ${scope.shopId} under the currently signed-in Cloud Admin account. Make sure the old PC is shut down and disconnected, and check whether these operations were already committed. Tracked-unit deletion operations are never replayed automatically. Continue only if you have checked the old PC and Cloud records.`
+        `There are ${queue.length} recovered pending operation(s). Resuming will send them to Cloud shop ${scope.shopId} under the currently signed-in Cloud Admin account. Confirm that no other POS installation is still syncing this shop, and check whether these operations were already committed. Tracked-unit deletion operations are never replayed automatically. Continue only if you have checked the old PC and Cloud records.`
       );
       if (!approved) {
         setRecoveredQueueMsg('Resume cancelled. Recovered operations remain paused.');
@@ -1179,7 +1179,7 @@ export default function Settings() {
     if (op.type !== 'inventory_unit_delete' || user?.role !== 'admin') return;
     if (!(await confirmSensitiveAdmin('mark tracked-unit deletion as manually reconciled'))) return;
     const approved = window.confirm(
-      `This removes ${op.id} from the local recovery queue without sending it to Cloud. Continue only after checking the old PC and Cloud records. If the tracked unit still exists in Cloud, delete it manually from Inventory after reviewing the unit history. Continue?`
+      `This removes ${op.id} from the local recovery queue without sending it to Cloud. Continue only after checking whether another POS installation is still syncing and reviewing the Cloud records. If the tracked unit still exists in Cloud, delete it manually from Inventory after reviewing the unit history. Continue?`
     );
     if (!approved) return;
     const root = typeof document !== 'undefined' ? document.documentElement : null;
@@ -1820,7 +1820,7 @@ export default function Settings() {
                 </div>
                 <p className="text-[11px] text-amber-700 dark:text-amber-300">
                   {recoveredQueueHold === true
-                    ? `${recoveredQueueCount} pending operation(s) are held locally. They will not sync until the shop Admin reviews them. Before resuming, shut down and disconnect the old PC and check whether these operations already reached Cloud.`
+                    ? `${recoveredQueueCount} pending operation(s) are held locally. They will not sync until the shop Admin reviews them. Before resuming, confirm that no other POS installation is still syncing this shop and check whether these operations already reached Cloud.`
                     : 'Tracked-unit deletion is not replayed automatically because its current Cloud path uses two separate writes and could resurrect a unit if the app stops between them.'}
                 </p>
                 <p className="text-[10px] font-semibold text-amber-700 dark:text-amber-300 mt-3 mb-1">Read-only operation summary (type and ID only; payloads are hidden):</p>
