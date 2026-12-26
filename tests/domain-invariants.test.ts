@@ -2091,3 +2091,12 @@ test('recovered offline Sales check Cloud for the original bill number before Ad
   assert.ok(inert >= 0 && finalDuplicateCheck > inert && finalDuplicateCheck < flush,
     'POS input must be frozen during the final Cloud duplicate check before queue replay');
 });
+
+
+test('an explicit recovered queue resume waits for an in-flight normal flush and retries with Admin approval', () => {
+  const source = readFileSync(new URL('../src/lib/offline.ts', import.meta.url), 'utf8');
+  assert.ok(source.includes('let flushInFlightAllowRecoveredResume = false;'));
+  assert.match(source, /if \(allowRecoveredResume && !flushInFlightAllowRecoveredResume\) \{\\s*return activeFlush\.then\(\(\) => flushSyncQueue\(true\)\);/);
+  assert.ok(source.includes('flushInFlightAllowRecoveredResume = allowRecoveredResume;'));
+  assert.ok(source.includes('flushInFlightAllowRecoveredResume=false;'));
+});
