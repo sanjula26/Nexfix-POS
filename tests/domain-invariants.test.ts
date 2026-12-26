@@ -1827,7 +1827,7 @@ test('GRN UI keeps unfinished forms local, scoped and unprocessed until explicit
   assert.match(source, /Save & Close/);
   assert.match(source, /Stock has not been changed/);
   assert.match(source, /idbDeleteMetaValue\(workingDraftScope\.key\)/);
-  assert.ok(source.includes('if (allowRecoveredResume && !flushInFlightAllowRecoveredResume) {') && source.includes('return activeFlush.then(() => flushSyncQueue(true));'));
+  assert.match(source, /if (!recoveryLoaded || recoveryLoadError/);
 });
 
 
@@ -2096,7 +2096,7 @@ test('recovered offline Sales check Cloud for the original bill number before Ad
 test('an explicit recovered queue resume waits for an in-flight normal flush and retries with Admin approval', () => {
   const source = readFileSync(new URL('../src/lib/offline.ts', import.meta.url), 'utf8');
   assert.ok(source.includes('let flushInFlightAllowRecoveredResume = false;'));
-  assert.match(source, /if \(allowRecoveredResume && !flushInFlightAllowRecoveredResume\) \{\\s*return activeFlush\.then\(\(\) => flushSyncQueue\(true\)\);/);
+  assert.ok(source.includes('if (allowRecoveredResume && !flushInFlightAllowRecoveredResume) {') && source.includes('return activeFlush.then(() => flushSyncQueue(true));'));
   assert.ok(source.includes('flushInFlightAllowRecoveredResume = allowRecoveredResume;'));
   assert.ok(source.includes('flushInFlightAllowRecoveredResume=false;'));
 });
