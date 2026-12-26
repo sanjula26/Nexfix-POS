@@ -8,7 +8,7 @@ on:
         required: true
         type: choice
         options:
-          - feat/candidate-otp-download-page-20261220
+          - main
       confirm_candidate_upload:
         description: "Confirm uploading this exact reviewed commit to private R2 candidate storage only"
         required: true
@@ -37,10 +37,14 @@ jobs:
         shell: pwsh
         env:
           CANDIDATE_BRANCH: ${{ inputs.candidate_branch }}
+          WORKFLOW_REF: ${{ github.ref }}
           CONFIRMED: ${{ inputs.confirm_candidate_upload }}
         run: |
           $ErrorActionPreference = 'Stop'
-          $allowedBranch = 'feat/candidate-otp-download-page-20261220'
+          $allowedBranch = 'main'
+          if ($env:WORKFLOW_REF -ne 'refs/heads/main') {
+            throw "Candidate workflow must be dispatched from main; received $env:WORKFLOW_REF"
+          }
           if ($env:CANDIDATE_BRANCH -ne $allowedBranch) {
             throw "Candidate source branch is not allowlisted: $env:CANDIDATE_BRANCH"
           }
