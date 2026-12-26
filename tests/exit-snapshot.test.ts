@@ -211,10 +211,10 @@ test('missing Cloud identity on an offline Exit receipt requires verified Cloud 
   const end = appLayoutSource.indexOf('const currentShopIds', start);
   assert.ok(start >= 0 && end > start, 'Cloud identity binding must run before destination matching');
   const body = appLayoutSource.slice(start, end);
-  assert.match(body, /ensureCloudShop\\('Nexfix Shop'\\)/);
-  assert.match(body, /cloud\\.role !== 'admin'/);
+  assert.match(body, /ensureCloudShop\('Nexfix Shop'\)/);
+  assert.match(body, /cloud\.role !== 'admin'/);
   assert.match(body, /confirmSensitiveAdmin/);
-  assert.match(body, /window\\.confirm/);
+  assert.match(body, /window\.confirm/);
   assert.match(body, /bindPendingExitBackupCloudShop/);
-  assert.match(body, /idbPutMetaValue\\('pending_exit_backup', bound, 'strict'\\)/);
+  assert.match(body, /idbPutMetaValue\('pending_exit_backup', bound, 'strict'\)/);
 });
