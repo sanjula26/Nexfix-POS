@@ -1827,7 +1827,7 @@ test('GRN UI keeps unfinished forms local, scoped and unprocessed until explicit
   assert.match(source, /Save & Close/);
   assert.match(source, /Stock has not been changed/);
   assert.match(source, /idbDeleteMetaValue\(workingDraftScope\.key\)/);
-  assert.match(source, /if (!recoveryLoaded || recoveryLoadError/);
+  assert.ok(source.includes('if (!recoveryLoaded || recoveryLoadError'));
 });
 
 
