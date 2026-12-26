@@ -95,6 +95,7 @@ export async function queueSaleReversalRejection(requestId:string,note?:string):
 export async function getPendingSyncOperations(){return idbListQueue();}
 
 let flushInFlight: Promise<{flushed:number;pending:number;synced:boolean;conflict:boolean}> | null = null;
+let flushInFlightAllowRecoveredResume = false;
 
 /** Legacy queue rows lack the original cloud user. Re-verify the same authenticated
  * membership after the positive write and record the receipt under that uploader,
@@ -120,7 +121,20 @@ function isCurrentQueuedCloudScopeValid(
 
 /** Flush normalized transactions first, then legacy snapshot writes. */
 export function flushSyncQueue(allowRecoveredResume = false):Promise<{flushed:number;pending:number;synced:boolean;conflict:boolean}>{
-  if(flushInFlight) return flushInFlight;
+  if (flushInFlight) {
+    const activeFlush = flushInFlight;
+    // An explicit Admin resume must not be swallowed by a normal flush that
+    // started while the recovery hold was active. Wait for it, then retry once
+    // with the Admin-approved flag; ordinary callers still share the in-flight work.
+    if (allowRecoveredResume && !flushInFlightAllowRecoveredResume) {
+      return activeFlush.then(
+        () => flushSyncQueue(true),
+        () => flushSyncQueue(true),
+      );
+    }
+    return activeFlush;
+  }
+  flushInFlightAllowRecoveredResume = allowRecoveredResume;
   flushInFlight=(async()=>{
     const ops=await idbListQueue();
     const recoveredQueueHold = await idbGetMetaValue('recovery_queue_hold');
@@ -524,7 +538,7 @@ export function flushSyncQueue(allowRecoveredResume = false):Promise<{flushed:nu
       }, 0);
     }
     return {flushed,pending:remaining.length,synced:false,conflict:result.status==='conflict'};
-  })().finally(()=>{flushInFlight=null;});
+  })().finally(()=>{flushInFlight=null;flushInFlightAllowRecoveredResume=false;});
   return flushInFlight;
 }
 
