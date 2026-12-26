@@ -68,7 +68,7 @@ test('candidate workflow is manual, explicitly confirmed, allowlisted, and write
   assert.match(workflow, /candidate_branch:/);
   assert.match(workflow, /type: choice/);
   assert.match(workflow, /options:\s*\n\s+- main/);
-  assert.match(workflow, /WORKFLOW_REF: \\$\{\{ github\.ref \\}\}/);
+  assert.match(workflow, /WORKFLOW_REF: \$\{\{ github\.ref \}\}/);
   assert.match(workflow, /refs\/heads\/main/);
   assert.doesNotMatch(workflow, /feat\/candidate-otp-download-page-20261220/);
   assert.match(workflow, /confirm_candidate_upload/);
