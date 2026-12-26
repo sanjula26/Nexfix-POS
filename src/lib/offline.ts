@@ -127,7 +127,10 @@ export function flushSyncQueue(allowRecoveredResume = false):Promise<{flushed:nu
     // started while the recovery hold was active. Wait for it, then retry once
     // with the Admin-approved flag; ordinary callers still share the in-flight work.
     if (allowRecoveredResume && !flushInFlightAllowRecoveredResume) {
-      return activeFlush.then(() => flushSyncQueue(true));
+      return activeFlush.then(
+        () => flushSyncQueue(true),
+        () => flushSyncQueue(true),
+      );
     }
     return activeFlush;
   }
