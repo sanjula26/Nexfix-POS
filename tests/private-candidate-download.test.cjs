@@ -24,6 +24,8 @@ test('candidate download endpoint authenticates one registered, active shop-admi
   assert.match(source, /installerSha512/);
   assert.match(source, /HeadObjectCommand/);
   assert.match(source, /installerHead\.ContentLength/);
+  assert.match(source, /candidateVersionPattern/);
+  assert.match(source, /sha\.slice\(0, 8\)/);
   assert.doesNotMatch(source, /desktop_releases/);
   assert.doesNotMatch(source, /channel.*latest|win32\/latest/);
   assert.match(source, /Response\.redirect\("https:\/\/sanjula26\.github\.io\/Nexfix-POS-Public\/candidate-download\/", 302\)/);
@@ -65,7 +67,10 @@ test('candidate workflow is manual, explicitly confirmed, allowlisted, and write
   assert.match(workflow, /workflow_dispatch:/);
   assert.match(workflow, /candidate_branch:/);
   assert.match(workflow, /type: choice/);
-  assert.match(workflow, /feat\/candidate-otp-download-page-20261220/);
+  assert.match(workflow, /options:\s*\n\s+- main/);
+  assert.match(workflow, /WORKFLOW_REF: \$\{\{ github\.ref \}\}/);
+  assert.match(workflow, /refs\/heads\/main/);
+  assert.doesNotMatch(workflow, /feat\/candidate-otp-download-page-20261220/);
   assert.match(workflow, /confirm_candidate_upload/);
   assert.match(workflow, /ref: \$\{\{ inputs\.candidate_branch \}\}/);
   assert.match(workflow, /git rev-parse HEAD/);

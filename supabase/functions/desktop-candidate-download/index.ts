@@ -125,6 +125,8 @@ Deno.serve(async (req) => {
     const key = String(metadata.installerKey || "");
     const size = Number(metadata.installerSize);
     const sha512 = String(metadata.installerSha512 || "");
+    const version = String(metadata.version || "");
+    const candidateVersionPattern = new RegExp(`^\\d+\\.\\d+\\.\\d+-candidate\\.${sha.slice(0, 8)}$`, "i");
     if (
       metadata.schemaVersion !== 1 ||
       String(metadata.sourceSha || "").toLowerCase() !== sha ||
@@ -132,7 +134,7 @@ Deno.serve(async (req) => {
       key !== `${prefix}${name}` ||
       !Number.isSafeInteger(size) || size <= 0 ||
       !isSha512(sha512) ||
-      typeof metadata.version !== "string" || !/^\d+\.\d+\.\d+$/.test(metadata.version)
+      !candidateVersionPattern.test(version)
     ) {
       return json({ ok: false, error: "Candidate metadata failed its SHA, path, version, size or checksum validation" }, 502);
     }
@@ -153,7 +155,7 @@ Deno.serve(async (req) => {
     return json({
       ok: true,
       sourceSha: sha,
-      version: metadata.version,
+      version,
       name,
       size,
       sha512,
