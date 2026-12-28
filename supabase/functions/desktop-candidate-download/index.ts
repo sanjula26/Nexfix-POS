@@ -110,11 +110,18 @@ Deno.serve(async (req) => {
     const prefix = `candidates/${sha}/`;
     const metadataKey = `${prefix}metadata.json`;
     stage = "read_candidate_metadata_from_r2";
+    console.log("[desktop-candidate-download] R2 metadata read started", { bucketConfigured: Boolean(R2_BUCKET), candidatePrefix: "candidates/" + sha.slice(0, 8) });
     const metadataObject = await r2.send(new GetObjectCommand({ Bucket: R2_BUCKET, Key: metadataKey }));
-    if (!metadataObject.Body) return json({ ok: false, error: "No private candidate exists for this commit SHA" }, 404);
+    const metadataBodyPresent = Boolean(metadataObject.Body);
     const metadataSize = Number(metadataObject.ContentLength || 0);
+    console.log("[desktop-candidate-download] R2 metadata read completed", { bodyPresent: metadataBodyPresent, contentLength: metadataSize });
+    if (!metadataObject.Body) {
+      console.warn("[desktop-candidate-download] candidate metadata object missing", { stage });
+      return json({ ok: false, error: "No private candidate exists for this commit SHA", stage }, 404);
+    }
     if (!Number.isSafeInteger(metadataSize) || metadataSize <= 0 || metadataSize > 16 * 1024) {
-      return json({ ok: false, error: "Candidate metadata size is invalid" }, 502);
+      console.error("[desktop-candidate-download] candidate metadata size rejected", { stage, metadataSize });
+      return json({ ok: false, error: "Candidate metadata size is invalid", stage }, 502);
     }
     stage = "parse_candidate_metadata";
     const metadataText = await metadataObject.Body.transformToString();
@@ -124,7 +131,8 @@ Deno.serve(async (req) => {
       if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("invalid metadata");
       metadata = parsed as Record<string, unknown>;
     } catch {
-      return json({ ok: false, error: "Candidate metadata is invalid" }, 502);
+      console.error("[desktop-candidate-download] candidate metadata JSON rejected", { stage, contentLength: metadataSize });
+      return json({ ok: false, error: "Candidate metadata is invalid", stage }, 502);
     }
 
     const name = String(metadata.installerName || "");
@@ -133,23 +141,29 @@ Deno.serve(async (req) => {
     const sha512 = String(metadata.installerSha512 || "");
     const version = String(metadata.version || "");
     const candidateVersionPattern = /^[0-9]+\.[0-9]+\.[0-9]+-candidate\.[a-f0-9]{8}$/i;
-    if (
-      metadata.schemaVersion !== 1 ||
-      String(metadata.sourceSha || "").toLowerCase() !== sha ||
-      !isSafeName(name) ||
-      key !== `${prefix}${name}` ||
-      !Number.isSafeInteger(size) || size <= 0 ||
-      !isSha512(sha512) ||
-      !candidateVersionPattern.test(version) ||
-      !version.toLowerCase().endsWith(`-candidate.${sha.slice(0, 8)}`)
-    ) {
-      return json({ ok: false, error: "Candidate metadata failed its SHA, path, version, size or checksum validation" }, 502);
+    const validation = {
+      schemaVersionValid: metadata.schemaVersion === 1,
+      sourceShaMatches: String(metadata.sourceSha || "").toLowerCase() === sha,
+      installerNameSafe: isSafeName(name),
+      installerKeyMatches: key === `${prefix}${name}`,
+      installerSizeValid: Number.isSafeInteger(size) && size > 0,
+      sha512Valid: isSha512(sha512),
+      candidateVersionValid: candidateVersionPattern.test(version) && version.toLowerCase().endsWith(`-candidate.${sha.slice(0, 8)}`),
+    };
+    if (Object.values(validation).some((valid) => !valid)) {
+      console.error("[desktop-candidate-download] candidate metadata validation rejected", { stage, ...validation });
+      return json({ ok: false, error: "Candidate metadata failed its SHA, path, version, size or checksum validation", stage, validation }, 502);
     }
+    console.log("[desktop-candidate-download] candidate metadata validation passed", { stage });
 
     stage = "verify_candidate_installer_in_r2";
+    console.log("[desktop-candidate-download] R2 installer HEAD started", { stage, installerSizeExpected: size });
     const installerHead = await r2.send(new HeadObjectCommand({ Bucket: R2_BUCKET, Key: key }));
-    if (Number(installerHead.ContentLength || 0) !== size) {
-      return json({ ok: false, error: "Candidate installer object size does not match its signed metadata" }, 502);
+    const installerSizeActual = Number(installerHead.ContentLength || 0);
+    console.log("[desktop-candidate-download] R2 installer HEAD completed", { stage, installerSizeActual });
+    if (installerSizeActual !== size) {
+      console.error("[desktop-candidate-download] candidate installer size mismatch", { stage, installerSizeExpected: size, installerSizeActual });
+      return json({ ok: false, error: "Candidate installer object size does not match its signed metadata", stage }, 502);
     }
 
     stage = "create_short_lived_download_url";
@@ -160,6 +174,7 @@ Deno.serve(async (req) => {
       ResponseContentDisposition: `attachment; filename="${name}"`,
       ResponseCacheControl: "no-store",
     }), { expiresIn: 15 * 60 });
+    console.log("[desktop-candidate-download] signed R2 download URL created", { stage, expiresIn: 900 });
 
     return json({
       ok: true,
