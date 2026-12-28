@@ -113,25 +113,26 @@ Deno.serve(async (req) => {
     console.log("[desktop-candidate-download] R2 metadata read started", { bucketConfigured: Boolean(R2_BUCKET), candidatePrefix: "candidates/" + sha.slice(0, 8) });
     const metadataObject = await r2.send(new GetObjectCommand({ Bucket: R2_BUCKET, Key: metadataKey }));
     const metadataBodyPresent = Boolean(metadataObject.Body);
-    const metadataSize = Number(metadataObject.ContentLength || 0);
-    console.log("[desktop-candidate-download] R2 metadata read completed", { bodyPresent: metadataBodyPresent, contentLength: metadataSize });
+    console.log("[desktop-candidate-download] R2 metadata read completed", { bodyPresent: metadataBodyPresent, reportedContentLength: Number(metadataObject.ContentLength || 0) });
     if (!metadataObject.Body) {
       console.warn("[desktop-candidate-download] candidate metadata object missing", { stage });
       return json({ ok: false, error: "No private candidate exists for this commit SHA", stage }, 404);
     }
-    if (!Number.isSafeInteger(metadataSize) || metadataSize <= 0 || metadataSize > 16 * 1024) {
-      console.error("[desktop-candidate-download] candidate metadata size rejected", { stage, metadataSize });
-      return json({ ok: false, error: "Candidate metadata size is invalid", stage }, 502);
-    }
     stage = "parse_candidate_metadata";
     const metadataText = await metadataObject.Body.transformToString();
+    const metadataSize = new TextEncoder().encode(metadataText).byteLength;
+    console.log("[desktop-candidate-download] candidate metadata body measured", { actualByteLength: metadataSize });
+    if (!Number.isSafeInteger(metadataSize) || metadataSize <= 0 || metadataSize > 16 * 1024) {
+      console.error("[desktop-candidate-download] candidate metadata size rejected", { stage, actualByteLength: metadataSize });
+      return json({ ok: false, error: "Candidate metadata size is invalid", stage }, 502);
+    }
     let metadata: Record<string, unknown>;
     try {
       const parsed = JSON.parse(metadataText);
       if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("invalid metadata");
       metadata = parsed as Record<string, unknown>;
     } catch {
-      console.error("[desktop-candidate-download] candidate metadata JSON rejected", { stage, contentLength: metadataSize });
+      console.error("[desktop-candidate-download] candidate metadata JSON rejected", { stage, actualByteLength: metadataSize });
       return json({ ok: false, error: "Candidate metadata is invalid", stage }, 502);
     }
 
