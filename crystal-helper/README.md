@@ -25,6 +25,6 @@ The helper supports PDF, Excel 97-2003, RTF and Word 97-2003 exports. It can als
 
 ## Template status
 
-The manifest contains a disabled generic-template slot, but no .rpt file is checked into the public repository. Until the actual template file is added, the helper reports zero available report IDs. Crystal templates must be authored using a properly licensed SAP Crystal Reports designer, tested against the fixed data schema and then reviewed before being added. Do not copy runtime DLLs, installers, licence keys or shop data into this repository.
+The manifest contains a generic-template slot with `defaultTemplateEnabled: false`, and no .rpt file is checked into the public repository. The helper requires an explicit enable flag for both the generic template and each report entry, and it reports zero available report IDs until a reviewed template is deliberately enabled. Crystal templates must be authored using a properly licensed SAP Crystal Reports designer, tested against the fixed data schema and then reviewed before being added. Do not copy runtime DLLs, installers, licence keys or shop data into this repository.
 
 The first template should be a generic report table with ReportHeader and ReportRows tables, using the schema documented in docs/CRYSTAL_REPORT_TEMPLATE_SCHEMA.md.

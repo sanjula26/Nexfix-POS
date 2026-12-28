@@ -81,10 +81,11 @@ Repeat the column heading band when details continue to another page. Keep shop,
 
 ## 6. Runtime and compatibility
 
-- First author with the owner-selected Visual Studio 2022 Community + SAP Crystal Reports for Visual Studio SP32 x64 toolchain on the dedicated development PC.
-- The shop-PC SP32 runtime is reported as `13.0.32.4286`; test the actual loaded engine file version before enabling the generic template.
-- Do not author with SP40 and assume SP32 compatibility. Do not upgrade shop PCs as part of template authoring.
-- The helper must advertise the generic `*` template only when this default file exists and the runtime meets the manifest minimum.
+- The approved future development-toolchain direction is Visual Studio 2026 + SAP Crystal Reports for Visual Studio SP40 on a dedicated development/test PC; nothing is installed by this change.
+- The existing shop-PC x64 runtime is reported as SP32 `13.0.32.4286`. A template authored with SP40 must not be enabled on an SP32 runtime; it requires a coordinated compatible runtime on every target PC. If the first deployment must remain on SP32, use a matching SP32 authoring environment and verify it on that runtime.
+- Do not install or upgrade Crystal components on a shop PC as part of template authoring. Resolve the authoring/runtime pairing before creating the binary template.
+- The manifest must keep `defaultTemplateEnabled: false` until the real `.rpt` passes the complete Windows acceptance checklist. Each report-specific entry must also contain `enabled: true` only after review.
+- The helper advertises or resolves a template only when its explicit enable flag is true, the file exists inside the controlled template directory, and the runtime meets the manifest minimum.
 - Keep the one-render-at-a-time lock and the existing helper path / request-size / row-count protections.
 
 ## 7. Acceptance checklist before enabling the manifest
@@ -100,7 +101,7 @@ Repeat the column heading band when details continue to another page. Keep shop,
 - [ ] Verify PDF, XLS, RTF and DOC output; verify native viewer print and printer selection.
 - [ ] Test on a Windows x64 machine with the exact SP32 runtime build `13.0.32.4286`.
 - [ ] Review the generated files and compare totals/row counts against the source report data.
-- [ ] Only then add the generic default template to the packaged template directory and enable it in the manifest.
+- [ ] Only then add the generic default template to the packaged template directory and explicitly set `defaultTemplateEnabled` to `true` in the manifest.
 
 ## 8. Important implementation boundary
 
