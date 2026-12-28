@@ -38,6 +38,7 @@ Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers });
   if (req.method !== "GET") return json({ ok: false, error: "Method not allowed" }, 405);
 
+  let stage = "validate_request";
   try {
     const url = new URL(req.url);
     if (!url.searchParams.has("sha")) {
@@ -60,6 +61,7 @@ Deno.serve(async (req) => {
       }
       const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(deviceToken));
       const tokenHash = Array.from(new Uint8Array(digest)).map((byte) => byte.toString(16).padStart(2, "0")).join("");
+      stage = "lookup_registered_device";
       const { data, error } = await admin
         .from("pos_devices")
         .select("shop_id,user_id,revoked_at")
@@ -72,6 +74,7 @@ Deno.serve(async (req) => {
       // Compatibility for existing clients that still hold a Supabase bearer
       // credential. Unlike the legacy updater enrollment path, this lookup
       // never creates or rebinds a device.
+      stage = "validate_cloud_user";
       const { data: authData, error: authError } = await admin.auth.getUser(accessToken);
       if (authError || !authData.user) return json({ ok: false, error: "Invalid Cloud authorization" }, 401);
       const { data, error } = await admin
@@ -90,6 +93,7 @@ Deno.serve(async (req) => {
     const shopId = String(device.shop_id || "");
     const userId = String(device.user_id || "");
     if (!shopId || !userId) return json({ ok: false, error: "Windows device registration is incomplete" }, 403);
+    stage = "verify_shop_admin_membership";
     const { data: membership, error: membershipError } = await admin
       .from("shop_memberships")
       .select("role")
@@ -105,12 +109,14 @@ Deno.serve(async (req) => {
     if (!r2) return json({ ok: false, error: "Private candidate storage is not configured" }, 503);
     const prefix = `candidates/${sha}/`;
     const metadataKey = `${prefix}metadata.json`;
+    stage = "read_candidate_metadata_from_r2";
     const metadataObject = await r2.send(new GetObjectCommand({ Bucket: R2_BUCKET, Key: metadataKey }));
     if (!metadataObject.Body) return json({ ok: false, error: "No private candidate exists for this commit SHA" }, 404);
     const metadataSize = Number(metadataObject.ContentLength || 0);
     if (!Number.isSafeInteger(metadataSize) || metadataSize <= 0 || metadataSize > 16 * 1024) {
       return json({ ok: false, error: "Candidate metadata size is invalid" }, 502);
     }
+    stage = "parse_candidate_metadata";
     const metadataText = await metadataObject.Body.transformToString();
     let metadata: Record<string, unknown>;
     try {
@@ -139,11 +145,13 @@ Deno.serve(async (req) => {
       return json({ ok: false, error: "Candidate metadata failed its SHA, path, version, size or checksum validation" }, 502);
     }
 
+    stage = "verify_candidate_installer_in_r2";
     const installerHead = await r2.send(new HeadObjectCommand({ Bucket: R2_BUCKET, Key: key }));
     if (Number(installerHead.ContentLength || 0) !== size) {
       return json({ ok: false, error: "Candidate installer object size does not match its signed metadata" }, 502);
     }
 
+    stage = "create_short_lived_download_url";
     const signedUrl = await getSignedUrl(r2, new GetObjectCommand({
       Bucket: R2_BUCKET,
       Key: key,
@@ -164,6 +172,13 @@ Deno.serve(async (req) => {
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Private candidate lookup failed";
+    const detail = error && typeof error === "object" ? error as Record<string, unknown> : {};
+    console.error("[desktop-candidate-download] dependency failure", {
+      stage,
+      errorName: error instanceof Error ? error.name : "UnknownError",
+      errorCode: String(detail.Code || detail.code || "").slice(0, 80),
+      httpStatus: Number((detail.$metadata as Record<string, unknown> | undefined)?.httpStatusCode || 0),
+    });
     if (/NoSuchKey|NotFound|does not exist/i.test(message)) {
       return json({ ok: false, error: "No private candidate exists for this commit SHA" }, 404);
     }
