@@ -162,7 +162,7 @@ function Sidebar({ onNavigate, id }: { onNavigate?: () => void; id?: string }) {
         <div>
           <div className="font-display font-extrabold text-[17px] tracking-wide leading-none">NEXFIX</div>
           <div className="flex items-center gap-1 text-[10px] font-semibold tracking-[0.14em] text-[#8f93bd] mt-1.5">
-            <Sparkles size={10} className="text-violet-400" /> POS &middot; V3.1
+            <Sparkles size={10} className="text-violet-400" /> POS &middot; {import.meta.env.VITE_APP_VERSION ? `v${import.meta.env.VITE_APP_VERSION}` : 'Development'}
           </div>
         </div>
       </div>
