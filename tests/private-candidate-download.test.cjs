@@ -20,7 +20,9 @@ test('candidate download endpoint authenticates one registered, active shop-admi
   assert.match(source, /Only the active shop admin/);
   assert.match(source, /15 \* 60/);
   assert.match(source, /metadata\.sourceSha/);
-  assert.match(source, /key !== `\$\{prefix\}\$\{name\}`/);
+  assert.match(source, /installerKeyMatches:\s*key === `\$\{prefix\}\$\{name\}`/);
+  assert.match(source, /new TextEncoder\(\)\.encode\(metadataText\)\.byteLength/);
+  assert.match(source, /metadataSize > 16 \* 1024/);
   assert.match(source, /installerSha512/);
   assert.match(source, /HeadObjectCommand/);
   assert.match(source, /installerHead\.ContentLength/);
